@@ -3,6 +3,7 @@ import { beginLogin, split } from '../services/backend.js'
 import { useLive } from '../stores/live.js'
 import { ModePicker } from '../components/RoomForms.js'
 import { Jester } from '../components/Jester.js'
+import { Atlas } from '../game/Frontier.js'
 import { Chip } from '../game/Chips.js'
 import type { GameMode, Card } from '../../../shared/game.js'
 import { CardFace, SuitMark } from '../game/CardFace.js'
@@ -24,14 +25,16 @@ export function Home({ create, join, ready, login, mode, setMode }: {
   create: () => void; join: () => void; ready: boolean
   login?: { href: string; note?: string; redirect: boolean }
 }) {
+  const quiz = mode === 'frontier'
   const poker = mode === 'holdem'
   return <main className="home-main">
     <section className="home-hero" aria-labelledby="home-title">
       <div className="hero-copy">
         <ModePicker mode={mode} change={setMode} />
-        <h1 id="home-title">{poker ? 'Техасский' : 'Подкидной'}<br /><em>{poker ? 'холдем' : 'дурак'}</em></h1>
+        <h1 id="home-title">{quiz ? <em>Квизтадор</em> : <>{poker ? 'Техасский' : 'Подкидной'}<br /><em>{poker ? 'холдем' : 'дурак'}</em></>}</h1>
         <p className="hero-description">{login
           ? 'Войдите через Telegram, чтобы создать комнату или присоединиться к друзьям по коду.'
+          : quiz ? 'Отвечайте на вопросы, выбирайте земли и штурмуйте крепости. Сыграйте втроём с друзьями или добавьте ботов.'
           : poker ? 'Безлимитный турнир на игровые фишки. Соберите друзей или сыграйте против ботов с разными характерами.'
           : 'Играйте в подкидного или переводного с подкидным. Выберите, кто подкидывает, и попробуйте режим «Шулеры» с друзьями или ботами.'}</p>
         <div className="home-actions">
@@ -49,12 +52,12 @@ export function Home({ create, join, ready, login, mode, setMode }: {
         </div>
         {login?.note && <p className="form-error login-note" role="alert">{login.note}</p>}
         <div className="hero-facts" aria-label="Параметры игры">
-          <span><UsersRound size={16} /> 2–6 игроков</span>
-          <span><Layers3 size={16} /> {poker ? 'Блайнды 10/20' : '36 или 52 карты'}</span>
+          <span><UsersRound size={16} /> {quiz ? '3 игрока' : '2–6 игроков'}</span>
+          <span><Layers3 size={16} /> {quiz ? '15 областей' : poker ? 'Блайнды 10/20' : '36 или 52 карты'}</span>
           <span><LockKeyhole size={15} /> {login ? "Вход через Telegram" : "Закрытая комната"}</span>
         </div>
       </div>
-      <div className={poker ? 'hero-art' : 'hero-art durak-art'} aria-hidden="true">
+      {quiz ? <div className="atlas-hero" aria-hidden="true"><Atlas /></div> : <div className={poker ? 'hero-art' : 'hero-art durak-art'} aria-hidden="true">
         <div className="hero-felt">
           <div className="hero-ornament hero-ornament--top"><SuitMark suit="diamonds" /></div>
           <div className="hero-orbit" />
@@ -68,7 +71,7 @@ export function Home({ create, join, ready, login, mode, setMode }: {
             <SuitMark suit="spades" /><SuitMark suit="hearts" /><SuitMark suit="clubs" /><SuitMark suit="diamonds" />
           </div>
         </div>
-      </div>
+      </div>}
     </section>
   </main>
 }

@@ -130,7 +130,14 @@ socket.on('room:patch', patch => {
 })
 socket.on('game:state', data => updateGame(data, true))
 function updateGame({ state, cues }: Parameters<ServerEvents['game:state']>[0], full = false) {
+  const previous = useLive.getState().room?.frontier
   useLive.getState().apply(state, cues, full)
+  const g = state.frontier
+  if (g && !full && (previous?.id !== g.id || previous.version !== g.version)) {
+    const seat = g.players.findIndex(p=>p.id === useLive.getState().playerId)
+    if (g.result) sound(g.result.winners.includes(seat) ? 'win' : 'finish', state.settings.sound)
+    else if (seat >= 0 && !g.reveal && (g.involved.includes(seat) || g.actor === seat)) sound('role', state.settings.sound)
+  }
   const key = cues.at(-1)?.kind
   if (!key) return
   if (cues.some(cue => cue.kind === 'chips' || cue.kind === 'collect')) sound('chips', state.settings.sound)

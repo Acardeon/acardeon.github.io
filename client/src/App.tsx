@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
 import { BookOpen, Settings, Wifi, WifiOff } from 'lucide-react'
 import type { GameMode } from '../../shared/game.js'
+import { Frontier } from './game/Frontier.js'
 import { PokerBoard } from './game/PokerBoard.js'
 import { ROOM_CODE_PATTERN } from '../../shared/game.js'
 import { Avatar } from './components/Avatar.js'
@@ -51,7 +52,7 @@ export function App() {
     return () => window.clearTimeout(timer)
   }, [message, messageId])
 
-  const game = room?.game ?? room?.poker
+  const game = room?.game ?? room?.poker ?? room?.frontier
   // Keep the board mounted for the last pickup. A reconnect has no cue
   // batch and goes straight to the results, as do an abort and reduced motion.
   const [shownResult, setShownResult] = useState<string>()
@@ -86,7 +87,7 @@ export function App() {
     ? { href: backend + '/api/auth/telegram/start' + inviteQuery, note: loginNote, redirect: false }
     : session?.mode === 'redirect' && session.publicOrigin
       ? { href: session.publicOrigin + '/' + inviteQuery, redirect: true } : undefined
-  const oled = preferences.oled && !!game && !finished && !game.pause && connected
+  const oled = preferences.oled && !!game && !finished && !('pause' in game && game.pause) && connected
   useEffect(() => {
     if (!oled) return
     const escape = (e: KeyboardEvent) => {
@@ -100,7 +101,7 @@ export function App() {
   return <MotionConfig reducedMotion={preferences.animated ? 'user' : 'always'}
     transition={{ duration: preferences.animated ? .22 / preferences.animationSpeed : 0, ease: 'easeOut' }}>
     <div style={{ '--speed': preferences.animationSpeed } as React.CSSProperties} className={preferences.animated ? 'app-shell' : 'app-shell app-shell--still'}
-      data-oled={oled || undefined}
+      data-oled={oled && !room?.frontier || undefined} data-night-map={oled && !!room?.frontier || undefined}
       onClick={event => {
         if (!oled || modal || !(event.target instanceof Element)) return
         const hit = event.target
@@ -134,6 +135,7 @@ export function App() {
       </header>
 
       {room && playerId ? (
+        room.frontier ? <Frontier key={room.frontier.id} game={room.frontier} room={room} self={playerId} /> :
         room.poker && (!finished || lobbyFor !== room.poker.id) ? <PokerBoard key={room.poker.id} self={playerId} room={room} game={room.poker} showLobby={() => {
           setLobbyFor(room.poker!.id)
           if (room.hostId === playerId) void request('room:lobby', {})

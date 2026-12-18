@@ -91,9 +91,15 @@
 }
 .table-card--attack { top: 0; left: 0; z-index: 1; }
 .table-card--defense { right: 0; bottom: 0; z-index: 2; pointer-events: none; }
-/* Keep the target legible without outlining the pair or the rotated button. */
-.table-pair--selected .table-card--attack .card-art,
-.table-card--available .card-art,
+/* Trace the actual rounded face, including its rotation, never the pair slot. */
+:is(.table-pair--selected .table-card--attack, .table-card--available) {
+  filter: drop-shadow(0 0 3px #ffd16bba) drop-shadow(0 4px 4px #07120cb1);
+}
+:is(.table-pair--selected .table-card--attack, .table-card--available) > .card-art > rect:first-child {
+  stroke: #f3ba4c;
+  stroke-width: 3px;
+  vector-effect: non-scaling-stroke;
+}
 .table-card--defense:not(:disabled):hover .card-art { filter: brightness(1.05); }
 .table-pile { position: absolute; z-index: 1; top: 50%; translate: 0 -50%; display: grid; justify-items: center; gap: 6px; user-select: none; }
 .table-pile--deck { left: 8%; }

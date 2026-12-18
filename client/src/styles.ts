@@ -6,4 +6,5 @@ import './styles/poker.css'
 import './styles/compact.css'
 import './styles/holdem.css'
 import './styles/oled.css'
+import './styles/frontier.css'
 

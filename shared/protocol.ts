@@ -16,6 +16,7 @@ export interface ClientCommands {
   'room:lobby': Record<string, never>
   'room:addBot': { config?: BotConfig }
   'room:bot': { playerId: string; config: BotConfig; name?: string }
+  'frontier:move': ActionMeta & { value: number }
   'poker:move': ActionMeta & { move: PokerMove }
   'poker:end': ActionMeta
   'player:profile': Profile

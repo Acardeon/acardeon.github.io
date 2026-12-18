@@ -41,7 +41,7 @@ export interface BotConfig {
 }
 export type BotPolicy = Omit<BotConfig, 'style'> & { style: typeof BOT_STYLES[number] }
 export const DEFAULT_BOT: BotConfig = { level: 'normal', style: 'random' }
-export type GameMode = 'durak' | 'holdem'
+export type GameMode = 'durak' | 'holdem' | 'frontier'
 
 export const EMOTIONS = ['😍','😃','😂','🙈','😡','🤯','🫥','😳','😎'] as const
 export const PROJECTILES = ['💩','🤮','🤡','🦞','🥀'] as const
@@ -52,7 +52,11 @@ export const BOT_DELAYS = [650, 1500, 2500, 4000, 6000] as const
 export const DEFAULT_BOT_DELAY = 2500
 export const PROOF_MS = 1650
 
+export const QUIZ_TOPICS = ['Литература', 'Математика', 'История', 'Кино', 'Музыка', 'Игры'] as const
+export type QuizTopic = typeof QUIZ_TOPICS[number]
+
 export interface RoomSettings {
+  topics?: QuizTopic[]
   botDelay?: typeof BOT_DELAYS[number]
   cheatPenalty?: boolean
   throwers?: 'all' | 'neighbors'
@@ -203,6 +207,7 @@ export interface RoomView {
   revision: number
   members: RoomMember[]
   game: GameView | null
+  frontier?: import('./frontier.js').FrontierView | null
   poker?: import('./poker.js').PokerView | null
   rematch: string[]
   chat: ChatMessage[]

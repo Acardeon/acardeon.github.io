@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { BOT_DELAYS, EMOTIONS, PROJECTILES, BOT_STYLES, BOT_LEVELS, AVATARS, PHOTO_PATTERN, ROOM_CODE_PATTERN } from './game.js'
+import { QUIZ_TOPICS, BOT_DELAYS, EMOTIONS, PROJECTILES, BOT_STYLES, BOT_LEVELS, AVATARS, PHOTO_PATTERN, ROOM_CODE_PATTERN } from './game.js'
 import type { ClientCommands, Command } from './protocol.js'
 
 const containsControl = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u
@@ -18,7 +18,9 @@ export const settingsSchema = z.strictObject({
   cheats: z.boolean().optional(),
   cheatPenalty: z.boolean().optional(),
   botDelay: z.literal(BOT_DELAYS).optional(),
-  mode: z.enum(['durak', 'holdem']).optional(),
+  topics: z.array(z.enum(QUIZ_TOPICS)).min(1).max(QUIZ_TOPICS.length)
+    .refine(items => new Set(items).size === items.length).optional(),
+  mode: z.enum(['durak', 'holdem','frontier']).optional(),
   stack: z.union([z.literal(1000), z.literal(2000), z.literal(5000)]).optional(),
   name: safeLabel(2, 40),
   maxPlayers: z.number().int().min(2).max(6),
@@ -28,6 +30,7 @@ export const settingsSchema = z.strictObject({
   chat: z.boolean(),
   sound: z.boolean(),
 }).refine(value => value.mode !== 'holdem' || value.deckSize === 52)
+  .refine(value => value.mode !== 'frontier' || value.maxPlayers === 3)
 
 export const passwordSchema = z.string().min(4).max(96).refine(value =>
   value.trim().length >= 4 && !containsControl.test(value),
@@ -56,6 +59,7 @@ export const schemas = {
   'room:lobby': empty,
   'room:addBot': z.strictObject({ config: bot.optional() }),
   'room:bot': z.strictObject({ playerId, config: bot, name: safeLabel(2, 24).optional() }),
+  'frontier:move': z.strictObject({ ...action, value: z.number().int().min(0).max(999999999) }),
   'poker:move': z.strictObject({ ...action, move: z.union([
     z.strictObject({ kind: z.enum(['fold', 'check', 'call']) }),
     z.strictObject({ kind: z.literal('raise'), to: z.number().int().positive().max(30000) }),

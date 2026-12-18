@@ -1,3 +1,4 @@
+import type { FrontierView } from './frontier.js'
 import type { PokerView } from './poker.js'
 import type { ChatMessage, GameCue, GameView, RoomView } from './game.js'
 
@@ -8,6 +9,7 @@ export interface RoomPatch {
   serverTime: number
   fields: Partial<RoomView>
   gameChanges?: Partial<GameView>
+  frontierChanges?: Partial<FrontierView>
   pokerChanges?: Partial<PokerView>
   messages?: ChatMessage[]
   chatSize?: number
@@ -16,7 +18,7 @@ export interface RoomPatch {
 
 // Replace arrays as a unit. A new deal or a removed optional property
 // needs a complete view so a stale field cannot survive JSON serialization.
-function changed<T extends GameView | PokerView>(prior: T, next: T): Partial<T> | undefined {
+function changed<T extends GameView | PokerView | FrontierView>(prior: T, next: T): Partial<T> | undefined {
   if (prior.id !== next.id) return
   const diff: Partial<T> = {}
   for (const key of Object.keys(prior) as (keyof T)[]) {
@@ -30,7 +32,7 @@ function changed<T extends GameView | PokerView>(prior: T, next: T): Partial<T> 
 
 // Use only the recipient's filtered snapshots. Never diff the authoritative room.
 export function roomPatch(previous: RoomView, next: RoomView, cues: GameCue[]): RoomPatch {
-  const { code, revision, serverTime, chat, game, poker, ...state } = next
+  const { code, revision, serverTime, chat, game, poker, frontier, ...state } = next
   const fields: Partial<RoomView> = {}
   for (const key of Object.keys(state) as (keyof typeof state)[]) {
     if (JSON.stringify(previous[key]) !== JSON.stringify(state[key])) {
@@ -48,6 +50,11 @@ export function roomPatch(previous: RoomView, next: RoomView, cues: GameCue[]): 
     if (!diff) fields.poker = poker
     else if (Object.keys(diff).length) patch.pokerChanges = diff
   } else if (previous.poker !== poker) fields.poker = poker ?? null
+  if (frontier && previous.frontier) {
+    const diff = changed(previous.frontier, frontier)
+    if (!diff) fields.frontier = frontier
+    else if (Object.keys(diff).length) patch.frontierChanges = diff
+  } else if (previous.frontier !== frontier) fields.frontier = frontier ?? null
   const last = previous.chat.at(-1)?.id
   if (last !== chat.at(-1)?.id || previous.chat.length !== chat.length) {
     const index = last ? chat.findIndex(m => m.id === last) : -1
@@ -68,6 +75,10 @@ export function mergeRoom(previous: RoomView | null, patch: RoomPatch): RoomView
   if (patch.gameChanges) {
     if (!previous.game) return null
     next.game = { ...previous.game, ...patch.gameChanges }
+  }
+  if (patch.frontierChanges) {
+    if (!previous.frontier) return null
+    next.frontier = { ...previous.frontier, ...patch.frontierChanges }
   }
   if (patch.pokerChanges) {
     if (!previous.poker) return null

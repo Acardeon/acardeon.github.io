@@ -4,6 +4,7 @@ import {
   ArrowLeft, Bot, Check, Clipboard, Clock3, Crown, Eye, Play, Settings2, ShieldCheck,
   UserPlus, UsersRound, UserX, Layers3,
 } from 'lucide-react'
+import { TopicPicker } from '../components/RoomForms.js'
 import { Modal } from '../components/Modal.js'
 import { DEFAULT_BOT_DELAY, BOT_LEVELS, DEFAULT_BOT, LEVEL_LABEL, STYLE_LABEL } from '../../../shared/game.js'
 import type { BotConfig, RoomMember, RoomView } from '../../../shared/game.js'
@@ -22,14 +23,16 @@ export function Lobby({ room, self, settings, summary }: {
   const [editing, edit] = useState<RoomMember | null>(null)
   const [botName, setBotName] = useState('')
   const [config, configure] = useState<BotConfig>(DEFAULT_BOT)
+  const quiz = room.settings.mode === 'frontier'
   const poker = room.settings.mode === 'holdem'
   const [busy, setBusy] = useState(false)
   const players = room.members.filter(member => member.seat === 'player')
   const watchers = room.members.filter(member => member.seat === 'spectator')
   const local = room.members.find(member => member.id === self)
   const host = room.hostId === self
-  const finished = (room.game ?? room.poker)?.phase === 'FINISHED'
-  const ready = players.length > 1 && players.every(member => member.online && member.ready)
+  const finished = (room.game ?? room.poker ?? room.frontier)?.phase === 'FINISHED'
+  const hint = quiz ? 'Нужны три готовых игрока. Свободные места можно занять ботами.' : 'Для запуска нужны хотя бы два игрока. Все должны быть готовы.'
+  const ready = (quiz ? players.length === 3 : players.length > 1) && players.every(member => member.online && member.ready)
   const frontend = useLive(state => state.session?.frontendUrl)
   const base = split ? site : frontend ?? (publicOrigin ? publicOrigin + '/' : site)
   const invite = base + '?room=' + room.code
@@ -65,7 +68,7 @@ export function Lobby({ room, self, settings, summary }: {
                   <small className={member.ready && member.online ? 'positive' : 'muted'}>
                     {!member.online ? 'Отключён' : member.ready ? 'Готов' : 'Ожидает'}
                     {member.id === self && ' · Вы'}
-                    {member.bot && <span className="bot-personality">{LEVEL_LABEL[member.config?.level ?? 'normal']} · {STYLE_LABEL[member.config?.style ?? 'random']}</span>}
+                    {member.bot && <span className="bot-personality">{LEVEL_LABEL[member.config?.level ?? 'normal']}{!quiz && ' · ' + STYLE_LABEL[member.config?.style ?? 'random']}</span>}
                   </small>
                 </div>
                 {host && member.id !== self && !finished && <div className="seat-commands">
@@ -98,14 +101,14 @@ export function Lobby({ room, self, settings, summary }: {
               setBusy(false)
             }}><Check size={18} /> {local.ready ? 'Отменить готовность' : 'Готов'}</button>}
           {!finished && host && <button className="button primary" disabled={!ready || busy}
-            title={ready ? undefined : 'Для запуска нужны хотя бы два игрока. Все должны быть готовы.'}
+            title={ready ? undefined : hint}
             onClick={() => void request('game:start', {})}><Play size={17} /> Начать игру</button>}
           {!finished && host && players.length < room.settings.maxPlayers && <button type="button" className="button secondary"
             onClick={() => void request('room:addBot', {})}><Bot size={18} /> Добавить бота</button>}
           {finished && <button className="button primary" onClick={summary}>Показать итоги</button>}
           {finished && host && <button className="button secondary" onClick={() => void request('room:lobby', {})}>Открыть лобби</button>}
         </div>
-        {!finished && host && !ready && <p className="muted lobby-note">Для запуска нужны хотя бы два игрока. Все должны быть готовы.</p>}
+        {!finished && host && !ready && <p className="muted lobby-note">{hint}</p>}
       </section>
 
       <div className="lobby-side">
@@ -127,10 +130,18 @@ export function Lobby({ room, self, settings, summary }: {
             <h2>Условия партии</h2>
             {host && !finished && <button className="icon-button" aria-label="Настройки комнаты" onClick={settings}><Settings2 size={18} /></button>}
           </div>
-          <div><Layers3 size={16} /> {poker ? 'Техасский холдем · 52 карты' : (room.settings.deckSize === 52 ? '52 карты' : '36 карт') + (room.settings.variant === 'transfer' ? ' · Подкидной с переводным' : ' · Подкидной')}</div>
+          <div><Layers3 size={16} /> {quiz ? 'Квизтадор · 15 областей' : poker ? 'Техасский холдем · 52 карты' : (room.settings.deckSize === 52 ? '52 карты' : '36 карт') + (room.settings.variant === 'transfer' ? ' · Подкидной с переводным' : ' · Подкидной')}</div>
           <div><Bot size={16} /> Ход бота · {((room.settings.botDelay ?? DEFAULT_BOT_DELAY) / 1000).toLocaleString('ru-RU')} с</div>
-          <div><Clock3 size={16} /> {room.settings.turnSeconds ? room.settings.turnSeconds + ' с на ход' : 'Без таймера'}</div>
-          <div><UsersRound size={16} /> {poker ? (room.settings.stack ?? 2000) + ' фишек · Блайнды 10/20' : (room.settings.throwers === 'neighbors' ? 'Подкидывают соседи' : 'Подкидывают все') + (room.settings.cheats ? room.settings.cheatPenalty ? ' · Шулеры (+1)' : ' · Шулеры' : '')}</div>
+          <div><Clock3 size={16} /> {quiz ? (room.settings.turnSeconds || 15) + ' с на ответ' : room.settings.turnSeconds ? room.settings.turnSeconds + ' с на ход' : 'Без таймера'}</div>
+          <div><UsersRound size={16} /> {quiz ? '3 участника · 4 похода' : poker ? (room.settings.stack ?? 2000) + ' фишек · Блайнды 10/20' : (room.settings.throwers === 'neighbors' ? 'Подкидывают соседи' : 'Подкидывают все') + (room.settings.cheats ? room.settings.cheatPenalty ? ' · Шулеры (+1)' : ' · Шулеры' : '')}</div>
+          {quiz && <>
+            <TopicPicker selected={room.settings.topics} disabled={busy} change={host && !finished ? async topics => {
+              setBusy(true)
+              try { await request('room:settings', { settings: { ...room.settings, topics } }) }
+              finally { setBusy(false) }
+            } : undefined} />
+            {host && !finished && <small className="muted">После смены тем игрокам нужно снова нажать «Готов».</small>}
+          </>}
         </section>
       </div>
       {room.settings.chat && <div className="lobby-chat"><Chat messages={room.chat} /></div>}
@@ -150,7 +161,7 @@ export function Lobby({ room, self, settings, summary }: {
           onChange={event => configure({ ...config, level: event.target.value as BotConfig['level'] })}>
           {BOT_LEVELS.map(level => <option value={level} key={level}>{LEVEL_LABEL[level]}</option>)}
         </select></label>
-        <label className="field"><span>Характер</span><select value={config.style}
+        {!quiz && <><label className="field"><span>Характер</span><select value={config.style}
           onChange={event => configure({ ...config, style: event.target.value as BotConfig['style'] })}>
           {Object.entries(STYLE_LABEL).map(([style, label]) => <option value={style} key={style}>{label}</option>)}
         </select></label>
@@ -160,7 +171,7 @@ export function Lobby({ room, self, settings, summary }: {
           bluff: poker ? 'Чаще повышает ставку со слабой рукой, чтобы забрать банк без вскрытия.' : 'Чередует осторожные ходы и неожиданные атаки несколькими картами.',
           timid: poker ? 'Часто сбрасывает карты под давлением, редко повышает.' : 'Осторожно подкидывает и иногда берёт карты, чтобы сохранить козырь.',
           risk: poker ? 'Делает крупные ставки и чаще идёт олл-ин.' : 'Охотно подкидывает козыри и атакует парами.',
-        }[config.style]}</p>
+        }[config.style]}</p></>}
         <button className="button primary" disabled={busy}>Сохранить</button>
       </form>
     </Modal>}
