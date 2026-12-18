@@ -1,0 +1,255 @@
+import { io } from 'socket.io-client'
+import type { Socket } from 'socket.io-client'
+import type { ActionMeta, ClientCommands, ClientEvents, Command, Reply, ServerEvents, SessionBootstrap } from '../../../shared/protocol.js'
+import type { GameView } from '../../../shared/game.js'
+import { useLive } from '../stores/live.js'
+import { useSettings } from '../stores/settings.js'
+import { sound } from './audio.js'
+
+import { api, backend, loginProof, remember, site, socketAuth, split, tunnelHeaders } from './backend.js'
+import { mergeRoom } from '../../../shared/updates.js'
+import type { ChatMessage } from '../../../shared/game.js'
+
+const socket: Socket<ServerEvents, ClientEvents> = io(backend, {
+  autoConnect: false, reconnection: true, reconnectionDelay: 1000, reconnectionDelayMax: 12_000,
+  timeout: 9000, transports: ['websocket', 'polling'], tryAllTransports: true,
+  transportOptions: { polling: { extraHeaders: tunnelHeaders } },
+  auth: done => done(socketAuth()),
+})
+let bootstrap: ReturnType<typeof setTimeout> | undefined
+let booting = false
+let attempts = 0
+let proof = loginProof()
+
+async function loadSession(): Promise<SessionBootstrap> {
+  const response = await api('/api/session', {
+    method: 'POST', ...(proof && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(proof) }),
+  })
+  if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+    throw Error('Сервер пока недоступен.')
+  }
+  const { token, ...session } = await response.json() as SessionBootstrap
+  if (!['guest', 'telegram', 'redirect'].includes(session.mode) || (session.mode === 'guest' && !session.playerId)
+    || (split && session.playerId && !token)) throw Error('Неверный ответ сервера.')
+  if (proof && !session.playerId) useLive.getState().report('Повторите вход через Telegram.')
+  proof = undefined
+  remember(token)
+  return session
+}
+
+function applySession(session: SessionBootstrap): void {
+  const previous = useLive.getState()
+  useLive.setState({ playerId: session.playerId, session })
+  if (previous.playerId && previous.playerId !== session.playerId) {
+    previous.apply(null)
+    socket.disconnect()
+  }
+  if (!session.playerId) return
+  try {
+    const current = useSettings.getState()
+    if (localStorage.getItem('durak.playerId') !== session.playerId && current.profile.avatar.startsWith('photo-')) {
+      current.patch({ profile: { ...current.profile, avatar: 'crown' } })
+    }
+    localStorage.setItem('durak.playerId', session.playerId)
+    const nameKey = 'durak.telegramProfileId'
+    if (session.displayName && localStorage.getItem(nameKey) !== session.playerId) {
+      const { profile, patch } = useSettings.getState()
+      patch({ profile: { ...profile, name: session.displayName } })
+      localStorage.setItem(nameKey, session.playerId)
+    }
+  } catch { /* Настройки профиля необязательны для подключения. */ }
+}
+
+function scheduleConnect() {
+  clearTimeout(bootstrap)
+  const delay = Math.min(30_000, 1500 * 2 ** Math.min(attempts++, 5))
+  bootstrap = setTimeout(() => void connect(), delay)
+}
+
+async function connect(): Promise<void> {
+  if (socket.connected || booting) return
+  booting = true
+  clearTimeout(bootstrap)
+  try {
+    const session = await loadSession()
+    applySession(session)
+    if (session.playerId) socket.connect()
+    else useLive.setState({ unavailable: false })
+  } catch {
+    useLive.setState({ unavailable: true })
+    scheduleConnect()
+  } finally {
+    booting = false
+  }
+}
+
+export function retryConnection() {
+  if (socket.connected || booting) return
+  socket.disconnect()
+  attempts = 0
+  void connect()
+}
+
+socket.on('connect', () => {
+  attempts = 0
+  clearTimeout(bootstrap)
+  useLive.setState({ connected: true, everConnected: true, unavailable: false, latency: null })
+})
+socket.on('disconnect', reason => {
+  useLive.setState({ connected: false, unavailable: true, latency: null, batch: null })
+  if (reason === 'io server disconnect') scheduleConnect()
+})
+socket.on('connect_error', () => {
+  useLive.setState({ connected: false, unavailable: true, latency: null })
+  // Engine.IO retries network failures. Namespace refusal needs fresh credentials.
+  if (!socket.active) scheduleConnect()
+})
+socket.on('session:ready', ({ playerId }) => useLive.setState({ playerId }))
+socket.on('room:update', state => useLive.getState().apply(state, undefined, true))
+socket.on('room:closed', ({ reason }) => {
+  useLive.getState().apply(null)
+  useLive.getState().report(reason)
+})
+let syncing = false
+socket.on('room:patch', patch => {
+  const live = useLive.getState()
+  const state = mergeRoom(live.room, patch)
+  if (!state) {
+    if (!syncing) {
+      syncing = true
+      void request('room:sync', {}).then(reply => {
+        syncing = false
+        if (!reply.ok && socket.connected) socket.disconnect().connect()
+      })
+    }
+    return
+  }
+  const message = state.chat.at(-1)
+  if (message && message.id !== live.room?.chat.at(-1)?.id) chatSound(message)
+  updateGame({ state, cues: patch.cues })
+})
+socket.on('game:state', data => updateGame(data, true))
+function updateGame({ state, cues }: Parameters<ServerEvents['game:state']>[0], full = false) {
+  useLive.getState().apply(state, cues, full)
+  const key = cues.at(-1)?.kind
+  if (!key) return
+  if (cues.some(cue => cue.kind === 'chips' || cue.kind === 'collect')) sound('chips', state.settings.sound)
+  if (cues.some(cue => cue.kind === 'award')) sound('award', state.settings.sound)
+  if (cues.some(cue => cue.kind === 'street')) sound('deal', state.settings.sound)
+  if (state.poker?.result && key === 'finish') {
+    const winner = state.poker.result.players.find(p => p.place === 1)
+    sound(!winner ? 'finish' : winner.id === useLive.getState().playerId ? 'win' : 'lose', state.settings.sound)
+    return
+  }
+  if (cues.some(cue => cue.kind === 'deal')) {
+    sound('shuffle', state.settings.sound)
+    window.setTimeout(() => sound('deal', state.settings.sound), 120)
+    return
+  }
+  const result = state.game?.result
+  if (result && key === 'finish') {
+    const self = result.players.find(player => player.id === useLive.getState().playerId)
+    const cue = self?.status === 'fool' || self?.status === 'technical' ? 'lose' : self?.status === 'out' ? 'win' : 'finish'
+    sound(cue, state.settings.sound)
+    return
+  }
+  const audible = cues.find(cue => cue.kind === 'take' || cue.kind === 'discard')
+    ?? cues.find(cue => ['attack', 'throw', 'transfer', 'challenge', 'defend', 'taking'].includes(cue.kind))
+  if (audible) sound(audible.kind, state.settings.sound)
+  if (key === 'role') sound('role', state.settings.sound)
+}
+socket.on('player:reconnect', () => sound('join', useLive.getState().room?.settings.sound))
+socket.on('chat:message', chatSound)
+function chatSound(message: ChatMessage) {
+  const live = useLive.getState()
+  if (message.senderId && message.senderId !== live.playerId) sound('message', live.room?.settings.sound)
+  else if (!message.senderId && message.text.includes('присоединился')) sound('join', live.room?.settings.sound)
+}
+socket.on('error', ({ message }) => useLive.getState().report(message))
+
+export function onReaction(handler: ServerEvents['game:reaction']) {
+  socket.on('game:reaction', handler)
+  return () => { socket.off('game:reaction', handler) }
+}
+
+export function startConnection(): void {
+  try {
+    if (!localStorage.getItem('durak.preferences.v1')) {
+      const preferences = useSettings.getState()
+      preferences.patch({ profile: preferences.profile })
+    }
+  } catch { /* Настройки доступны в памяти. */ }
+  window.addEventListener('online', retryConnection)
+  void connect()
+  window.setInterval(() => {
+    if (!useSettings.getState().showPing || !socket.connected) return
+    const sent = performance.now()
+    void request('connection:ping', {}, false).then(reply => {
+      if (reply.ok) useLive.setState({ latency: Math.round(performance.now() - sent) })
+    })
+  }, 5000)
+}
+
+export async function logoutTelegram(): Promise<boolean> {
+  try {
+    const response = await api('/api/auth/telegram/logout', { method: 'POST' })
+    if (response.ok) {
+      const current = useSettings.getState()
+      if (current.profile.avatar.startsWith('photo-')) current.patch({ profile: { ...current.profile, avatar: 'crown' } })
+      remember()
+      window.location.replace(site)
+      return true
+    }
+  } catch { /* Следующая попытка может пройти после переподключения. */ }
+  return false
+}
+
+export async function request<K extends Command>(event: K, payload: ClientCommands[K], announce = true): Promise<Reply> {
+  const reply = await new Promise<Reply>(resolve => {
+    if (!socket.connected) {
+      resolve({ ok: false, code: 'OFFLINE', message: 'Соединение с сервером потеряно.' })
+      return
+    }
+    const pending = socket.timeout(5500)
+    const send = pending.emit.bind(pending) as (
+      name: K, body: ClientCommands[K], ack: (error: Error | null, answer?: Reply) => void,
+    ) => void
+    send(event, payload, (error, answer) => resolve(error || !answer
+      ? { ok: false, code: 'TIMEOUT', message: 'Сервер долго отвечает. Проверьте состояние комнаты.' } : answer))
+  })
+  if (!reply.ok && announce) useLive.getState().report(reply.message)
+  return reply
+}
+
+export function actionMeta(game: Pick<GameView, 'id' | 'version'>): ActionMeta {
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 15) | 64
+  bytes[8] = (bytes[8] & 63) | 128
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+  const id = [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
+  return { id, gameId: game.id, version: game.version }
+}
+
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    // Clipboard API может быть недоступен по HTTP в домашней сети.
+  }
+  const field = document.createElement('textarea')
+  const parent = document.querySelector('dialog[open]') ?? document.body
+  field.value = text
+  field.readOnly = true
+  field.className = 'clipboard-bridge'
+  parent.append(field)
+  const active = document.activeElement
+  field.select()
+  let copied = false
+  try { copied = document.execCommand('copy') } catch { /* Можно скопировать ссылку вручную. */ }
+  field.remove()
+  if (active instanceof HTMLElement) active.focus()
+  return copied
+}

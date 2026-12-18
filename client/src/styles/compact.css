@@ -1,0 +1,346 @@
+/* A match has one viewport. Give the felt all the space left by the two toolbars
+   and a fixed player dock, regardless of the current role or number of cards. */
+html:has(.game-main), body:has(.game-main) { overflow: hidden; overscroll-behavior: none; }
+.app-shell:has(.game-main) {
+  height: 100vh; height: 100dvh; min-height: 0; display: grid;
+  grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);
+  padding-top: env(safe-area-inset-top);
+}
+.game-main {
+  width: 100%; min-height: 0; display: grid; position: relative; gap: 7px 10px;
+  grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr);
+  padding: 8px max(16px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+.game-toolbar { min-width: 0; flex-wrap: nowrap; margin: 0; grid-row: 1; grid-column: 1; }
+.game-toolbar h1 { font-size: clamp(20px, 2vw, 29px); max-width: 27vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.game-toolbar > div { flex-wrap: nowrap; }
+.game-toolbar .status-chip { white-space: nowrap; }
+.game-toolbar { min-height: 35px; }
+.game-toolbar .trump-indicator svg { width: 24px; height: 24px; color: var(--ink); }
+.trump--hearts svg, .trump--diamonds svg { color: #ff9186 !important; }
+.game-workspace, .game-core { min-height: 0; grid-row: 2; grid-column: 1 / -1; align-items: stretch; }
+.game-workspace:not(:has(> .chat--open)) { display: contents; }
+.game-core { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.game-workspace > .chat:not(.chat--open) {
+  grid-column: 2; grid-row: 1; align-self: center; width: auto; box-shadow: none; border-radius: 12px;
+}
+.game-workspace > .chat:not(.chat--open) .chat-toggle { min-height: 33px; padding: 5px 10px; gap: 7px; }
+.game-workspace > .chat:not(.chat--open) .chat-toggle strong { font-size: 13px; font-weight: 550; }
+.game-workspace:has(.chat--open) { grid-template-columns: minmax(0, 1fr) min(265px, 27vw); grid-template-rows: minmax(0,1fr); }
+.game-workspace:has(.chat--open) .game-core { grid-row: 1; grid-column: 1; }
+.game-workspace > .chat--open { width: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.game-workspace .chat-log { min-height: 0; max-height: none; }
+.game-main .felt { height: 100%; min-height: 0; min-width: 0; container-type: size; padding: 0; }
+.table-profile-text > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.table-seat { grid-template-columns: minmax(0,1fr); }
+.durak-main .table-center { inset: 100px 15% 92px; }
+.durak-main .table-pairs {
+  --table-card: min(16cqw, calc(13.6cqw * var(--card-scale)), max(22px, (100cqh - 200px) / 3.17));
+  column-gap: 1.2cqw; row-gap: 7px;
+}
+.table-card { aspect-ratio: 100/142; }
+.durak-main .hand-toolbar { min-height: 34px; }
+.durak-main .hand-scroll { padding-bottom: 6px; }
+.durak-main .hand-fan { min-height: calc(1.42 * var(--hand-card)); }
+.table-pair .table-card .card-art { border-radius: 7%; }
+.durak-main .table-card--attack { rotate: -3deg; }
+.durak-main .table-card--defense { rotate: 4deg; }
+.durak-main .table-pile--deck { left: 3%; }
+.durak-main .table-pile--discard { right: 4%; }
+.durak-main .stack-card { width: min(8.5cqw, 18cqh, 116px); }
+.durak-main .pile-cards:not(.last-trump) .trump-card { rotate: -8deg; top: -51%; left: -4%; width: 111%; }
+.durak-main .pile-cards:not(.last-trump) { margin-top: min(5.1cqw, 10.8cqh, 68px); }
+.durak-main .stack-card--empty .suit-mark { width: 70%; height: auto; color: #edcc91; }
+.last-trump .trump-card { top: 0; left: 0; rotate: 0deg; }
+.hand-card--dim .card-art, .hand-card--dim:hover .card-art { filter: grayscale(1) brightness(.62); }
+.hand-card--legal .card-art, .hand-card--legal:hover .card-art { filter: brightness(1.05) drop-shadow(0 0 3px #fff2c262); }
+@container (min-width: 930px) {
+  .durak-main .table-pairs {
+    --table-card: min(7.85cqw, calc(6.6cqw * var(--card-scale)), max(30px, (100cqh - 206px) / 1.6));
+    column-gap: 1.15cqw;
+  }
+}
+@container (min-width: 760px) and (max-height: 480px) {
+  .durak-main .table-seat:not(.seat--self,.seat--bottom-left,.seat--bottom-right) { top: 8px; }
+  .durak-main :is(.seat--bottom-left,.seat--bottom-right,.seat--self) { bottom: 8px; }
+  .durak-main .table-profile .avatar { width: 40px; }
+  .durak-main .mini-hand { height: 27px; }
+  .durak-main .mini-hand span { width: 19px; margin-inline: -4px; }
+  .durak-main .table-center { inset-block: 94px; }
+}
+@container (max-height: 380px) {
+  .durak-main .table-center { inset-block: 70px 61px; }
+  .durak-main .table-pairs { --table-card: min(15cqw, calc(13cqw * var(--card-scale)), max(20px, (100cqh - 140px) / 3.2)); }
+  .durak-main .table-profile .avatar { width: 30px; }
+  .durak-main .mini-hand { height: 19px; }
+  .durak-main .mini-hand span { width: 14px; margin-inline: -3px; }
+  .durak-main .table-seat:not(.seat--self,.seat--bottom-left,.seat--bottom-right) { top: 4px; }
+  .durak-main :is(.seat--bottom-left,.seat--bottom-right,.seat--self) { bottom: 4px; }
+}
+@container (min-width: 930px) and (max-height: 380px) {
+  .durak-main .table-pairs { --table-card: min(7.85cqw, calc(6.6cqw * var(--card-scale)), max(30px,(100cqh - 140px)/1.6)); }
+}
+@media (min-width: 761px) and (max-height: 720px) {
+  .durak-main .hand-fan { --hand-card: calc(10.3dvh * var(--card-scale)); }
+  .app-shell:has(.game-main) .header-inner { min-height: 46px; padding-block: 2px; }
+  .game-toolbar h1 { font-size: 20px; }
+}
+@media (max-width: 1000px) {
+  .game-toolbar h1 { display: none; }
+}
+@media (max-width: 760px), (max-height: 550px) {
+  .app-shell:has(.game-main) .header-inner { min-height: 0; height: 42px; padding: 1px max(8px, env(safe-area-inset-right)) 1px max(8px, env(safe-area-inset-left)); }
+  .app-shell:has(.game-main) .nav-button { min-width: 37px; min-height: 39px; padding: 4px; }
+  .app-shell:has(.game-main) .nav-button span, .app-shell:has(.game-main) .profile-button > span:last-child { display: none; }
+  .app-shell:has(.game-main) .brand { font-size: 15px; gap: 6px; }
+  .app-shell:has(.game-main) .brand-icon { width: 28px; height: 28px; }
+  .game-main {
+    padding: 0 max(4px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+    gap: 2px 3px;
+  }
+  .game-toolbar { min-height: 36px; padding-inline: 3px; }
+  .game-toolbar > div { gap: 4px; }
+  .game-toolbar .status-chip { padding: 3px 6px; min-height: 27px; font-size: 11px; gap: 4px; }
+  .game-toolbar .trump-indicator { font-size: 0; gap: 0; }
+  .game-toolbar .trump-indicator svg { width: 23px; height: 23px; }
+  .game-toolbar .end-tournament { font-size: 0; gap: 0; min-width: 30px; padding: 3px; }
+  .game-toolbar .end-tournament svg { width: 16px; height: 16px; }
+  .game-workspace > .chat:not(.chat--open) .chat-toggle strong, .game-workspace > .chat:not(.chat--open) .chat-toggle svg:last-child { display: none; }
+  .game-workspace > .chat:not(.chat--open) .chat-toggle { gap: 2px; padding: 3px 7px; min-height: 33px; }
+  .game-workspace .chat--open .chat-toggle { color: var(--gold); }
+  .game-main .felt { border-radius: 12% / 10%; box-shadow: inset 0 0 0 3px #0619108a, inset 0 0 40px #05160ca8; }
+  .game-main .felt-ring { inset: 6px; }
+  .game-main .felt-ring::after { inset: 10px; }
+  .table-seat { max-width: 32%; }
+  .seat--bottom-left,.seat--top-left,.seat--mid-left { left: 1%; }
+  .seat--bottom-right,.seat--top-right,.seat--mid-right { right: 1%; }
+  .game-main .table-profile { border-radius: 15px; padding: 4px; gap: 4px; }
+  .game-main .table-profile-text > span, .game-main .table-profile-text strong { font-size: 10px; }
+  .game-main .table-profile-text strong small, .game-main .table-profile-text strong svg { display: none; }
+  .durak-main .table-center { inset: 85px 13% 84px; }
+  .durak-main .table-pairs { --table-card: min(17.5cqw, calc(14.8cqw * var(--card-scale)), max(22px, (100cqh - 173px) / 3.2)); }
+  .durak-main .table-pile--deck { left: .5%; }
+  .durak-main .table-pile--discard { right: 1%; }
+  .durak-main .stack-card { width: min(11cqw, 19cqh, 78px); }
+  .durak-main .pile-cards:not(.last-trump) { margin-top: min(7.5cqw, 13cqh); }
+  .durak-main .pile-cards:not(.last-trump) .trump-card { rotate: -4deg; }
+  .table-pile > span { font-size: 0; padding: 3px 7px; }
+  .table-pile > span b { font-size: 13px; }
+  .game-main .card-index { transform: translate(-1px,-1px) scale(1.29,1.46); font-family: var(--sans); }
+  .game-main .card-design { transform-origin: 50px 71px; transform: scale(.74,.88); }
+  .game-main :is(.hand-card,.drag-ghost,.trump-card) .card-index { transform: translate(0,-2px) scale(1.42,1.84); }
+  .game-main :is(.hand-card,.drag-ghost,.trump-card) .card-design { transform: scale(.61,.85); }
+  .durak-main { --card-fit: min(26vw, 13.2dvh, 132px, calc(22vw * var(--card-scale))); }
+  /* The face uses a 100 × 142 viewBox. Counteract the smaller table SVG
+     so the printed rank and suit stay at the hand's screen size. */
+  .durak-main .table-pair {
+    width: min(23.6cqw, calc(var(--table-card) + min(var(--card-fit) * .36, var(--table-card) * .5) + 2px));
+    --index-ratio: 1.42;
+  }
+  @supports (opacity: tan(atan2(1px, 2px))) {
+    .durak-main .table-pair { --index-ratio: min(2.22, tan(atan2(var(--card-fit), var(--table-card)))); }
+  }
+  .durak-main .table-card .card-index {
+    transform: translate(-1px, min(-2px, 136px - 69px * var(--index-ratio)))
+      scale(min(1.85, 1.42 * var(--index-ratio)), calc(1.84 * var(--index-ratio)));
+  }
+  .durak-main .table-card .card-design { transform: scale(.4,.51); }
+  .durak-main .table-pair:has(.table-card--defense) .table-card--attack .card-design { visibility: hidden; }
+  @container (max-height: 310px) {
+    .durak-main .table-center { inset-block: 77px 76px; }
+    .durak-main .table-pairs { --table-card: min(17.5cqw, calc(14.8cqw * var(--card-scale)), max(22px, (100cqh - 158px) / 3.2)); }
+  }
+  .durak-main .hand-tray { padding: 0; min-width: 0; display: grid; grid-template-columns: minmax(0,1fr); }
+  .hand-toolbar { min-height: 33px; }
+  .hand-toolbar > span { font-size: 11px; gap: 3px; }
+  .hand-options .button, .hand-options .icon-button { min-width: 32px; min-height: 33px; }
+  .hand-options .button { font-size: 11px; }
+  .hand-scroll-button { display: none; }
+  .hand-scroll-wrap { position: relative; z-index: 3; }
+  .hand-scroll { display: block; min-width: 0; padding: 6px 5px; margin: 0; overflow: visible; }
+  .game-main .hand-fan {
+    --hand-card: calc(var(--card-fit) / (1 + (var(--rows) - 1) * .51));
+    width: min(100%, calc(var(--hand-card) * (1 + (var(--columns) - 1) * .79)));
+    height: calc(var(--card-fit) * 1.42);
+    position: relative; padding: 0; margin-inline: auto; touch-action: none; -webkit-user-select: none;
+  }
+  .game-main .hand-card {
+    position: absolute; margin: 0; bottom: calc(var(--row) * var(--hand-card) * .72);
+    left: calc((100% - var(--hand-card)) * var(--lane) + var(--reflow) * var(--hand-card) * .51);
+    transition: left .13s ease-out; -webkit-touch-callout: none;
+  }
+  .game-main .hand-card .card-art {
+    rotate: var(--tilt); transform-origin: var(--origin) 100%;
+    translate: 0 calc(-14px * var(--neighbour));
+    transition: rotate .13s, scale .13s, translate .13s, filter .14s;
+  }
+  .game-main .hand-card--selected { z-index: auto; }
+  .game-main .hand-card--selected .card-art { translate: 0 -12px; }
+  .game-main .hand-card--focus { z-index: 7; }
+  .game-main .hand-card--focus .card-art { rotate: 0deg; translate: 0 -18%; scale: 1.36; }
+  .game-main .hand-card--gap::before { rotate: var(--tilt); }
+  .orientation-hint { display: flex; position: absolute; left: 50%; translate: -50% 0; bottom: max(0px, env(safe-area-inset-bottom)); font-size: 10px; margin: 0; white-space: nowrap; }
+  .durak-main { padding-bottom: calc(15px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 760px) and (orientation: portrait), (max-width: 559px) {
+  .game-workspace:has(> .chat--open) { display: block; }
+  .game-workspace:has(> .chat--open) .game-core { display: none; }
+  .game-workspace > .chat--open { height: 100%; }
+  .durak-main .table-seat:not(.seat--self,.seat--bottom-left,.seat--bottom-right) { top: 9px; }
+  .durak-main :is(.seat--bottom-left,.seat--bottom-right,.seat--self) { bottom: 10px; }
+}
+@media (max-width: 365px) {
+  .hand-toolbar > span { font-size: 0; }
+  .hand-toolbar > span b { font-size: 12px; }
+  .game-toolbar:has(.timer-chip) > div:first-child { display: none; }
+}
+@media (orientation: landscape) and (max-height: 550px) and (min-width: 560px) {
+  .app-shell:has(.game-main) .header-account { display: none; }
+  .app-shell:has(.game-main) .header-nav { margin-left: auto; gap: 0; }
+  .game-main { grid-template-rows: 0 minmax(0,1fr); padding-bottom: max(3px,env(safe-area-inset-bottom)); }
+  .game-toolbar {
+    position: absolute; z-index: 6; left: max(145px,calc(137px + env(safe-area-inset-left)));
+    right: calc(120px + env(safe-area-inset-right)); top: -42px; height: 42px; justify-content: center; gap: 4px;
+  }
+  .game-toolbar .status-chip { font-size: 10px; }
+  .game-toolbar .trump-indicator { font-size: 0; }
+  .game-workspace > .chat:not(.chat--open) { position: absolute; z-index: 6; right: calc(83px + env(safe-area-inset-right)); top: -39px; }
+  .game-core { grid-template-columns: minmax(0,1fr) clamp(210px, 30vw, 315px); grid-template-rows: minmax(0,1fr); gap: 8px; }
+  .game-workspace:has(> .chat--open) { display: block; }
+  .game-workspace:has(> .chat--open) .game-core { display: none; }
+  .game-workspace > .chat--open { height: 100%; }
+  .game-main .felt { border-radius: 26% / 35%; }
+  .game-main .table-profile .avatar { width: 28px; }
+  .game-main .table-profile { padding: 2px 4px; }
+  .game-main .table-profile-text strong, .game-main .table-profile-text > span { font-size: 10px; }
+  .durak-main .table-center { inset: 70px 14% 64px; }
+  .durak-main .table-pairs { --table-card: min(16.5cqw, calc(14cqw * var(--card-scale)), max(21px, (100cqh - 145px) / 3.2)); }
+  .table-empty > svg { width: 28px; height: 28px; }
+  .table-empty strong { font-size: 17px; }
+  .table-empty span { font-size: 11px; }
+  .durak-main .hand-tray { align-content: center; gap: 7px; }
+  .hand-toolbar { justify-content: center; }
+  .hand-toolbar > span, .orientation-hint { display: none; }
+  .durak-main { --card-fit: min(8.7vw, 18dvh, calc(7.8vw * var(--card-scale))); }
+}
+@media (max-width: 650px) and (orientation: landscape) {
+  .game-toolbar:has(.timer-chip) > div:first-child { display: none; }
+}
+
+/* The lower edge runs through the middle of the controls. Container
+   queries measure only the playable part of the felt, excluding the rim. */
+.durak-main .game-core:has(> .round-controls) {
+  --rim: clamp(30px, 3.2dvh, 38px);
+  grid-template-rows: minmax(0, 1fr) auto auto;
+}
+.durak-main .felt { padding-bottom: var(--rim, 0px); }
+.durak-main .table-center, .durak-main :is(.seat--bottom-left, .seat--bottom-right) {
+  margin-bottom: var(--rim, 0px);
+}
+.durak-main .table-pile { top: calc(50% - var(--rim, 0px) / 2); }
+/* Each side keeps its space even when only one action is available. */
+.round-controls {
+  margin-top: calc(-1 * var(--rim)); position: relative; z-index: 2;
+  grid-column: 1 / -1; display: grid; align-items: center; justify-self: center;
+  width: min(100%, 630px); grid-template-columns: minmax(0, 1fr) min(36%, 216px) minmax(0, 1fr);
+  column-gap: clamp(5px, 1.3vw, 16px); min-height: clamp(54px, 6dvh, 68px);
+}
+.durak-main .round-controls > .seat--self {
+  position: relative; inset: auto; translate: none; grid-area: 1 / 2;
+  width: 100%; max-width: none; min-width: 0;
+}
+.round-controls .table-profile { width: 100%; justify-content: center; }
+.round-controls .seat-timer { right: 1px; top: -6px; }
+.round-controls .button {
+  grid-area: 1 / 3; min-width: 0; min-height: clamp(54px, 6dvh, 68px);
+  font-size: clamp(17px, 1.3vw, 21px); font-weight: 700;
+  padding: 6px; border-radius: 15px; white-space: nowrap; touch-action: manipulation;
+}
+.round-controls .play-button { grid-column: 1; }
+.round-controls .play-button:disabled {
+  opacity: 1; background: #584e3c; border-color: #78674c; box-shadow: none; color: #d3c3a9;
+}
+.round-controls .button:not(:disabled) { box-shadow: 0 4px 12px #070d094a; }
+.round-controls .pass-button { color: #122a20; background: #a4d29e; border-color: #bee6b4; }
+.round-controls .pass-button:hover:not(:disabled) { background: #bae4b2; }
+.round-controls .take-button:disabled {
+  filter: grayscale(1); opacity: .8; color: #b7bab8; background: #373c38; border-color: #565c59; box-shadow: none;
+}
+.hand-toolbar > .hand-hint { display: block; min-width: 0; font-size: 12px; text-align: center; }
+@media (max-width: 760px), (max-height: 550px) {
+  .durak-main .game-core:has(> .round-controls) { --rim: 24px; }
+  .round-controls, .round-controls .button { min-height: 48px; }
+  .round-controls .button { font-size: clamp(14px, 4.1vw, 17px); padding-inline: 3px; border-radius: 12px; }
+  .round-controls .table-profile-text strong { font-size: 12px; }
+  .round-controls .card-count { bottom: -3px; }
+  .hand-toolbar > .hand-hint { font-size: 11px; line-height: 1.2; }
+}
+@media (max-width: 550px) {
+  .round-controls .button svg, .hand-toolbar:has(.hand-hint) > span:first-child { display: none; }
+  .hand-toolbar > .hand-hint { text-align: left; }
+  .hand-options { flex-shrink: 0; }
+}
+@media (orientation: landscape) and (max-height: 550px) and (min-width: 560px) {
+  .durak-main { padding-bottom: max(3px, env(safe-area-inset-bottom)); }
+  .durak-main .game-core:has(> .round-controls) {
+    --rim: 22px;
+    grid-template-columns: minmax(0, 1fr); gap: 0;
+  }
+  .round-controls { width: min(100%, 520px); }
+  .round-controls, .round-controls .button { min-height: 44px; }
+
+  /* Keep the hand below the controls on short screens. Use the space
+     beside the fan for the hint and sorting controls. */
+  .round-controls + .hand-tray {
+    grid-template-columns: 19% minmax(0, 1fr) 19%;
+    align-items: center; gap: 0; padding-top: 5px;
+  }
+  .round-controls + .hand-tray .hand-toolbar { display: contents; }
+  .round-controls + .hand-tray .hand-hint { grid-area: 1 / 1; text-align: center; }
+  .round-controls + .hand-tray .hand-options {
+    grid-area: 1 / 3; justify-content: center; flex-wrap: wrap; gap: 1px;
+  }
+  .round-controls + .hand-tray .hand-options:has(.icon-button) .sort-button {
+    font-size: 0; gap: 0;
+  }
+  .round-controls + .hand-tray .hand-scroll-wrap { grid-area: 1 / 2; }
+  .durak-main .felt:has(+ .round-controls) .table-seats {
+    position: absolute; inset: 4px 1% auto; display: flex;
+    justify-content: space-evenly; align-items: start; z-index: 2;
+  }
+  .durak-main .game-core .felt:has(+ .round-controls) .table-seats .table-seat {
+    position: relative; inset: auto; translate: none; margin: 0; max-width: 19%;
+  }
+  .durak-main .felt:has(+ .round-controls) .table-center { inset: 62px 13% 6px; }
+  .durak-main .felt:has(+ .round-controls) .table-pairs {
+    --table-card: min(7.5cqw, calc(6.6cqw * var(--card-scale)), max(22px, (100cqh - 72px) / 1.6));
+    grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: max-content;
+    column-gap: 1cqw;
+  }
+  .durak-main .felt:has(+ .round-controls) .table-pair { max-width: 11.4cqw; }
+  .durak-main .felt:has(+ .round-controls) .table-pile { top: calc(50% + 17px); }
+  .durak-main .felt:has(+ .round-controls) .pile-cards:not(.last-trump) { margin-top: 10cqh; }
+  .durak-main .felt:has(+ .round-controls) .stack-card { width: min(7.5cqw, 16cqh); }
+  .durak-main .felt:has(+ .round-controls) .table-empty { padding: 0; gap: 2px; }
+}
+
+/* Outside the felt and scroll container so a moving card can cross the rim. */
+.card-motion-layer { position: fixed; inset: 0; pointer-events: none; z-index: 20; overflow: hidden; }
+.card-motion-layer > span { position: absolute; top: 0; left: 0; width: 100px; height: 142px; opacity: 0; }
+.card-motion-layer .card-art { position: absolute; inset: 0; }
+
+.transfer-slot {
+  width: var(--table-card); aspect-ratio: 100/142; align-self: center; padding: 0;
+  display: grid; place-items: center; color: #fff6d5bd; background: #081c161c;
+  border: 2px dashed #fff6d599; border-radius: 8%; touch-action: manipulation;
+  transition: background-color .18s, border-color .18s;
+}
+.transfer-slot svg { width: 42%; height: auto; }
+.transfer-slot--ready, .transfer-slot:hover { color: #ffdfa3; border-color: #ffdfa3; background: #ffdfa326; }
+.trump-proof {
+  opacity: 0; width: min(26cqw, 33cqh, 145px); pointer-events: none; position: absolute;
+  filter: drop-shadow(0 6px 12px #0006) drop-shadow(0 0 9px #edc97970);
+}
+.table-center:has(.trump-proof) { z-index: 4; pointer-events: none; }
+.durak-main[data-phase=DEALING] .hand-card--dim .card-art { filter: none; }
+.round-controls .pass-button:disabled { opacity: .63; }

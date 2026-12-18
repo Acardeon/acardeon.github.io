@@ -1,0 +1,181 @@
+import { useEffect, useState } from 'react'
+import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
+import { BookOpen, Settings, Wifi, WifiOff } from 'lucide-react'
+import type { GameMode } from '../../shared/game.js'
+import { PokerBoard } from './game/PokerBoard.js'
+import { ROOM_CODE_PATTERN } from '../../shared/game.js'
+import { Avatar } from './components/Avatar.js'
+import { Modal } from './components/Modal.js'
+import { JoinForm, RoomForm } from './components/RoomForms.js'
+import { Rules } from './components/Rules.js'
+import { SettingsPanel } from './components/SettingsPanel.js'
+import { Board } from './game/Board.js'
+import { SuitMark } from './game/CardFace.js'
+import { Home } from './pages/Home.js'
+import { Lobby } from './pages/Lobby.js'
+import { Results } from './pages/Results.js'
+import { unlockAudio } from './services/audio.js'
+import { request, retryConnection } from './services/realtime.js'
+import { backend } from './services/backend.js'
+import { useLive } from './stores/live.js'
+import { useSettings } from './stores/settings.js'
+
+type Screen = 'create' | 'join' | 'rules' | 'settings' | 'roomSettings' | null
+const query = new URLSearchParams(window.location.search)
+const inviteCode = query.get('room')?.toUpperCase() ?? ''
+const validInvite = ROOM_CODE_PATTERN.test(inviteCode)
+const inviteQuery = validInvite ? '?room=' + inviteCode : ''
+const loginNote = query.get('login') === 'cancelled' ? 'Вход через Telegram отменён.'
+  : query.get('login') === 'failed' ? 'Не удалось войти через Telegram. Попробуйте ещё раз.' : undefined
+const title: Record<Exclude<Screen, null>, string> = {
+  create: 'Создать комнату', join: 'Присоединиться к комнате', rules: 'Правила игры',
+  settings: 'Настройки игрока', roomSettings: 'Настройки комнаты',
+}
+
+export function App() {
+  const [mode, setMode] = useState<GameMode>('durak')
+  const [modal, setModal] = useState<Screen>(validInvite || query.get('join') === '1' ? 'join' : null)
+  const [lobbyFor, setLobbyFor] = useState<string | null>(null)
+  const preferences = useSettings()
+  const { connected, unavailable, everConnected, playerId, room, message, messageId, latency, session, batch } = useLive()
+  const local = room?.members.find(player => player.id === playerId)
+  const profile = local ?? preferences.profile
+
+  useEffect(() => {
+    if (room && modal === 'join') setModal(null)
+  }, [room, modal])
+
+  useEffect(() => {
+    if (!message) return
+    const timer = window.setTimeout(() => useLive.setState({ message: null }), 4800)
+    return () => window.clearTimeout(timer)
+  }, [message, messageId])
+
+  const game = room?.game ?? room?.poker
+  // Keep the board mounted for the last pickup. A reconnect has no cue
+  // batch and goes straight to the results, as do an abort and reduced motion.
+  const [shownResult, setShownResult] = useState<string>()
+  const finishing = room?.game?.phase === 'FINISHED' && room.game.id !== shownResult &&
+    preferences.animated && batch?.cues.some(c => c.kind === 'take' || c.kind === 'discard')
+  useEffect(() => {
+    if (!finishing || !game) return
+    let current = true
+    const animations = document.querySelector('.card-motion-layer')?.getAnimations({ subtree: true }) ?? []
+    void Promise.allSettled(animations.map(a => a.finished)).then(() => {
+      if (current) setShownResult(game.id)
+    })
+    return () => { current = false }
+  }, [finishing, game?.id])
+  const finished = game?.phase === 'FINISHED' && !finishing
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }, [game?.id, room?.code])
+  useEffect(() => {
+    if (room?.settings.mode) setMode(room.settings.mode)
+  }, [room?.settings.mode])
+  const dismiss = () => setModal(null)
+  const joined = () => {
+    dismiss()
+    const url = new URL(window.location.href)
+    url.searchParams.delete('room')
+    url.searchParams.delete('join')
+    url.searchParams.delete('login')
+    window.history.replaceState(null, '', url)
+  }
+  const login = !playerId && session?.mode === 'telegram'
+    ? { href: backend + '/api/auth/telegram/start' + inviteQuery, note: loginNote, redirect: false }
+    : session?.mode === 'redirect' && session.publicOrigin
+      ? { href: session.publicOrigin + '/' + inviteQuery, redirect: true } : undefined
+  const oled = preferences.oled && !!game && !finished && !game.pause && connected
+  useEffect(() => {
+    if (!oled) return
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !modal && !document.querySelector('.reaction-panel')) preferences.patch({ oled: false })
+    }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [oled, modal, preferences.patch])
+  const visibleModal = (modal === 'join' || modal === 'create') && !playerId ? null : modal
+
+  return <MotionConfig reducedMotion={preferences.animated ? 'user' : 'always'}
+    transition={{ duration: preferences.animated ? .22 / preferences.animationSpeed : 0, ease: 'easeOut' }}>
+    <div style={{ '--speed': preferences.animationSpeed } as React.CSSProperties} className={preferences.animated ? 'app-shell' : 'app-shell app-shell--still'}
+      data-oled={oled || undefined}
+      onClick={event => {
+        if (!oled || modal || !(event.target instanceof Element)) return
+        const hit = event.target
+        if (hit.closest('.game-main') && !hit.closest('button,input,.table-card,.table-pile,.table-seat,.hand-tray,.betting,.community-slot,.pocket')) {
+          setModal('settings')
+        }
+      }}
+      onPointerDownCapture={unlockAudio} onKeyDownCapture={unlockAudio}>
+      <header className="site-header">
+        <div className="header-inner">
+          <div className="brand"><span className="brand-icon"><SuitMark /></span><span>Cards<b>Online</b></span></div>
+          <nav className="header-nav" aria-label="Меню">
+            <button type="button" className="button ghost nav-button" onClick={() => setModal('rules')} aria-label="Правила игры"><BookOpen size={17} /><span>Правила игры</span></button>
+            <button type="button" className="button ghost nav-button" onClick={() => setModal('settings')} aria-label="Настройки"><Settings size={17} /><span>Настройки</span></button>
+          </nav>
+          <div className="header-account">
+            <span className={`connection ${connected ? 'connection--online' : ''}`} aria-live="polite">
+              <i />{connected ? 'В сети' : login ? 'Ожидание входа' : everConnected ? 'Переподключение' : 'Подключение'}
+              {connected && preferences.showPing && latency !== null && <small>{latency} мс</small>}
+            </span>
+            <button type="button" className="profile-button" aria-label={`Изменить профиль: ${profile.name}`} onClick={() => setModal('settings')}>
+              <Avatar name={profile.avatar} /><span>{profile.name}</span>
+            </button>
+          </div>
+          <button type="button" className="oled-switch" role="switch" aria-label="Защита OLED дисплеев"
+            title="Защита OLED дисплеев" aria-checked={preferences.oled}
+            onClick={() => preferences.patch({ oled: !preferences.oled })}>
+            <span className="switch" aria-hidden="true" />
+          </button>
+        </div>
+      </header>
+
+      {room && playerId ? (
+        room.poker && (!finished || lobbyFor !== room.poker.id) ? <PokerBoard key={room.poker.id} self={playerId} room={room} game={room.poker} showLobby={() => {
+          setLobbyFor(room.poker!.id)
+          if (room.hostId === playerId) void request('room:lobby', {})
+        }} /> : finished && lobbyFor !== game.id ? <Results room={room} self={playerId} showLobby={() => {
+          setLobbyFor(game.id)
+          if (room.hostId === playerId) void request('room:lobby', {})
+        }} /> : room.game && !finished ? <Board key={room.game.id} room={room} game={room.game} self={playerId} />
+          : <Lobby key={room.code} room={room} self={playerId} settings={() => setModal('roomSettings')} summary={() => setLobbyFor(null)} />
+      ) : <>
+        <Home mode={mode} setMode={setMode} create={() => setModal('create')} join={() => setModal('join')} ready={connected} login={login} />
+        <footer className="home-footer">
+          <span><SuitMark /> Игра на условные очки</span>
+        </footer>
+      </>}
+
+      {visibleModal && <Modal key={visibleModal} title={title[visibleModal]} onClose={dismiss}>
+        {unavailable && <Offline />}
+        {modal === 'create' && <RoomForm mode={mode} done={dismiss} />}
+        {modal === 'join' && <JoinForm invite={validInvite ? inviteCode : ''} done={joined} />}
+        {modal === 'rules' && <Rules initial={room?.settings.mode ?? mode} />}
+        {modal === 'settings' && <SettingsPanel done={dismiss} />}
+        {modal === 'roomSettings' && room && <RoomForm done={dismiss} room={room} />}
+      </Modal>}
+
+      <AnimatePresence>
+        {unavailable && !visibleModal && <motion.div className="toast toast--offline" role="status"
+          initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+          <Offline />
+        </motion.div>}
+        {message && <motion.div className="toast" role="status" key={messageId}
+          initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+          <Wifi size={17} /> {message}
+        </motion.div>}
+      </AnimatePresence>
+    </div>
+  </MotionConfig>
+}
+
+function Offline() {
+  return <div className="offline-info">
+    <WifiOff size={20} aria-hidden="true" />
+    <div><strong>Игровой сервер недоступен</strong><span>Пробуем подключиться автоматически.</span></div>
+    <button className="button secondary" type="button" onClick={retryConnection}>Повторить</button>
+  </div>
+}

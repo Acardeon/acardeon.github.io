@@ -1,0 +1,31 @@
+{
+  "name": "cardsonline-pages",
+  "version": "2.4.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.4.0"
+  },
+  "scripts": {
+    "build": "npm run build:client",
+    "build:client": "tsc --noEmit -p tsconfig.client.json && vite build --config client/vite.config.ts --mode pages",
+    "dev": "vite --config client/vite.config.ts"
+  },
+  "dependencies": {
+    "framer-motion": "^12.23.0",
+    "lucide-react": "^0.468.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "socket.io-client": "^4.8.1",
+    "zod": "^4.1.0",
+    "zustand": "^5.0.8"
+  },
+  "devDependencies": {
+    "@types/node": "^24.7.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.0.4",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.7"
+  }
+}

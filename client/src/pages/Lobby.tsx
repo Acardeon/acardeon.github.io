@@ -1,0 +1,168 @@
+import { useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import {
+  ArrowLeft, Bot, Check, Clipboard, Clock3, Crown, Eye, Play, Settings2, ShieldCheck,
+  UserPlus, UsersRound, UserX, Layers3,
+} from 'lucide-react'
+import { Modal } from '../components/Modal.js'
+import { DEFAULT_BOT_DELAY, BOT_LEVELS, DEFAULT_BOT, LEVEL_LABEL, STYLE_LABEL } from '../../../shared/game.js'
+import type { BotConfig, RoomMember, RoomView } from '../../../shared/game.js'
+import { Avatar } from '../components/Avatar.js'
+import { Chat } from '../components/Chat.js'
+import { site, split } from '../services/backend.js'
+import { copyText, request } from '../services/realtime.js'
+import { useLive } from '../stores/live.js'
+
+export function Lobby({ room, self, settings, summary }: {
+  room: RoomView; self: string; settings: () => void; summary: () => void
+}) {
+  const report = useLive(state => state.report)
+  const publicOrigin = useLive(state => state.session?.publicOrigin)
+  const [showCopy, setShowCopy] = useState(false)
+  const [editing, edit] = useState<RoomMember | null>(null)
+  const [botName, setBotName] = useState('')
+  const [config, configure] = useState<BotConfig>(DEFAULT_BOT)
+  const poker = room.settings.mode === 'holdem'
+  const [busy, setBusy] = useState(false)
+  const players = room.members.filter(member => member.seat === 'player')
+  const watchers = room.members.filter(member => member.seat === 'spectator')
+  const local = room.members.find(member => member.id === self)
+  const host = room.hostId === self
+  const finished = (room.game ?? room.poker)?.phase === 'FINISHED'
+  const ready = players.length > 1 && players.every(member => member.online && member.ready)
+  const frontend = useLive(state => state.session?.frontendUrl)
+  const base = split ? site : frontend ?? (publicOrigin ? publicOrigin + '/' : site)
+  const invite = base + '?room=' + room.code
+
+  return <main className="lobby-main">
+    <div className="lobby-title">
+      <div>
+        <span className="status-chip"><ShieldCheck size={15} /> Закрытая комната</span>
+        <h1>{room.settings.name}</h1>
+      </div>
+      <button className="button ghost" onClick={() => void request('room:leave', {})}><ArrowLeft size={17} /> Выйти из комнаты</button>
+    </div>
+    <div className="lobby-grid">
+      <section className="panel lobby-seats">
+        <div className="panel-heading">
+          <h2><UsersRound size={20} /> Игроки</h2>
+          <span className="count-chip">{players.filter(member => member.online).length} / {room.settings.maxPlayers}</span>
+        </div>
+        <div className="seat-grid">
+          <AnimatePresence initial={false} mode="popLayout">
+            {Array.from({ length: room.settings.maxPlayers }, (_, index) => {
+              const member = players[index]
+              if (!member) return <motion.div layout className="lobby-seat empty" key={'empty-' + index}>
+                <span className="seat-placeholder"><UserPlus size={18} /></span><span>Свободное место</span>
+              </motion.div>
+              const owner = room.hostId === member.id
+              return <motion.div layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+                className={`lobby-seat ${member.id === self ? 'lobby-seat--self' : ''}`} key={member.id}>
+                <Avatar name={member.avatar} />
+                <div className="seat-info">
+                  <strong>{member.name}{owner && <Crown size={14} aria-label="Владелец" />}
+                    {member.bot && <Bot size={14} aria-label="Игровой бот" />}</strong>
+                  <small className={member.ready && member.online ? 'positive' : 'muted'}>
+                    {!member.online ? 'Отключён' : member.ready ? 'Готов' : 'Ожидает'}
+                    {member.id === self && ' · Вы'}
+                    {member.bot && <span className="bot-personality">{LEVEL_LABEL[member.config?.level ?? 'normal']} · {STYLE_LABEL[member.config?.style ?? 'random']}</span>}
+                  </small>
+                </div>
+                {host && member.id !== self && !finished && <div className="seat-commands">
+                  {member.bot && <button className="icon-button" title="Настроить бота" aria-label={`Настроить ${member.name}`}
+                    onClick={() => { configure(member.config ?? DEFAULT_BOT); setBotName(member.name); edit(member) }}><Settings2 size={17} /></button>}
+                  {!member.bot && <button className="icon-button" title="Передать права" aria-label={`Передать права игроку ${member.name}`}
+                    disabled={!member.online} onClick={() => {
+                      if (window.confirm(`Передать права игроку «${member.name}»?`)) void request('player:transfer', { playerId: member.id })
+                    }}><Crown size={16} /></button>}
+                  <button className="icon-button" title={member.bot ? 'Убрать бота' : 'Исключить'}
+                    aria-label={member.bot ? `Убрать ${member.name}` : `Исключить игрока ${member.name}`} onClick={() => {
+                    if (member.bot || window.confirm(`Исключить игрока «${member.name}»?`)) void request('player:kick', { playerId: member.id })
+                  }}><UserX size={16} /></button>
+                </div>}
+              </motion.div>
+            })}
+          </AnimatePresence>
+        </div>
+        {(room.settings.spectators || watchers.length > 0) && <div className="spectators">
+          <Eye size={17} /><span>Зрители{watchers.length ? ' · ' + watchers.map(member => member.name).join(', ') : ' · 0'}</span>
+          {host && !finished && watchers.map(member => <button className="icon-button" key={member.id}
+            aria-label={`Исключить зрителя ${member.name}`}
+            onClick={() => void request('player:kick', { playerId: member.id })}><UserX size={16} /></button>)}
+        </div>}
+        <div className="lobby-actions">
+          {!finished && local?.seat === 'player' && <button type="button" disabled={busy}
+            className={`button ${local.ready ? 'secondary' : 'primary'}`} onClick={async () => {
+              setBusy(true)
+              await request('player:ready', { ready: !local.ready })
+              setBusy(false)
+            }}><Check size={18} /> {local.ready ? 'Отменить готовность' : 'Готов'}</button>}
+          {!finished && host && <button className="button primary" disabled={!ready || busy}
+            title={ready ? undefined : 'Для запуска нужны хотя бы два игрока. Все должны быть готовы.'}
+            onClick={() => void request('game:start', {})}><Play size={17} /> Начать игру</button>}
+          {!finished && host && players.length < room.settings.maxPlayers && <button type="button" className="button secondary"
+            onClick={() => void request('room:addBot', {})}><Bot size={18} /> Добавить бота</button>}
+          {finished && <button className="button primary" onClick={summary}>Показать итоги</button>}
+          {finished && host && <button className="button secondary" onClick={() => void request('room:lobby', {})}>Открыть лобби</button>}
+        </div>
+        {!finished && host && !ready && <p className="muted lobby-note">Для запуска нужны хотя бы два игрока. Все должны быть готовы.</p>}
+      </section>
+
+      <div className="lobby-side">
+        <section className="panel invite-panel">
+          <h2>Пригласить друзей</h2>
+          <p className="muted">{room.passwordRequired
+            ? 'Отправьте ссылку или код. Пароль передайте отдельно.'
+            : publicOrigin ? 'Отправьте ссылку. После входа через Telegram другу понадобится только код комнаты.'
+              : 'Отправьте ссылку или код комнаты.'}</p>
+          <code className="room-code">{room.code}</code>
+          <button className="button secondary full" onClick={async () => {
+            if (await copyText(invite)) report('Ссылка скопирована.')
+            else setShowCopy(true)
+          }}><Clipboard size={17} /> Скопировать ссылку</button>
+          {showCopy && <input value={invite} aria-label="Ссылка-приглашение" readOnly onFocus={event => event.target.select()} />}
+        </section>
+        <section className="panel lobby-rules">
+          <div className="panel-heading">
+            <h2>Условия партии</h2>
+            {host && !finished && <button className="icon-button" aria-label="Настройки комнаты" onClick={settings}><Settings2 size={18} /></button>}
+          </div>
+          <div><Layers3 size={16} /> {poker ? 'Техасский холдем · 52 карты' : (room.settings.deckSize === 52 ? '52 карты' : '36 карт') + (room.settings.variant === 'transfer' ? ' · Подкидной с переводным' : ' · Подкидной')}</div>
+          <div><Bot size={16} /> Ход бота · {((room.settings.botDelay ?? DEFAULT_BOT_DELAY) / 1000).toLocaleString('ru-RU')} с</div>
+          <div><Clock3 size={16} /> {room.settings.turnSeconds ? room.settings.turnSeconds + ' с на ход' : 'Без таймера'}</div>
+          <div><UsersRound size={16} /> {poker ? (room.settings.stack ?? 2000) + ' фишек · Блайнды 10/20' : (room.settings.throwers === 'neighbors' ? 'Подкидывают соседи' : 'Подкидывают все') + (room.settings.cheats ? room.settings.cheatPenalty ? ' · Шулеры (+1)' : ' · Шулеры' : '')}</div>
+        </section>
+      </div>
+      {room.settings.chat && <div className="lobby-chat"><Chat messages={room.chat} /></div>}
+    </div>
+    {editing && <Modal title={'Настроить ' + editing.name} onClose={() => edit(null)}>
+      <form className="dialog-form" onSubmit={async event => {
+        event.preventDefault()
+        setBusy(true)
+        const reply = await request('room:bot', { playerId: editing.id, config, name: botName.trim() })
+        setBusy(false)
+        if (reply.ok) edit(null)
+      }}>
+        <label className="field"><span>Имя бота</span>
+          <input required minLength={2} maxLength={24} value={botName} onChange={event => setBotName(event.target.value)} />
+        </label>
+        <label className="field"><span>Сложность</span><select value={config.level}
+          onChange={event => configure({ ...config, level: event.target.value as BotConfig['level'] })}>
+          {BOT_LEVELS.map(level => <option value={level} key={level}>{LEVEL_LABEL[level]}</option>)}
+        </select></label>
+        <label className="field"><span>Характер</span><select value={config.style}
+          onChange={event => configure({ ...config, style: event.target.value as BotConfig['style'] })}>
+          {Object.entries(STYLE_LABEL).map(([style, label]) => <option value={style} key={style}>{label}</option>)}
+        </select></label>
+        <p className="bot-description">{{
+          random: 'Сервер выберет один из четырёх характеров в начале партии. При реванше выбор повторится.',
+          gto: poker ? 'Сбалансированная стратегия с оценкой шансов банка и смешанными действиями. Приближение без GTO-солвера.' : 'Сбалансированно расходует карты и бережёт козыри.',
+          bluff: poker ? 'Чаще повышает ставку со слабой рукой, чтобы забрать банк без вскрытия.' : 'Чередует осторожные ходы и неожиданные атаки несколькими картами.',
+          timid: poker ? 'Часто сбрасывает карты под давлением, редко повышает.' : 'Осторожно подкидывает и иногда берёт карты, чтобы сохранить козырь.',
+          risk: poker ? 'Делает крупные ставки и чаще идёт олл-ин.' : 'Охотно подкидывает козыри и атакует парами.',
+        }[config.style]}</p>
+        <button className="button primary" disabled={busy}>Сохранить</button>
+      </form>
+    </Modal>}
+  </main>
+}

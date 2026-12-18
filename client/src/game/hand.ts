@@ -1,0 +1,60 @@
+import type { Card, CardId, GameView, Suit } from '../../../shared/game.js'
+import { SUITS } from '../../../shared/game.js'
+import type { SortMode } from '../stores/settings.js'
+
+type Bounds = Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right'>
+
+// Use the original rectangles. The enlarged card and its neighbours move while
+// browsing, and a second row may cover the lower part of the row behind it.
+export function touchRow<T extends { rect: Bounds }>(slots: T[], start: Bounds) {
+  const row = slots.filter(s => Math.abs(s.rect.top - start.top) < 1).reverse()
+  const bottom = slots.reduce((edge, { rect }) =>
+    rect.top > start.top + 1 ? Math.min(edge, rect.top) : edge, start.bottom)
+  return { row, middle: (start.top + bottom) / 2 }
+}
+
+export function touchIntent<T extends { rect: Bounds }>(
+  range: { row: T[]; middle: number }, x: number, y: number, lowestY: number,
+) {
+  // Keep the last preview on an upward flick, even when the next event is
+  // already over the table. Small movements near the midpoint are finger jitter.
+  if (y < range.middle && lowestY - y >= 7) return 'pickup'
+  return range.row.find(({ rect }) => x >= rect.left && x <= rect.right)
+}
+
+export function sortHand(cards: Card[], trump: Suit, sort: SortMode) {
+  return cards.slice().sort((a, b) => {
+    const group = Number(a.suit === trump) - Number(b.suit === trump)
+    if (group || sort === 'free') return group
+    const suit = SUITS.indexOf(a.suit) - SUITS.indexOf(b.suit)
+    return sort === 'rank' ? a.rank - b.rank || suit : suit || a.rank - b.rank
+  })
+}
+
+export function highlightedCards(game: Pick<GameView, 'hand' | 'legal'>, target: CardId | null, chosen: CardId[]) {
+  const { attack, defend, throw: extra } = game.legal
+  if (target) return new Set(defend[target] ?? [])
+  if (attack.length && chosen.length) {
+    const rank = game.hand.find(c => c.id === chosen[0])?.rank
+    return new Set(game.hand.filter(c => c.rank === rank && attack.includes(c.id)).map(c => c.id))
+  }
+  return new Set([...attack, ...extra, ...(game.legal.transfer ?? []), ...Object.values(defend).flat()])
+}
+
+// Coordinates are fractions of the available run between the first and last card.
+// Reserve a lane for the card under the finger without moving the outside edges.
+export function fanSlot(index: number, count: number, focus: number) {
+  const rows = Math.ceil(count / 12)
+  const columns = Math.ceil(count / rows)
+  const row = Math.floor(index / columns)
+  const last = Math.min(columns, count - row * columns) - 1
+  const i = index % columns
+  const lane = last ? i / last : .5
+  const zoom = Math.floor(focus / columns) === row
+  return {
+    '--lane': lane, '--reflow': zoom && index !== focus ? Number(index > focus) - lane : 0,
+    '--origin': lane * 100 + '%', '--row': rows - row - 1,
+    '--neighbour': zoom && Math.abs(index - focus) === 1 ? 1 : 0,
+    '--tilt': (lane - .5) * 7 + 'deg',
+  }
+}

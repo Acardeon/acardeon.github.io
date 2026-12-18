@@ -1,0 +1,218 @@
+export const SUITS = ['spades', 'clubs', 'diamonds', 'hearts'] as const
+export const ROOM_CODE_PATTERN = /^[2-9A-HJ-NP-Z]{6}$/
+export type Suit = (typeof SUITS)[number]
+export type Rank = 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14
+export type DeckSize = 36 | 52
+export type CardId = `${Suit}-${Rank}`
+
+export interface Card {
+  id: CardId
+  suit: Suit
+  rank: Rank
+}
+
+export interface CardPair {
+  attack: Card
+  defense?: Card
+}
+
+export const AVATARS = ['crown', 'flame', 'moon', 'sun', 'diamond', 'star', 'bolt', 'mountain'] as const
+export const AVATAR_SIZE = 128
+export const PHOTO_PATTERN = /^photo-[a-f0-9]{64}$/
+export type AvatarIcon = (typeof AVATARS)[number]
+export type Photo = `photo-${string}`
+export type Avatar = AvatarIcon | Photo
+
+export interface Profile {
+  name: string
+  avatar: Avatar
+}
+
+export const TURN_OPTIONS = [0, 15, 30, 60, 120] as const
+export type TurnTime = (typeof TURN_OPTIONS)[number]
+
+export const BOT_STYLES = ['gto', 'bluff', 'timid', 'risk'] as const
+export const BOT_LEVELS = ['easy', 'normal', 'hard'] as const
+export const STYLE_LABEL = { random: 'Случайный', gto: 'GTO', bluff: 'Блефующий', timid: 'Неуверенный', risk: 'Рисковый' }
+export const LEVEL_LABEL = { easy: 'Лёгкая', normal: 'Средняя', hard: 'Высокая' }
+export interface BotConfig {
+  level: typeof BOT_LEVELS[number]
+  style: typeof BOT_STYLES[number] | 'random'
+}
+export type BotPolicy = Omit<BotConfig, 'style'> & { style: typeof BOT_STYLES[number] }
+export const DEFAULT_BOT: BotConfig = { level: 'normal', style: 'random' }
+export type GameMode = 'durak' | 'holdem'
+
+export const EMOTIONS = ['😍','😃','😂','🙈','😡','🤯','🫥','😳','😎'] as const
+export const PROJECTILES = ['💩','🤮','🤡','🦞','🥀'] as const
+export type Reaction = (typeof EMOTIONS)[number] | (typeof PROJECTILES)[number]
+export type Variant = 'throwIn' | 'transfer'
+
+export const BOT_DELAYS = [650, 1500, 2500, 4000, 6000] as const
+export const DEFAULT_BOT_DELAY = 2500
+export const PROOF_MS = 1650
+
+export interface RoomSettings {
+  botDelay?: typeof BOT_DELAYS[number]
+  cheatPenalty?: boolean
+  throwers?: 'all' | 'neighbors'
+  variant?: Variant
+  cheats?: boolean
+  mode?: GameMode
+  stack?: 1000 | 2000 | 5000
+  name: string
+  maxPlayers: number
+  deckSize: DeckSize
+  turnSeconds: TurnTime
+  spectators: boolean
+  chat: boolean
+  sound: boolean
+}
+
+export const DEFAULT_ROOM: RoomSettings = {
+  name: 'Карточный клуб', mode: 'durak', variant: 'throwIn', throwers: 'all', cheats: false, stack: 2000,
+  maxPlayers: 6, botDelay: DEFAULT_BOT_DELAY, cheatPenalty: false,
+  deckSize: 52,
+  turnSeconds: 0,
+  spectators: false,
+  chat: true,
+  sound: true,
+}
+
+export const SUIT_NAME: Record<Suit, string> = {
+  spades: 'пики',
+  clubs: 'трефы',
+  diamonds: 'бубны',
+  hearts: 'червы',
+}
+
+export const RANK_TEXT: Record<Rank, string> = {
+  2: '2', 3: '3', 4: '4', 5: '5', 6: '6', 7: '7', 8: '8', 9: '9', 10: '10',
+  11: 'J', 12: 'Q', 13: 'K', 14: 'A',
+}
+
+export const RU_RANK_TEXT: Record<Rank, string> = { ...RANK_TEXT, 11: 'В', 12: 'Д', 13: 'К', 14: 'Т' }
+
+export type Phase =
+  | 'LOBBY' | 'DEALING' | 'ATTACK' | 'DEFENSE' | 'TAKING'
+  | 'ROUND_RESOLUTION' | 'DRAWING' | 'PAUSED' | 'FINISHED'
+export type LivePhase = 'DEALING' | 'ATTACK' | 'DEFENSE' | 'TAKING' | 'ROUND_RESOLUTION'
+export const CARD_PLAY_MS = 245
+export const MIN_ANIMATION_SPEED = 0.65
+export type CueKind = 'transfer' | 'challenge' | 'shuffle' | 'deal' | 'attack' | 'throw' | 'defend' | 'taking' | 'take'
+  | 'chips' | 'collect' | 'award' | 'street' | 'discard' | 'draw' | 'role' | 'finish'
+export interface GameCue {
+  kind: CueKind
+  cardId?: CardId
+  openTrump?: true
+  playerId?: string
+  count?: number
+  amount?: number
+}
+
+export type GameMove =
+  | { kind: 'attack' | 'throw'; cards: CardId[] }
+  | { kind: 'defend'; card: CardId; target: CardId }
+  | { kind: 'transfer' | 'challenge'; card: CardId }
+  | { kind: 'take' | 'pass' }
+
+export interface LegalMoves {
+  transfer?: CardId[]
+  bluff?: boolean
+  challenge?: boolean
+  attack: CardId[]
+  throw: CardId[]
+  defend: Partial<Record<CardId, CardId[]>>
+  take: boolean
+  pass: boolean
+}
+
+export interface PlayerStats {
+  takenCards: number
+  successfulDefenses: number
+}
+
+export interface PlayerResult extends Profile, PlayerStats {
+  id: string
+  bot?: true
+  status: 'out' | 'fool' | 'technical' | 'unfinished'
+  place: number | null
+  exitRound: number | null
+  points: number
+}
+
+export interface GameResult {
+  reason: 'fool' | 'draw' | 'technical' | 'aborted'
+  foolId: string | null
+  durationMs: number
+  rounds: number
+  players: PlayerResult[]
+}
+
+export interface RoomMember extends Profile {
+  config?: BotConfig
+  id: string
+  bot?: true
+  seat: 'player' | 'spectator'
+  online: boolean
+  ready: boolean
+  points: number
+}
+
+export interface GamePlayerView extends Profile {
+  id: string
+  bot?: true
+  cards: number
+  online: boolean
+  out: boolean
+  technical: boolean
+  neighborBlocked?: boolean
+  passed: boolean
+}
+
+export interface GameView {
+  proof?: { card: Card; until: number }
+  voting?: boolean
+  collecting?: true
+  id: string
+  roomCode: string
+  version: number
+  phase: Phase
+  round: number
+  attackerId: string
+  defenderId: string
+  players: GamePlayerView[]
+  hand: Card[]
+  table: CardPair[]
+  deckCount: number
+  discardCount: number
+  trump: Suit
+  trumpCard: Card | null
+  attackLimit: number
+  deadline: number | null
+  pause: { deadline: number; waitingFor: string[] } | null
+  legal: LegalMoves
+  result: GameResult | null
+}
+
+export interface RoomView {
+  code: string
+  passwordRequired: boolean
+  settings: RoomSettings
+  hostId: string
+  revision: number
+  members: RoomMember[]
+  game: GameView | null
+  poker?: import('./poker.js').PokerView | null
+  rematch: string[]
+  chat: ChatMessage[]
+  serverTime: number
+}
+
+export interface ChatMessage {
+  id: string
+  senderId?: string
+  sender?: string
+  text: string
+  time: number
+}

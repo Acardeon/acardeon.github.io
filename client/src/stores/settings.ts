@@ -1,0 +1,47 @@
+import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
+import type { Profile } from '../../../shared/game.js'
+
+export type BackDesign = 'classic' | 'burgundy' | 'midnight'
+export type TableDesign = 'pine' | 'slate' | 'wine'
+export type SortMode = 'free' | 'suit' | 'rank'
+
+export interface Preferences {
+  profile: Profile
+  sound: boolean
+  volume: number
+  effects: number
+  animated: boolean
+  animationSpeed: number
+  oled: boolean
+  russianRanks: boolean
+  hints: boolean
+  sort: SortMode
+  back: BackDesign
+  table: TableDesign
+  scale: number
+  showPing: boolean
+}
+
+interface SettingsStore extends Preferences {
+  patch: (change: Partial<Preferences>) => void
+}
+
+export const useSettings = create<SettingsStore>()(persist(
+  set => ({
+    profile: { name: 'Игрок ' + (100 + Math.floor(Math.random() * 900)), avatar: 'crown' },
+    sound: true, volume: 65, effects: 55, animated: true, animationSpeed: .75,
+    oled: false, russianRanks: false, hints: true, sort: 'suit', back: 'classic', table: 'pine', scale: 120, showPing: false,
+    patch: change => set(change),
+  }),
+  {
+    name: 'durak.preferences.v1',
+    version: 3,
+    migrate: (raw, version) => {
+      const old = raw as SettingsStore
+      return { ...old, sort: old.sort === 'free' ? 'suit' : old.sort,
+        scale: version < 2 && old.scale === 100 ? 120 : old.scale,
+        animationSpeed: version < 2 && old.animationSpeed === 1 ? .75 : old.animationSpeed }
+    },
+  },
+))

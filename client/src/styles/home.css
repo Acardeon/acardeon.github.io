@@ -1,0 +1,119 @@
+.home-main {
+  width: min(100%, 1430px); flex: 1; display: grid; align-content: center; margin: 0 auto;
+  padding: clamp(28px, 7vh, 106px) clamp(17px, 5.5vw, 88px);
+}
+.home-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: clamp(24px, 5.8vw, 92px); }
+.hero-copy { position: relative; z-index: 1; padding-inline-start: clamp(0px, 2.1vw, 32px); }
+.hero-copy h1 {
+  margin: clamp(14px, 3vh, 30px) 0 19px; font: 500 clamp(60px, 7.3vw, 118px)/.94 var(--serif);
+  letter-spacing: -.061em; color: #f6edda;
+}
+.hero-copy h1 em { color: var(--gold); font-weight: 500; }
+.hero-description { max-width: 370px; font-size: clamp(15px, 1.42vw, 18px); line-height: 1.59; color: #c0c8b7; }
+.home-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 25px; }
+.home-actions .button { min-height: 48px; padding-inline: 16px; }
+.login-note { margin-top: 12px; }
+.hero-facts {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 17px; color: var(--muted);
+  margin-top: 23px; font-size: 12px;
+}
+.hero-facts span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.hero-facts svg { color: #a6b391; }
+.hero-art {
+  aspect-ratio: 1.13; display: grid; position: relative; padding: clamp(7px, 1vw, 12px);
+  border: 1px solid #c59f6942; border-radius: clamp(25px, 5vw, 58px);
+  background: linear-gradient(125deg, #a8874c2b 0%, #17241e 25%, #18261e 71%, #a7844a24 100%);
+  box-shadow: 0 25px 75px #060e0988, inset 0 1px 4px #fae8b428;
+}
+.hero-felt {
+  position: relative; min-width: 0; overflow: hidden; border-radius: inherit; border: 1px solid #e5bb7f57;
+  background:
+    radial-gradient(ellipse at 51% 50%, transparent 36%, #081911a1 100%),
+    repeating-linear-gradient(123deg, #fcffdc0a 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(35deg, #081e16 0 1px, transparent 1px 4px),
+    radial-gradient(ellipse at 49% 47%, #456347 0%, #263f33 45%, #10261e 85%);
+}
+.hero-felt::after {
+  content: ""; position: absolute; pointer-events: none; inset: 3%; border: 1px solid #e5bb7f2b; border-radius: inherit;
+}
+.hero-orbit {
+  width: 78%; height: 71%; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  border: 1px solid #dbc18137; border-radius: 50%;
+}
+.hero-orbit::after { content: ""; position: absolute; inset: 5%; border: 1px dashed #dbc1812b; border-radius: inherit; }
+.hero-ornament {
+  position: absolute; left: 50%; transform: translateX(-50%); color: #d4b77d96;
+  display: flex; align-items: center; justify-content: center; gap: 12px; font-size: clamp(9px, 1.15vw, 15px);
+}
+.hero-ornament--top { top: 8%; }
+.hero-ornament--top::before, .hero-ornament--top::after { content: ""; width: 25px; height: 1px; background: #d4b77d66; }
+.hero-ornament--bottom { bottom: 8%; }
+.hero-deck { width: 100%; height: 100%; position: relative; isolation: isolate; }
+.hero-card {
+  position: absolute; width: 27%; top: 49%; left: 50%; border-radius: 6%;
+  filter: drop-shadow(0 15px 13px #030a08a5); transform-origin: 50% 62%;
+}
+.hero-card--clubs { transform: translate(-94%, -47%) rotate(-20deg); }
+.hero-card--hearts { transform: translate(-7%, -44%) rotate(18deg); }
+.hero-card--spades { transform: translate(-50%, -57%) rotate(-3deg); z-index: 2; }
+.home-footer {
+  width: min(100%, 1510px); margin: auto auto 0; padding: 13px clamp(17px, 4vw, 60px);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  border-top: 1px solid var(--border); color: var(--muted); font-size: 12px;
+}
+.home-footer > span { display: flex; gap: 7px; align-items: center; }
+.home-footer .suit-mark { color: var(--gold); }
+
+@media (max-width: 895px) {
+  .hero-copy h1 { font-size: clamp(53px, 8.6vw, 85px); }
+  .hero-copy { padding-left: 0; }
+  .home-main { padding-inline: clamp(17px, 4vw, 54px); }
+}
+@media (max-width: 680px) {
+  .home-hero { grid-template-columns: 1fr; gap: 23px; }
+  .home-main { padding-block: 29px; }
+  .hero-copy h1 { font-size: clamp(57px, 12.4vw, 84px); margin-top: 13px; margin-bottom: 14px; }
+  .hero-art { width: min(100%, 470px); aspect-ratio: 1.69; }
+  .hero-card { width: 22%; }
+  .home-actions { margin-top: 18px; }
+  .hero-facts { margin-top: 16px; }
+}
+@media (max-width: 430px) {
+  .home-actions .button { flex: 1 1 auto; padding-inline: 10px; font-size: 13px; min-height: 45px; }
+  .hero-facts { font-size: 11px; column-gap: 11px; }
+  .home-main { align-content: start; }
+}
+.mode-picker {
+  display: inline-flex; gap: 3px; align-items: stretch; padding: 4px; background: #101713aa;
+  border: 1px solid #e8cf912b; border-radius: 16px; max-width: 100%; vertical-align: middle;
+}
+.mode-picker button {
+  flex: 1 1 auto; min-height: 39px; color: var(--muted); padding: 7px clamp(8px, 1vw, 18px); font-weight: 580;
+  border-radius: 12px; border: 1px solid transparent; font-size: clamp(12px, 1.15vw, 15px);
+  background: transparent; transition: background-color calc(.2s / var(--speed));
+}
+.mode-picker button[aria-pressed=true] {
+  background: #364d3f; color: #ffe3af; border-color: #dac69247; box-shadow: inset 0 1px 5px #ffe2a710, 0 3px 7px #0003;
+}
+.mode-picker button:hover { color: #fff0cd; }
+.hero-art { border-radius: 36% / 46%; }
+.hero-card { width: 30%; }
+.hero-chips { position: absolute; display: flex; align-items: end; right: 12%; bottom: 14%; width: 35%; }
+.chip-art { display: block; width: 100%; filter: drop-shadow(0 3px 3px #03060766); }
+.hero-chips .chip-art { width: 36%; flex: none; }
+.hero-chips .chip-art + .chip-art { margin-left: -5%; }
+.hero-chips .chip-art:last-child { transform: translate(-12%, 15%); }
+@media (max-width: 680px) {
+  .hero-card { width: 23%; }
+  .hero-chips { width: 28%; bottom: 14%; }
+}
+.durak-art .hero-ornament--top { display: none; }
+.durak-art .hero-card { width: 28%; top: 57%; }
+.durak-art .hero-card--clubs { transform: translate(-117%, -46%) rotate(-24deg); }
+.durak-art .hero-card--hearts { transform: translate(17%, -48%) rotate(21deg); }
+.durak-art .hero-card--spades { transform: translate(-51%, -50%) rotate(-2deg); }
+.jester { position: absolute; width: 50%; left: 22%; bottom: 62%; rotate: -9deg; filter: drop-shadow(0 6px 6px #160c0a66); }
+@media (max-width: 680px) {
+  .durak-art .hero-card { width: 19%; }
+  .jester { width: 34%; left: 31%; }
+}

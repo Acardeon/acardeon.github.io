@@ -1,0 +1,52 @@
+.oled-switch {
+  display: grid; place-items: center; padding: 0; width: 44px; height: 40px;
+  flex: none; background: transparent; border: 0; border-radius: 12px;
+}
+.oled-switch .switch { display: block; width: 32px; height: 19px; }
+.oled-switch .switch::after { top: 2px; left: 2px; }
+.oled-switch[aria-checked=true] .switch { background: #222; border-color: #aaa; }
+.oled-switch[aria-checked=true] .switch::after { transform: translateX(13px); background: white; }
+.oled-mobile-setting { display: none; }
+@media (max-width: 760px), (pointer: coarse) and (hover: none) {
+  .oled-switch { display: none; }
+  .oled-mobile-setting { display: grid; gap: 6px; }
+}
+html:has([data-oled=true]), .app-shell[data-oled=true] { background: #000; }
+.app-shell[data-oled=true] { grid-template-rows: 0 minmax(0, 1fr); }
+[data-oled=true] .site-header { border: 0; background: transparent; height: 0; }
+[data-oled=true] .site-header .header-inner { padding: 0; height: 0; min-height: 0; }
+[data-oled=true] .oled-switch { position: fixed; top: max(4px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); }
+[data-oled=true] .header-inner > :not(.oled-switch),
+[data-oled=true] .game-main :is(.game-toolbar, .chat, .hand-toolbar, .hand-scroll-button, .orientation-hint, .table-empty,
+  .table-profile-text > span, .table-profile-text small, .table-pile--discard .stack-card--empty, .bot-mark, .seat-timer, .seat-avatar i, .table-pile > span,
+  .felt-ring, .pocket-caption, .poker-street, .dealer, .won-chip, .player-bet b, .poker-pot > span, .bet-presets) {
+  display: none !important;
+}
+[data-oled=true] .game-main { grid-template-rows: 0 minmax(0, 1fr); padding-top: max(12px, env(safe-area-inset-top)); }
+[data-oled=true] .game-main .game-workspace { display: contents; }
+[data-oled=true] .game-main .game-core { grid-area: 2 / 1 / 3 / -1; }
+[data-oled=true] .game-main .felt {
+  background: black; border: 1px solid white; box-shadow: none;
+}
+[data-oled=true] .game-main :is(.table-profile, .card-count, .poker-dock, .betting, .poker-pot, .player-bet, .hand-tray, .stack-card--empty) {
+  background: black; box-shadow: none; border-color: transparent; color: #fff;
+}
+[data-oled=true] .game-main .table-seat .table-profile { border: 1px solid #fff; }
+[data-oled=true] .durak-main .table-profile { border-radius: 999px; }
+/* Keep the role visible on the whole profile when the status line is hidden. */
+[data-oled=true] .game-main .tone--defend .table-profile { border-color: #698763; }
+[data-oled=true] .game-main .tone--attack .table-profile { border-color: #a58958; }
+[data-oled=true] .game-main .table-seat .card-count { position: static; border-color: #fff; }
+[data-oled=true] .game-main .table-seat .seat-avatar { box-shadow: 0 0 0 1px #bdbdbd; }
+[data-oled=true] .game-main :is(.table-profile-text strong, .card-count) { color: #fff; text-shadow: none; }
+[data-oled=true] .game-main .transfer-slot { color: white; border-color: white; background: black; }
+[data-oled=true] .game-main .transfer-slot svg { display: none; }
+[data-oled=true] .game-main .transfer-slot--ready { box-shadow: 0 0 0 2px #fff; }
+[data-oled=true] .game-main :is(.bet-actions, .round-controls) .button {
+  background: black; color: white; border: 1px solid #bbb; box-shadow: none;
+}
+[data-oled=true] .game-main :is(.bet-actions, .round-controls) .button:disabled { opacity: 1; background: #000; color: #777; border-color: #555; }
+[data-oled=true] .game-main .table-seat.is-acting .seat-avatar { box-shadow: 0 0 0 2px white; }
+[data-oled=true] .game-main .hand-tray { padding-top: 12px; }
+[data-oled=true] .game-main .community-slot:not(:has(.card-art)) { visibility: hidden; }
+[data-oled=true] .game-main .bet-sizing { grid-template-columns: minmax(0, 1fr) auto; }
