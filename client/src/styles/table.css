@@ -82,11 +82,19 @@
   position: relative; isolation: isolate; width: calc(var(--table-card) * 1.31); height: calc(var(--table-card) * 1.49);
   min-width: 0; border: 1px solid transparent; border-radius: 10px; padding: 2px;
 }
-.table-pair--selected { border-color: var(--gold); }
-.table-card { position: absolute; display: block; width: var(--table-card); padding: 0; border: 0; border-radius: 7px; background: none; box-shadow: 0 4px 8px #07120cb1; }
+.table-card {
+  position: absolute; display: block; width: var(--table-card);
+  appearance: none; padding: 0; border: 0; background: transparent;
+  /* Match the outer radius of the 100 × 142 face, including its half-unit stroke. */
+  border-radius: 7.5% / 5.28169%; overflow: hidden;
+  filter: drop-shadow(0 4px 4px #07120cb1);
+}
 .table-card--attack { top: 0; left: 0; z-index: 1; }
 .table-card--defense { right: 0; bottom: 0; z-index: 2; pointer-events: none; }
-.table-card--available { box-shadow: 0 0 0 2px var(--gold), 0 3px 13px #0b1b11; }
+/* Keep the target legible without outlining the pair or the rotated button. */
+.table-pair--selected .table-card--attack .card-art,
+.table-card--available .card-art,
+.table-card--defense:not(:disabled):hover .card-art { filter: brightness(1.05); }
 .table-pile { position: absolute; z-index: 1; top: 50%; translate: 0 -50%; display: grid; justify-items: center; gap: 6px; user-select: none; }
 .table-pile--deck { left: 8%; }
 .table-pile--discard { right: 8%; }
@@ -240,7 +248,6 @@ body:has(.drag-ghost) .hand-card:hover .card-art { translate: none; rotate: var(
 }
 
 .table-card--defense:not(:disabled) { pointer-events: auto; cursor: pointer; }
-.table-card--defense:not(:disabled):hover { outline: 2px solid var(--gold); }
 button.seat-avatar {
   display: grid; padding: 0; border: 0; border-radius: 50%; background: transparent;
   touch-action: manipulation; pointer-events: auto;
