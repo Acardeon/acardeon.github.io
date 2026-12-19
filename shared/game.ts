@@ -200,6 +200,7 @@ export interface GameView {
 }
 
 export interface RoomView {
+  audit?: DealAudit | null
   code: string
   passwordRequired: boolean
   settings: RoomSettings
@@ -220,4 +221,20 @@ export interface ChatMessage {
   sender?: string
   text: string
   time: number
+}
+
+export interface SignedOrder {
+  random: {
+    method: string; n: number; min: number; max: number; replacement: boolean; data: number[]
+    userData: { commitment: string }; serialNumber: number; pregeneratedRandomization?: unknown
+  }
+  signature: string
+}
+export interface DealAudit {
+  root: string
+  slots: string[]
+  order: string[]
+  signed: SignedOrder | null
+  offline: boolean
+  openings: { index: number; salt: string; card: CardId }[]
 }

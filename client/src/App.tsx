@@ -1,3 +1,4 @@
+import { useAudit, Fairness, AuditIcon, UnsignedNotice } from './components/Fairness.js'
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
 import { BookOpen, Settings, Wifi, WifiOff } from 'lucide-react'
@@ -21,7 +22,7 @@ import { backend } from './services/backend.js'
 import { useLive } from './stores/live.js'
 import { useSettings } from './stores/settings.js'
 
-type Screen = 'create' | 'join' | 'rules' | 'settings' | 'roomSettings' | null
+type Screen = 'fairness' | 'create' | 'join' | 'rules' | 'settings' | 'roomSettings' | null
 const query = new URLSearchParams(window.location.search)
 const inviteCode = query.get('room')?.toUpperCase() ?? ''
 const validInvite = ROOM_CODE_PATTERN.test(inviteCode)
@@ -29,7 +30,7 @@ const inviteQuery = validInvite ? '?room=' + inviteCode : ''
 const loginNote = query.get('login') === 'cancelled' ? 'Вход через Telegram отменён.'
   : query.get('login') === 'failed' ? 'Не удалось войти через Telegram. Попробуйте ещё раз.' : undefined
 const title: Record<Exclude<Screen, null>, string> = {
-  create: 'Создать комнату', join: 'Присоединиться к комнате', rules: 'Правила игры',
+  fairness: 'Честность партии', create: 'Создать комнату', join: 'Присоединиться к комнате', rules: 'Правила игры',
   settings: 'Настройки игрока', roomSettings: 'Настройки комнаты',
 }
 
@@ -52,6 +53,7 @@ export function App() {
     return () => window.clearTimeout(timer)
   }, [message, messageId])
 
+  const auditStatus = useAudit(room,playerId)
   const game = room?.game ?? room?.poker ?? room?.frontier
   // Keep the board mounted for the last pickup. A reconnect has no cue
   // batch and goes straight to the results, as do an abort and reduced motion.
@@ -110,6 +112,9 @@ export function App() {
         }
       }}
       onPointerDownCapture={unlockAudio} onKeyDownCapture={unlockAudio}>
+      {game && <button className="fairness-info" type="button" aria-label="Честность партии" title="Честность партии"
+        onClick={() => setModal('fairness')}><AuditIcon warning={auditStatus==='mismatch'}/></button>}
+      {room?.audit && !room.audit.signed && <UnsignedNotice key={room.audit.root}/>}
       <header className="site-header">
         <div className="header-inner">
           <div className="brand"><span className="brand-icon"><SuitMark /></span><span>Cards<b>Online</b></span></div>
@@ -153,6 +158,7 @@ export function App() {
 
       {visibleModal && <Modal key={visibleModal} title={title[visibleModal]} onClose={dismiss}>
         {unavailable && <Offline />}
+        {modal === 'fairness' && room && <Fairness key={(game?.id??'')+'-'+room.poker?.round} room={room} status={auditStatus}/>}
         {modal === 'create' && <RoomForm mode={mode} done={dismiss} />}
         {modal === 'join' && <JoinForm invite={validInvite ? inviteCode : ''} done={joined} />}
         {modal === 'rules' && <Rules initial={room?.settings.mode ?? mode} />}
