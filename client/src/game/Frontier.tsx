@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence } from 'framer-motion'
 import { BookOpen, Check, Maximize, Settings, Shield, Swords, Trophy, Volume2, VolumeX } from 'lucide-react'
-import { regions } from '../../../shared/frontier.js'
+import { attackOrder, regions, surveyRounds } from '../../../shared/frontier.js'
 import type { FrontierView } from '../../../shared/frontier.js'
 import type { RoomView } from '../../../shared/game.js'
 import { actionMeta, request } from '../services/realtime.js'
@@ -83,13 +83,13 @@ function TurnIndicator({game:g,room,self}:Props){
   },[g.version,g.mine,offset,audio,local])
   const base=g.phase==='BASE', claim=g.phase==='CLAIM'
   const sequence=g.order??[0,1,2]
-  const order=g.turn>=0?Array.from({length:12},(_,i)=>sequence[(i+Math.floor(i/3))%3]):claim?(g.claimOrder??[g.actor]):sequence
+  const order:readonly number[]=g.turn>=0?attackOrder:claim?(g.claimOrder??[g.actor]):sequence
   const cursor=g.turn>=0?g.turn:base||claim?order.indexOf(g.actor):-1
-  const phase=base?'Крепости':g.turn>=0?'Поход '+g.round+'/4':'Разведка '+g.round+'/6'
+  const phase=base?'Крепости':g.turn>=0?'Поход '+g.round+'/'+(attackOrder.length/3):'Разведка '+g.round+'/'+surveyRounds
   const caption=g.involved.length===1?g.summary:g.reveal?g.summary:g.target>=0?'Битва за «'+regions[g.target].name+'»':g.prompt?'Кто ближе?':
-    g.actor!==local?g.players[g.actor]?.name+' выбирает область':base?'Выберите место для крепости':claim?'Займите свободную область':g.legal.includes(g.players[local]?.fort)?'Атакуйте или почините столицу':'Выберите цель атаки'
+    g.actor!==local?g.players[g.actor]?.name+' выбирает область':base?'Выберите место для крепости':claim?(order[1]===local?'Выберите первую из двух областей':'Займите свободную область'):g.legal.includes(g.players[local]?.fort)?'Атакуйте или почините столицу':'Выберите цель атаки'
   return <div className="q-turn">
-    <div className="q-order" aria-label="Порядок ходов">{order.map((s,i)=><i key={i} style={banner(s)} data-current={i===cursor} data-past={i<cursor}/>)}</div>
+    <div className="q-order" data-campaign={g.turn>=0} aria-label="Порядок ходов">{order.map((s,i)=><i key={i} style={banner(s)} title={g.players[s].name} aria-label={g.players[s].name} aria-current={i===cursor?'step':undefined} data-out={g.turn>=0&&!g.owners.includes(s)} data-current={i===cursor} data-past={i<cursor}/>)}</div>
     <div><small>{phase}</small><strong>{caption}</strong></div><span ref={timer}/>
   </div>
 }

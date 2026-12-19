@@ -28,6 +28,9 @@ export const neighbours = regions.map((r, i) => {
     return i !== j && edges.some((v, k) => path.includes(' ' + edges[(k+1)%edges.length] + ' ' + v + ' ')) ? [j] : []
   })
 })
+// Player colors by seat: red, green, blue. Each permutation occurs once.
+export const attackOrder = [0,1,2, 1,2,0, 2,0,1, 0,2,1, 1,0,2, 2,1,0] as const
+export const surveyRounds = (regions.length-3)/3
 export type Stage = 'BASE' | 'SURVEY' | 'CLAIM' | 'TARGET' | 'REPAIR' | 'DUEL' | 'TIE' | 'REVEAL' | 'FINISHED'
 export interface Commander extends Profile {
   id: string; bot: boolean; technical: boolean; fort: number; shields: number; bonus: number
