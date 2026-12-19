@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { motion, useIsPresent, useReducedMotion } from 'framer-motion'
-import { BookOpen, Check, Delete, DraftingCompass, Feather, Film, Gamepad2, Play, Swords } from 'lucide-react'
+import { Globe, FlaskConical, Trophy, Telescope, MapPin, BookOpen, Check, Delete, DraftingCompass, Feather, Film, Gamepad2, Play, Swords } from 'lucide-react'
 import type { FrontierView } from '../../../../shared/frontier.js'
 import { Avatar } from '../../components/Avatar.js'
+import { useLive } from '../../stores/live.js'
 import { sound } from '../../services/audio.js'
-import { banner } from './Pieces.js'
+import { banner, colors } from './Pieces.js'
 import { TargetBoard } from './TargetBoard.js'
 
 function CategoryBanner({topic}:{topic:string}){
@@ -13,6 +14,8 @@ function CategoryBanner({topic}:{topic:string}){
   ['Математика',['#295ca9',<><DraftingCompass/><b>π</b></>]],
   ['История',['#912b39',<Swords/>]],['Кино',['#bf551f',<Film/>]],
   ['Музыка',['#28754a',<svg viewBox="0 0 32 40" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round"><path d="M12 27C4 16 26 15 24 26C22 35 3 30 7 20C10 13 27 9 18 2C10 11 22 29 18 36Q15 41 11 36"/><circle cx="12" cy="35" r="2" fill="currentColor"/></svg>]],
+  ['География',['#116570',<Globe/>]],['Химия',['#75367c',<FlaskConical/>]],
+  ['Спорт',['#9b551b',<Trophy/>]],['Астрономия',['#354293',<Telescope/>]],['Россия',['#306642',<MapPin/>]],
   ['Игры',['#107f80',<Gamepad2/>]]
 ] as const)
   const [color,icon]=emblems.get(topic)??['#956034',<BookOpen/>]
@@ -30,6 +33,18 @@ function Standard({g,seats}:{g:FrontierView;seats:number[]}){
     <Avatar name={g.players[i].avatar}/><strong>{g.players[i].name}</strong>
     <b>{g.players[i].score} {g.answered.includes(i)&&<Check size={16}/>}</b>
   </div>)}</div>
+}
+
+function Hourglass({game:g}:{game:FrontierView}){
+  const bar=useRef<HTMLElement>(null)
+  const offset=useLive(s=>s.clockOffset)
+  useEffect(()=>{
+    const ms=Math.max(0,g.deadline-Date.now()-offset)
+    const fraction=Math.min(1,ms/Math.max(1,g.deadline-g.start))
+    const animation=bar.current?.animate?.([{transform:'scaleY('+fraction+')'},{transform:'scaleY(0)'}],{duration:ms,fill:'both'})
+    return ()=>animation?.cancel()
+  },[offset,g.start,g.deadline])
+  return <span className="q-hourglass" aria-hidden="true"><i ref={bar}/></span>
 }
 
 export function QuestionOverlay({game:g,seat,send,locked,audio,animated}:Props){
@@ -62,7 +77,7 @@ export function QuestionOverlay({game:g,seat,send,locked,audio,animated}:Props){
     window.addEventListener('keydown',handle)
     return ()=>window.removeEventListener('keydown',handle)
   })
-  const title=g.choices.length?'Дуэль':g.involved.length===2?'Решающий вопрос':'Кто ближе?'
+  const title=g.involved.length===1?'Восстановление башни':g.choices.length?'Дуэль':g.involved.length===2?'Решающий вопрос':'Кто ближе?'
   const note=g.reveal?g.summary:watching?'Отвечают '+g.involved.map(s=>g.players[s].name).join(' и '):
     g.mine!==null?'Ваш ответ принят · Ждём остальных':multiple?'Выберите вариант · 1–4':'При равной точности побеждает самый быстрый'
   const [first,...rest]=g.involved
@@ -77,11 +92,15 @@ export function QuestionOverlay({game:g,seat,send,locked,audio,animated}:Props){
       </header>
       <div className="q-desk">
         <Standard g={g} seats={[first]}/>
-        <div className="q-wood">
+        <div className="q-wood" data-watching={watching}>
           {multiple?<div className="ru-options">{g.choices.map((choice,i)=>{
             const marks=g.reveal?.answers.filter(a=>a.label===choice)??[]
             const state=g.reveal?(choice===g.reveal.correct?'correct':marks.length?'wrong':'idle'):g.mine===i?'picked':''
-            return <button key={i} data-state={state} aria-pressed={g.mine===i} disabled={disabled} onClick={()=>press(String(i+1))}>
+            const seats=g.reveal?g.involved.filter(s=>marks.some(a=>a.seat===s)):g.mine===i?[seat]:[]
+            const face=seats.length===2
+              ? 'linear-gradient(104deg,'+colors[seats[0]]+' 50%,'+colors[seats[1]]+' 50%)'
+              : colors[seats[0]]
+            return <button key={i} data-painted={!!face} style={{'--face':face} as React.CSSProperties} data-state={state} aria-pressed={g.mine===i} disabled={disabled} onClick={()=>press(String(i+1))}>
               <small>{i+1}</small><span>{choice}</span><b>{marks.map(a=><i style={banner(a.seat)} key={a.seat} title={g.players[a.seat].name} aria-label={g.players[a.seat].name}/>)}</b>
             </button>
           })}</div>:g.reveal?<TargetBoard game={g}/>:<div className="q-input">
@@ -94,7 +113,7 @@ export function QuestionOverlay({game:g,seat,send,locked,audio,animated}:Props){
                   onClick={()=>press(k)}>{k==='Backspace'?<Delete/>:k==='Enter'?g.mine!==null?<Check/>:<Play fill="currentColor"/>:k}</button>)}
             </div>
           </div>}
-          <span className="q-hourglass" aria-hidden="true"><i/></span>
+          <Hourglass game={g}/>
         </div>
         <Standard g={g} seats={rest}/>
       </div>

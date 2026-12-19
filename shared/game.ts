@@ -52,7 +52,7 @@ export const BOT_DELAYS = [650, 1500, 2500, 4000, 6000] as const
 export const DEFAULT_BOT_DELAY = 2500
 export const PROOF_MS = 1650
 
-export const QUIZ_TOPICS = ['Литература', 'Математика', 'История', 'Кино', 'Музыка', 'Игры'] as const
+export const QUIZ_TOPICS = ['Литература', 'Математика', 'История', 'Кино', 'Музыка', 'Игры', 'География', 'Химия', 'Спорт', 'Астрономия', 'Россия'] as const
 export type QuizTopic = typeof QUIZ_TOPICS[number]
 
 export interface RoomSettings {

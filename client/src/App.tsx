@@ -17,12 +17,12 @@ import { Home } from './pages/Home.js'
 import { Lobby } from './pages/Lobby.js'
 import { Results } from './pages/Results.js'
 import { unlockAudio } from './services/audio.js'
-import { request, retryConnection } from './services/realtime.js'
+import { actionMeta, request, retryConnection } from './services/realtime.js'
 import { backend } from './services/backend.js'
 import { useLive } from './stores/live.js'
 import { useSettings } from './stores/settings.js'
 
-type Screen = 'fairness' | 'create' | 'join' | 'rules' | 'settings' | 'roomSettings' | null
+type Screen = 'exit' | 'fairness' | 'create' | 'join' | 'rules' | 'settings' | 'roomSettings' | null
 const query = new URLSearchParams(window.location.search)
 const inviteCode = query.get('room')?.toUpperCase() ?? ''
 const validInvite = ROOM_CODE_PATTERN.test(inviteCode)
@@ -30,7 +30,7 @@ const inviteQuery = validInvite ? '?room=' + inviteCode : ''
 const loginNote = query.get('login') === 'cancelled' ? 'Вход через Telegram отменён.'
   : query.get('login') === 'failed' ? 'Не удалось войти через Telegram. Попробуйте ещё раз.' : undefined
 const title: Record<Exclude<Screen, null>, string> = {
-  fairness: 'Честность партии', create: 'Создать комнату', join: 'Присоединиться к комнате', rules: 'Правила игры',
+  exit: 'Вы хотите выйти?', fairness: 'Честность партии', create: 'Создать комнату', join: 'Присоединиться к комнате', rules: 'Правила игры',
   settings: 'Настройки игрока', roomSettings: 'Настройки комнаты',
 }
 
@@ -77,6 +77,19 @@ export function App() {
     if (room?.settings.mode) setMode(room.settings.mode)
   }, [room?.settings.mode])
   const dismiss = () => setModal(null)
+  const [leaving,setLeaving] = useState(false)
+  const playing = game && game.phase !== 'FINISHED' && local?.seat === 'player'
+  async function goHome() {
+    if (leaving) return
+    if (!room) { dismiss(); setMode('durak'); return }
+    if (playing && modal !== 'exit') { setModal('exit'); return }
+    setLeaving(true)
+    try {
+      const reply = playing && game ? await request('game:leave', actionMeta(game)) : await request('room:leave', {})
+      if (reply.ok) dismiss()
+    } finally { setLeaving(false) }
+  }
+  useEffect(()=>{ if (!room && modal==='exit') setModal(null) },[room,modal])
   const joined = () => {
     dismiss()
     const url = new URL(window.location.href)
@@ -117,7 +130,7 @@ export function App() {
       {room?.audit && !room.audit.signed && <UnsignedNotice key={room.audit.root}/>}
       <header className="site-header">
         <div className="header-inner">
-          <div className="brand"><span className="brand-icon"><SuitMark /></span><span>Cards<b>Online</b></span></div>
+          <button type="button" className="brand" onClick={goHome} title="На главный экран"><span className="brand-icon"><SuitMark /></span><span>Cards<b>Online</b></span></button>
           <nav className="header-nav" aria-label="Меню">
             <button type="button" className="button ghost nav-button" onClick={() => setModal('rules')} aria-label="Правила игры"><BookOpen size={17} /><span>Правила игры</span></button>
             <button type="button" className="button ghost nav-button" onClick={() => setModal('settings')} aria-label="Настройки"><Settings size={17} /><span>Настройки</span></button>
@@ -140,7 +153,7 @@ export function App() {
       </header>
 
       {room && playerId ? (
-        room.frontier ? <Frontier key={room.frontier.id} settings={() => setModal('settings')} rules={() => setModal('rules')} game={room.frontier} room={room} self={playerId} /> :
+        room.frontier ? <Frontier home={goHome} key={room.frontier.id} settings={() => setModal('settings')} rules={() => setModal('rules')} game={room.frontier} room={room} self={playerId} /> :
         room.poker && (!finished || lobbyFor !== room.poker.id) ? <PokerBoard key={room.poker.id} self={playerId} room={room} game={room.poker} showLobby={() => {
           setLobbyFor(room.poker!.id)
           if (room.hostId === playerId) void request('room:lobby', {})
@@ -159,6 +172,11 @@ export function App() {
       {visibleModal && <Modal key={visibleModal} title={title[visibleModal]} onClose={dismiss}>
         {unavailable && <Offline />}
         {modal === 'fairness' && room && <Fairness key={(game?.id??'')+'-'+room.poker?.round} room={room} status={auditStatus}/>}
+        {modal === 'exit' && <div className="dialog-form leave-confirmation">
+          <p>{room?.members.filter(m=>m.seat==='player'&&!m.bot).length===1?'Партия с ботами завершится.':room?.frontier?'Ваше место займёт бот.':'Вы покинете текущую партию и комнату.'}</p>
+          <button type="button" className="button secondary" onClick={dismiss} disabled={leaving}>Нет</button>
+          <button type="button" className="button danger" onClick={goHome} disabled={leaving||!connected}>Да</button>
+        </div>}
         {modal === 'create' && <RoomForm mode={mode} done={dismiss} />}
         {modal === 'join' && <JoinForm invite={validInvite ? inviteCode : ''} done={joined} />}
         {modal === 'rules' && <Rules initial={room?.settings.mode ?? mode} />}

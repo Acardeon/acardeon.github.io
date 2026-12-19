@@ -31,12 +31,13 @@ export function Home({ create, join, ready, login, mode, setMode }: {
     <section className="home-hero" aria-labelledby="home-title">
       <div className="hero-copy">
         <ModePicker mode={mode} change={setMode} />
-        <h1 id="home-title">{quiz ? <em>Квизтадор</em> : <>{poker ? 'Техасский' : 'Подкидной'}<br /><em>{poker ? 'холдем' : 'дурак'}</em></>}</h1>
-        <p className="hero-description">{login
-          ? 'Войдите через Telegram, чтобы создать комнату или присоединиться к друзьям по коду.'
-          : quiz ? 'Отвечайте на вопросы, выбирайте земли и штурмуйте крепости. Сыграйте втроём с друзьями или добавьте ботов.'
-          : poker ? 'Безлимитный турнир на игровые фишки. Соберите друзей или сыграйте против ботов с разными характерами.'
-          : 'Играйте в подкидного или переводного с подкидным. Выберите, кто подкидывает, и попробуйте режим «Шулеры» с друзьями или ботами.'}</p>
+        <h1 id="home-title"><span>{quiz ? <em>Квизтадор</em> : <>{poker ? 'Техасский' : 'Подкидной'}<br /><em>{poker ? 'холдем' : 'дурак'}</em></>}</span></h1>
+        <div className="hero-text">{[
+          'Войдите через Telegram, чтобы создать комнату или присоединиться к друзьям по коду.',
+          'Отвечайте на вопросы, выбирайте земли и штурмуйте крепости. Сыграйте втроём с друзьями или добавьте ботов.',
+          'Безлимитный турнир на игровые фишки. Соберите друзей или сыграйте против ботов с разными характерами.',
+          'Играйте в подкидного или переводного с подкидным. Выберите, кто подкидывает, и попробуйте режим «Шулеры» с друзьями или ботами.',
+        ].map((text,index)=><p key={index} className="hero-description" aria-hidden={index!==(login?0:quiz?1:poker?2:3)}>{text}</p>)}</div>
         <div className="home-actions">
           {login ? <a className="button primary" href={login.href} onClick={event => {
             if (login.redirect || !split) return
@@ -57,7 +58,7 @@ export function Home({ create, join, ready, login, mode, setMode }: {
           <span><LockKeyhole size={15} /> {login ? "Вход через Telegram" : "Закрытая комната"}</span>
         </div>
       </div>
-      {quiz ? <div className="atlas-hero" aria-hidden="true"><Atlas /></div> : <div className={poker ? 'hero-art' : 'hero-art durak-art'} aria-hidden="true">
+      {quiz ? <div className="hero-art atlas-hero" aria-hidden="true"><Atlas /></div> : <div className={poker ? 'hero-art' : 'hero-art durak-art'} aria-hidden="true">
         <div className="hero-felt">
           <div className="hero-ornament hero-ornament--top"><SuitMark suit="diamonds" /></div>
           <div className="hero-orbit" />

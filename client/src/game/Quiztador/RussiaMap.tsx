@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { memo, useRef, useState } from 'react'
 import type {PointerEvent} from 'react'
 import { Minus, Plus, Scan } from 'lucide-react'
 import { neighbours, regions } from '../../../../shared/frontier.js'
@@ -52,7 +52,7 @@ function useCamera(){
 }
 
 function Battle({g}:{g:FrontierView}){
-  if(g.target<0)return null
+  if(g.target<0||g.involved.length===1||g.effect)return null
   const r=regions[g.target]
   const origin=regions[neighbours[g.target].find(i=>g.owners[i]===g.actor)??-1]
   return <g pointerEvents="none">
@@ -61,10 +61,10 @@ function Battle({g}:{g:FrontierView}){
   </g>
 }
 
-export function Atlas({game:g,choose,broken=-1}:{game?:FrontierView;choose?:(i:number)=>void;broken?:number}){
+export const Atlas=memo(function Atlas({game:g,choose,broken=-1}:{game?:FrontierView;choose?:(i:number)=>void;broken?:number}){
   const [hover,setHover]=useState(-1)
   const owners=g?.owners??[0,0,0,0,0,0,1,1,1,1,2,1,2,2,2]
-  const hp=regions.map((_,i)=>g?g.players.find(p=>p.fort===i)?.shields??0:[1,7,12].includes(i)?2:0)
+  const hp=regions.map((_,i)=>g?g.players.find(p=>p.fort===i)?.shields??0:[1,7,12].includes(i)?3:0)
   const focus=choose&&g?.legal.includes(hover)?hover:-1
   const cost=(i:number)=>g?.phase==='BASE'||hp[i]?8:3
   return <svg className="q-world" viewBox="0 0 1000 500" aria-label="Игровая карта России" onPointerLeave={()=>setHover(-1)}>
@@ -73,11 +73,12 @@ export function Atlas({game:g,choose,broken=-1}:{game?:FrontierView;choose?:(i:n
     {regions.map((r,i)=>{
       const owner=owners[i], color=colors[owner]??'#9a652e'
       const active=!!choose&&!!g?.legal.includes(i)
-      const name=r.name+' · '+cost(i)+' очк. · '+(g?.players[owner]?.name??(g?'Свободно':'Россия'))
+      const transfer=g?.effect?.kind==='capture'?g.effect.lands.indexOf(i):-1
+      const name=(active&&owner===g?.actor?'Восстановить башню · ':'')+r.name+' · '+cost(i)+' очк. · '+(g?.players[owner]?.name??(g?'Свободно':'Россия'))
       return <g key={r.name}>
         <path d={outlines[i]} className={active?'q-land open':'q-land'} stroke={color} strokeLinejoin="round" strokeWidth="1.2"
           fill={color} fillOpacity={owner<0?0:.13} tabIndex={active?0:undefined} role={active?'button':undefined} aria-label={name}
-          onPointerEnter={()=>setHover(i)} onPointerLeave={()=>setHover(-1)} onFocus={()=>setHover(i)} onBlur={()=>setHover(-1)}
+          onPointerEnter={active?()=>setHover(i):undefined} onPointerLeave={active?()=>setHover(-1):undefined} onFocus={()=>setHover(i)} onBlur={()=>setHover(-1)}
           onClick={active?()=>choose(i):undefined} onKeyDown={e=>{if(active&&!e.repeat&&(e.key==='Enter'||e.key===' ')){e.preventDefault();choose(i)}}}>
           <title>{name}</title>
         </path>
@@ -87,6 +88,9 @@ export function Atlas({game:g,choose,broken=-1}:{game?:FrontierView;choose?:(i:n
             <path d={outlines[i]} stroke={color} strokeWidth="13" opacity=".27" fill="none"/>
             <path d={outlines[i]} stroke={color} strokeWidth="6" fill="none"/>
           </g>}
+          {transfer>=0&&g?.effect&&<path key={g.version} className="q-transfer" d={outlines[i]}
+            style={{animationDelay:(transfer*40)+'ms'}} fill={colors[g.effect.from]} fillOpacity=".42"
+            stroke={colors[g.effect.from]} strokeWidth="12"/>}
           {active&&<path className="q-available" d={outlines[i]} fill="#fff6ad" fillOpacity=".14" stroke="#fff299" strokeWidth="4"/>}
         </g>
       </g>
@@ -96,16 +100,17 @@ export function Atlas({game:g,choose,broken=-1}:{game?:FrontierView;choose?:(i:n
     <g pointerEvents="none" textAnchor="middle">
       {regions.map((r,i)=><g key={i} transform={'translate('+r.x+' '+r.y+')'}>
         <text className="q-label" y={owners[i]===-1?3:33}>{r.name}</text>
-        {owners[i]>=0&&<g transform={focus===i?'scale(1.13)':'scale(1)'}><Piece key={owners[i]} seat={owners[i]} hp={hp[i]}/></g>}
-        {broken===i&&<Rubble key={g?.version}/>}
+        {owners[i]>=0&&<g transform={focus===i?'scale(1.13)':'scale(1)'}><Piece key={owners[i]+'-'+hp[i]} seat={owners[i]} hp={hp[i]}/></g>}
+        {broken===i&&<g transform={hp[i]===2?'translate(0 -20)':g?.effect?.kind==='capture'?'translate(-14 -12)':'translate(14 -12)'}><Rubble key={g?.version}/></g>}
       </g>)}
       {focus>=0&&<g transform={'translate('+regions[focus].x+' '+(regions[focus].y-(owners[focus]<0?24:46))+')'}>
         <rect x="-45" y="-10" width="90" height="18" rx="4" fill="#432718" stroke="#ffdd82"/>
-        <text fill="#fff6cc" fontSize="11" y="3">{regions[focus].name} · {cost(focus)}</text>
+        <text fill="#fff6cc" fontSize="11" y="3">{owners[focus]===g?.actor?'Ремонт +1':regions[focus].name+' · '+cost(focus)}</text>
       </g>}
     </g>
   </svg>
-}
+},(a,b)=>a.game?.id===b.game?.id && a.game?.version===b.game?.version &&
+  a.game?.effect?.kind===b.game?.effect?.kind && !!a.choose===!!b.choose && a.broken===b.broken)
 
 export function RussiaMap({game,choose,broken}:{game:FrontierView;choose?:(i:number)=>void;broken:number}){
   const {handlers,camera,change,reset,moved,pointers}=useCamera()

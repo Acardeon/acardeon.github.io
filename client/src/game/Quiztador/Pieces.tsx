@@ -31,9 +31,12 @@ export function Castle({hp}:{hp:number}){
   return <g stroke="#452b1f" strokeWidth="1.1" strokeLinejoin="round">
     <path d="M-20 8V-6L-13-14H12L20-6V8Z" fill="url(#stone)"/>
     <path d="M-11-13H10L14-6H-15Z" fill="currentColor"/>
+    <g transform={hp===3?"translate(1 -12)":"translate(0 0)"}>
     <path d="M-1-13V-32" strokeWidth="1.6"/>
     <path className="q-flag" d="M-1-31C5-36 11-27 17-31L13-26 16-23C8-20 6-27-1-23Z" fill="currentColor"/>
     <circle cx="-1" cy="-32" r="1.4" fill="gold"/>
+    </g>
+    {hp===3&&<use href="#tower" y="-6"/>}
     <use href="#tower" x="-14"/>
     {hp>1 ? <use href="#tower" x="14"/> : <path fill="url(#stone)" d="M9 10V1L12 3 14-1 16 4 20 2 22 10Z"/>}
     <path fill="url(#stone)" d="M-11 10V-6H-7V-3H-4V-6H4V-3H7V-6H11V10Z"/>
@@ -75,6 +78,7 @@ export function Piece({seat,hp}:{seat:number;hp:number}){
 
 export function Rubble(){
   return <g className="q-debris">
+    <polygon className="q-flash" points="-22,0 -8,-5 -14,-20 0,-10 12,-22 9,-6 23,2 7,5 12,20 0,10 -14,19 -8,5" fill="#fff5a2" stroke="#ef6815" strokeWidth="4"/>
     {[0,1,2,3,4,5].map(i=><g key={i} transform={'rotate('+(i*60)+')'}>
       <path d="M0 0l6 1 -2 5 -5-2Z" fill={i%2?'#76472c':'#d99e61'} stroke="#53311a"/>
       <circle r="8" fill="#fff1d2" opacity=".6"/>

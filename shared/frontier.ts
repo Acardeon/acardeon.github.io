@@ -28,13 +28,14 @@ export const neighbours = regions.map((r, i) => {
     return i !== j && edges.some((v, k) => path.includes(' ' + edges[(k+1)%edges.length] + ' ' + v + ' ')) ? [j] : []
   })
 })
-export type Stage = 'BASE' | 'SURVEY' | 'CLAIM' | 'TARGET' | 'DUEL' | 'TIE' | 'REVEAL' | 'FINISHED'
+export type Stage = 'BASE' | 'SURVEY' | 'CLAIM' | 'TARGET' | 'REPAIR' | 'DUEL' | 'TIE' | 'REVEAL' | 'FINISHED'
 export interface Commander extends Profile {
   id: string; bot: boolean; technical: boolean; fort: number; shields: number; bonus: number
 }
 export interface FrontierView {
   id: string
   version: number
+  effect?: { kind: 'hit' | 'capture' | 'repair'; from: number; lands: number[] }
   phase: Stage
   players: (Commander & { score: number })[]
   owners: number[]

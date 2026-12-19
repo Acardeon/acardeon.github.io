@@ -57,8 +57,7 @@ export const Landscape=memo(function Landscape(){
         <stop stopColor="#f3c477"/><stop offset=".49" stopColor="#ffe7ad"/><stop offset="1" stopColor="#e9b360"/>
       </linearGradient>
       <pattern id="vellum" width="160" height="160" patternUnits="userSpaceOnUse">
-        <filter id="fibres"><feTurbulence baseFrequency=".48" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter>
-        <rect width="160" height="160" filter="url(#fibres)" opacity=".34"/>
+        <path stroke="#643e17" opacity=".14" strokeWidth=".65" d="M8 20l5 1m35 101l8 -2M24 64l9 1M71 32l6 -1M128 91l8 3M103 54h4M122 146l4 -1M19 141h7M95 115h6M61 79l4 -2M141 23h7"/>
       </pattern>
       <pattern id="waves" width="83" height="47" patternUnits="userSpaceOnUse">
         <path d="M22 14q4 4 8 0t8 0m-11 4q4 3 8 0M59 38q6 4 12 0t7 0" fill="none" stroke="#e6ffeb" opacity=".3"/>
@@ -101,7 +100,7 @@ export const Landscape=memo(function Landscape(){
     {ridges.concat([[405,417],[433,426],[456,433],[257,468],[285,462],[666,439],[698,430],[729,414],[30,94],[7,111]]).map(([x,y],i)=><g key={i} transform={'translate('+x+' '+y+')'} opacity=".84">
       <use href="#summit" transform="translate(-10 2) scale(.71)"/><use href="#summit"/><use href="#summit" transform="translate(9 5) scale(.62)"/>
     </g>)}
-    <rect x="-1200" y="-1200" width="3400" height="2900" fill="url(#vellum)" style={{mixBlendMode:'multiply'}}/>
+    <rect x="-1200" y="-1200" width="3400" height="2900" fill="url(#vellum)"/>
     <g fontFamily="Georgia,serif" fontStyle="italic" textAnchor="middle" fill="#215f67" letterSpacing="2" fontSize="11">
       <text x="298" y="26">Баренцево море</text><text x="684" y="28">Море Лаптевых</text>
       <text x="922" y="237" transform="rotate(-32 922 237)">Берингово море</text>

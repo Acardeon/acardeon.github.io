@@ -16,7 +16,7 @@ import { RussiaMap } from './Quiztador/RussiaMap.js'
 import { QuestionOverlay } from './Quiztador/QuestionOverlay.js'
 export { Atlas } from './Quiztador/RussiaMap.js'
 
-type Props={game:FrontierView; room:RoomView; self:string; settings?:()=>void; rules?:()=>void}
+type Props={game:FrontierView; room:RoomView; self:string; home?:()=>void; settings?:()=>void; rules?:()=>void}
 
 function Score({points}:{points:number}){
   const [shown,set]=useState(points)
@@ -50,7 +50,7 @@ function PlayerPanels({game:g,room,self}:Props){
       <Avatar name={p.avatar}/>
       <strong title={p.name}>{p.name}</strong>
       <span><i data-online={!!online} title={online?'В сети':'Нет связи'}/>{p.id===self?'Вы':p.bot?'Бот':''}
-        {g.target>=0&&g.actor===i&&<Swords aria-label="Атака"/>}
+        {g.involved.length===2&&g.actor===i&&<Swords aria-label="Атака"/>}
         {g.target>=0&&g.involved[1]===i&&<Shield aria-label="Защита"/>}
         {g.answered.includes(i)&&<Check aria-label="Ответил"/>}
       </span>
@@ -71,7 +71,6 @@ function TurnIndicator({game:g,room,self}:Props){
       const seconds=Math.ceil(ms/1000)
       const node=timer.current
       if(!node)return
-      node.closest<HTMLElement>('.frontier')?.style.setProperty('--remaining',String(Math.min(1,ms/Math.max(1,g.deadline-(g.start??g.deadline-15000)))))
       if(last===seconds)return
       last=seconds
       node.textContent=seconds+' с'
@@ -79,7 +78,7 @@ function TurnIndicator({game:g,room,self}:Props){
       if(seconds>0&&seconds<=3&&!g.reveal&&(g.involved.length?g.involved.includes(local)&&g.mine===null:g.actor===local))sound('tick',audio)
     }
     update()
-    const id=setInterval(update,100)
+    const id=setInterval(update,250)
     return ()=>clearInterval(id)
   },[g.version,g.mine,offset,audio,local])
   const base=g.phase==='BASE', claim=g.phase==='CLAIM'
@@ -87,8 +86,8 @@ function TurnIndicator({game:g,room,self}:Props){
   const order=g.turn>=0?Array.from({length:12},(_,i)=>sequence[(i+Math.floor(i/3))%3]):claim?(g.claimOrder??[g.actor]):sequence
   const cursor=g.turn>=0?g.turn:base||claim?order.indexOf(g.actor):-1
   const phase=base?'Крепости':g.turn>=0?'Поход '+g.round+'/4':'Разведка '+g.round+'/6'
-  const caption=g.reveal?'Итоги вопроса':g.target>=0?'Битва за «'+regions[g.target].name+'»':g.prompt?'Кто ближе?':
-    g.actor!==local?g.players[g.actor]?.name+' выбирает область':base?'Выберите место для крепости':claim?'Займите свободную область':'Выберите цель атаки'
+  const caption=g.involved.length===1?g.summary:g.reveal?g.summary:g.target>=0?'Битва за «'+regions[g.target].name+'»':g.prompt?'Кто ближе?':
+    g.actor!==local?g.players[g.actor]?.name+' выбирает область':base?'Выберите место для крепости':claim?'Займите свободную область':g.legal.includes(g.players[local]?.fort)?'Атакуйте или почините столицу':'Выберите цель атаки'
   return <div className="q-turn">
     <div className="q-order" aria-label="Порядок ходов">{order.map((s,i)=><i key={i} style={banner(s)} data-current={i===cursor} data-past={i<cursor}/>)}</div>
     <div><small>{phase}</small><strong>{caption}</strong></div><span ref={timer}/>
@@ -125,15 +124,21 @@ export function Frontier(props:Props){
   const connected=useLive(s=>s.connected)
   const guard=useRef(-1)
   const [pending,setPending]=useState(-1)
-  const [broken,setBroken]=useState(-1)
-  const last=useRef(g)
+  const [shown,show]=useState(-1)
+  const offset=useLive(s=>s.clockOffset)
   const locked=!connected||pending===g.version
+  const waiting=g.effect && shown!==g.version
+  // Leave the result readable before revealing damage on the map.
   useEffect(()=>{
-    const prev=last.current
-    last.current=g
-    const damage=g.reveal&&prev.version!==g.version&&prev.players.some((p,i)=>p.fort===g.target&&
-      (p.shields>g.players[i].shields||prev.owners[g.target]!==g.owners[g.target]))
-    setBroken(damage?g.target:-1)
+    if(!g.effect||shown===g.version)return
+    const id=setTimeout(()=>show(g.version),Math.max(0,g.deadline-Date.now()-offset-1650))
+    return ()=>clearTimeout(id)
+  },[g.version,g.deadline,offset,shown,g.effect?.kind])
+  const board=waiting && g.effect ? {...g,effect:undefined,
+    owners:g.owners.map((owner,i)=>g.effect!.lands.includes(i)?g.effect!.from:owner),
+    players:g.players.map(p=>p.fort!==g.target?p:{...p,shields:g.effect!.kind==='capture'?1:p.shields+(g.effect!.kind==='hit'?1:-1)})}:g
+  const broken=!waiting&&g.effect&&g.effect.kind!=='repair'&&g.players.some(p=>p.fort===g.target)?g.target:-1
+  useEffect(()=>{
     if(!g.reveal||g.choices.length)return
     const timers=g.involved.flatMap((s,i)=>g.answered.includes(s)?[
       setTimeout(()=>sound('arrow',audio),550+i*470),
@@ -152,7 +157,8 @@ export function Frontier(props:Props){
   }
   const selecting=!locked&&seat>=0&&seat===g.actor&&g.legal.length>0
   return <main className="frontier">
-    <RussiaMap game={g} choose={selecting?send:undefined} broken={broken}/>
+    <button className="q-home" onClick={props.home}>Cards<b>Online</b></button>
+    <RussiaMap game={board} choose={selecting?send:undefined} broken={broken}/>
     <PlayerPanels {...props}/>
     <nav className="q-tools" aria-label="Игра">
       <button aria-label="Правила" onClick={props.rules}><BookOpen/></button>
@@ -165,7 +171,7 @@ export function Frontier(props:Props){
     {!g.result&&<TurnIndicator {...props}/>}
     {!g.prompt&& !g.result&&<small className="q-rotate">Для большей карты поверните телефон</small>}
     <AnimatePresence>
-      {g.prompt&&<QuestionOverlay key={g.version} game={g} seat={seat} locked={locked} audio={audio} animated={animated} send={send}/>}
+      {g.prompt&&(!g.effect||waiting)&&<QuestionOverlay key={g.version} game={g} seat={seat} locked={locked} audio={audio} animated={animated} send={send}/>}
     </AnimatePresence>
     {g.result&&<Results {...props}/>}
     {room.settings.chat&&<Chat messages={room.chat} closedInitially/>}
