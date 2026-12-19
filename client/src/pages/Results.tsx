@@ -1,5 +1,6 @@
 import { motion } from 'framer-motion'
 import { ArrowLeft, Bot, Clock3, RotateCcw, Shield, Trophy } from 'lucide-react'
+import { cheaters } from '../../../shared/game.js'
 import type { PlayerResult, RoomView } from '../../../shared/game.js'
 import { JesterHat } from '../components/JesterHat.js'
 import { Avatar } from '../components/Avatar.js'
@@ -13,6 +14,7 @@ export function Results({ room, self, showLobby }: { room: RoomView; self: strin
   const result = room.game?.result
   if (!result) return null
   const loser = result.players.find(player => player.id === result.foolId)
+  const fullInfo = cheaters(room.members)
   const optedIn = room.rematch.includes(self)
   const available = room.members.filter(member => member.seat === 'player' && member.online)
   const answering = available.filter(member => !member.bot)
@@ -47,8 +49,8 @@ export function Results({ room, self, showLobby }: { room: RoomView; self: strin
       </div>
       <div className="result-actions">
         {answering.some(member => member.id === self) && <button type="button" className="button primary"
-          disabled={available.length < 2} onClick={() => void request('game:rematch', { ready: !optedIn })}>
-          <RotateCcw size={18} /> {optedIn ? 'Отменить реванш' : 'Реванш'} · {room.rematch.length}/{answering.length}
+          disabled={available.length < 2} onClick={() => void request('game:rematch', { ready: !optedIn, acceptCheaters: fullInfo.length ? fullInfo : undefined })}>
+          <RotateCcw size={18} /> {optedIn ? 'Отменить реванш' : fullInfo.length ? 'Согласен на реванш с Читером' : 'Реванш'} · {room.rematch.length}/{answering.length}
         </button>}
         <button type="button" className="button secondary" onClick={showLobby}><ArrowLeft size={17} /> Вернуться в лобби</button>
       </div>

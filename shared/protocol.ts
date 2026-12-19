@@ -20,7 +20,7 @@ export interface ClientCommands {
   'poker:move': ActionMeta & { move: PokerMove }
   'poker:end': ActionMeta
   'player:profile': Profile
-  'player:ready': { ready: boolean }
+  'player:ready': { ready: boolean; acceptCheaters?: string[] }
   'player:kick': { playerId: string }
   'player:transfer': { playerId: string }
   'game:start': Record<string, never>
@@ -34,7 +34,7 @@ export interface ClientCommands {
   'game:endSolo': ActionMeta
   'game:take': ActionMeta
   'game:pass': ActionMeta
-  'game:rematch': { ready: boolean }
+  'game:rematch': { ready: boolean; acceptCheaters?: string[] }
   'game:pauseControl': { command: 'wait' | 'kick' | 'finish'; playerId?: string }
   'chat:message': { text: string }
   'connection:ping': Record<string, never>

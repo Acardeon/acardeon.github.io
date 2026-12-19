@@ -112,6 +112,11 @@
 .lobby-seat .avatar, .seat-placeholder { width: 46px; height: 46px; }
 .lobby-seat .avatar svg { width: 23px; height: 23px; }
 .bot-personality { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+.bot-personality.cheater-label { color: var(--gold); font-weight: 700; }
+.bot-description.cheater-warning {
+  color: var(--gold); padding: 10px 14px; border: 1px solid currentColor; border-radius: 12px;
+  overflow-wrap: anywhere;
+}
 .bot-description { color: var(--muted); font-size: 14px; line-height: 1.55; }
 @media (max-width: 635px) {
   .seat-grid { grid-template-columns: minmax(0, 1fr); gap: 6px; }

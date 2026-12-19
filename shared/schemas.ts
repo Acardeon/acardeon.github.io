@@ -47,7 +47,7 @@ const action = {
   version: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
 }
 const empty = z.strictObject({})
-const ready = z.strictObject({ ready: z.boolean() })
+const ready = z.strictObject({ ready: z.boolean(), acceptCheaters: z.array(z.string().uuid()).max(5).optional() })
 const cards = z.array(card).min(1).max(6).refine(list => new Set(list).size === list.length)
 
 export const schemas = {

@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { TopicPicker } from '../components/RoomForms.js'
 import { Modal } from '../components/Modal.js'
-import { DEFAULT_BOT_DELAY, BOT_LEVELS, DEFAULT_BOT, LEVEL_LABEL, STYLE_LABEL } from '../../../shared/game.js'
+import { DEFAULT_BOT_DELAY, BOT_LEVELS, DEFAULT_BOT, LEVEL_LABEL, STYLE_LABEL, DURAK_LABEL, cheaters } from '../../../shared/game.js'
 import type { BotConfig, RoomMember, RoomView } from '../../../shared/game.js'
 import { Avatar } from '../components/Avatar.js'
 import { Chat } from '../components/Chat.js'
@@ -25,6 +25,13 @@ export function Lobby({ room, self, settings, summary }: {
   const [config, configure] = useState<BotConfig>(DEFAULT_BOT)
   const quiz = room.settings.mode === 'frontier'
   const poker = room.settings.mode === 'holdem'
+  const fullInfo = cheaters(room.members)
+  const labels: Partial<Record<BotConfig['style'], string>> = poker || quiz ? STYLE_LABEL : DURAK_LABEL
+  function currentConfig(member: RoomMember): BotConfig {
+    const bot = member.config ?? DEFAULT_BOT
+    if (poker || quiz) return bot
+    return { ...bot, style: bot.style === 'gto' ? 'calc' : bot.style === 'bluff' ? 'risk' : bot.style }
+  }
   const [busy, setBusy] = useState(false)
   const players = room.members.filter(member => member.seat === 'player')
   const watchers = room.members.filter(member => member.seat === 'spectator')
@@ -68,12 +75,12 @@ export function Lobby({ room, self, settings, summary }: {
                   <small className={member.ready && member.online ? 'positive' : 'muted'}>
                     {!member.online ? 'Отключён' : member.ready ? 'Готов' : 'Ожидает'}
                     {member.id === self && ' · Вы'}
-                    {member.bot && <span className="bot-personality">{LEVEL_LABEL[member.config?.level ?? 'normal']}{!quiz && ' · ' + STYLE_LABEL[member.config?.style ?? 'random']}</span>}
+                    {member.bot && <span className={member.config?.style === 'cheater' ? 'bot-personality cheater-label' : 'bot-personality'}>{LEVEL_LABEL[member.config?.level ?? 'normal']}{!quiz && ' · ' + labels[currentConfig(member).style]}</span>}
                   </small>
                 </div>
                 {host && member.id !== self && !finished && <div className="seat-commands">
                   {member.bot && <button className="icon-button" title="Настроить бота" aria-label={`Настроить ${member.name}`}
-                    onClick={() => { configure(member.config ?? DEFAULT_BOT); setBotName(member.name); edit(member) }}><Settings2 size={17} /></button>}
+                    onClick={() => { configure(currentConfig(member)); setBotName(member.name); edit(member) }}><Settings2 size={17} /></button>}
                   {!member.bot && <button className="icon-button" title="Передать права" aria-label={`Передать права игроку ${member.name}`}
                     disabled={!member.online} onClick={() => {
                       if (window.confirm(`Передать права игроку «${member.name}»?`)) void request('player:transfer', { playerId: member.id })
@@ -93,13 +100,17 @@ export function Lobby({ room, self, settings, summary }: {
             aria-label={`Исключить зрителя ${member.name}`}
             onClick={() => void request('player:kick', { playerId: member.id })}><UserX size={16} /></button>)}
         </div>}
+        {fullInfo.length > 0 && <p role="alert" className="bot-description cheater-warning">
+          <strong>Читер · {players.filter(p => fullInfo.includes(p.id)).map(p => p.name).join(', ')}</strong>
+          {' '}видит карты всех игроков и порядок колоды. Для игры нужно согласие каждого участника.
+        </p>}
         <div className="lobby-actions">
           {!finished && local?.seat === 'player' && <button type="button" disabled={busy}
             className={`button ${local.ready ? 'secondary' : 'primary'}`} onClick={async () => {
               setBusy(true)
-              await request('player:ready', { ready: !local.ready })
+              await request('player:ready', { ready: !local.ready, acceptCheaters: fullInfo.length ? fullInfo : undefined })
               setBusy(false)
-            }}><Check size={18} /> {local.ready ? 'Отменить готовность' : 'Готов'}</button>}
+            }}><Check size={18} /> {local.ready ? 'Отменить готовность' : fullInfo.length ? 'Согласен на Читера · Готов' : 'Готов'}</button>}
           {!finished && host && <button className="button primary" disabled={!ready || busy}
             title={ready ? undefined : hint}
             onClick={() => void request('game:start', {})}><Play size={17} /> Начать игру</button>}
@@ -163,10 +174,13 @@ export function Lobby({ room, self, settings, summary }: {
         </select></label>
         {!quiz && <><label className="field"><span>Характер</span><select value={config.style}
           onChange={event => configure({ ...config, style: event.target.value as BotConfig['style'] })}>
-          {Object.entries(STYLE_LABEL).map(([style, label]) => <option value={style} key={style}>{label}</option>)}
+          {Object.entries(labels).map(([style, label]) => <option value={style} key={style}>{label}</option>)}
         </select></label>
         <p className="bot-description">{{
-          random: 'Сервер выберет один из четырёх характеров в начале партии. При реванше выбор повторится.',
+          calc: 'Запоминает вышедшие и взятые карты, оценивает шансы защиты и риск подкидывания.',
+          optimal: 'Моделирует возможные раздачи и подстраивается под стиль соперников. Чужих карт не видит.',
+          cheater: 'Видит чужие руки и порядок колоды. Ходит по обычным правилам. Все игроки должны подтвердить согласие.',
+          random: !poker ? 'Один из четырёх честных характеров. Читер никогда не выбирается случайно.' : 'Сервер выберет один из четырёх характеров в начале партии. При реванше выбор повторится.',
           gto: poker ? 'Сбалансированная стратегия с оценкой шансов банка и смешанными действиями. Приближение без GTO-солвера.' : 'Сбалансированно расходует карты и бережёт козыри.',
           bluff: poker ? 'Чаще повышает ставку со слабой рукой, чтобы забрать банк без вскрытия.' : 'Чередует осторожные ходы и неожиданные атаки несколькими картами.',
           timid: poker ? 'Часто сбрасывает карты под давлением, редко повышает.' : 'Осторожно подкидывает и иногда берёт карты, чтобы сохранить козырь.',

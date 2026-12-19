@@ -31,7 +31,15 @@ export interface Profile {
 export const TURN_OPTIONS = [0, 15, 30, 60, 120] as const
 export type TurnTime = (typeof TURN_OPTIONS)[number]
 
-export const BOT_STYLES = ['gto', 'bluff', 'timid', 'risk'] as const
+export const FAIR_STYLES = ['risk', 'calc', 'timid', 'optimal'] as const
+export const DURAK_STYLES = [...FAIR_STYLES, 'cheater'] as const
+export type DurakStyle = typeof DURAK_STYLES[number]
+export const DURAK_LABEL = {
+  random: 'Случайный', risk: 'Рисковый', calc: 'Просчитывающий',
+  timid: 'Осторожный', optimal: 'Оптимальный', cheater: 'Читер',
+}
+export const POKER_STYLES = ['gto', 'bluff', 'timid', 'risk'] as const
+export const BOT_STYLES = [...POKER_STYLES, 'calc', 'optimal', 'cheater'] as const
 export const BOT_LEVELS = ['easy', 'normal', 'hard'] as const
 export const STYLE_LABEL = { random: 'Случайный', gto: 'GTO', bluff: 'Блефующий', timid: 'Неуверенный', risk: 'Рисковый' }
 export const LEVEL_LABEL = { easy: 'Лёгкая', normal: 'Средняя', hard: 'Высокая' }
@@ -161,6 +169,10 @@ export interface RoomMember extends Profile {
   online: boolean
   ready: boolean
   points: number
+}
+
+export function cheaters(members: RoomMember[]): string[] {
+  return members.filter(m => m.bot && m.config?.style === 'cheater').map(m => m.id).sort()
 }
 
 export interface GamePlayerView extends Profile {
