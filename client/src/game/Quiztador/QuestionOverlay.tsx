@@ -5,7 +5,7 @@ import type { FrontierView } from '../../../../shared/frontier.js'
 import { Avatar } from '../../components/Avatar.js'
 import { useLive } from '../../stores/live.js'
 import { sound } from '../../services/audio.js'
-import { banner, colors } from './Pieces.js'
+import { banner, colors, Siege } from './Pieces.js'
 import { TargetBoard } from './TargetBoard.js'
 
 function CategoryBanner({topic}:{topic:string}){
@@ -51,6 +51,21 @@ export function QuestionOverlay({game:g,seat,send,locked,audio,animated}:Props){
   const present=useIsPresent()
   const reduced=useReducedMotion()
   const [entry,setEntry]=useState('')
+  const offset=useLive(s=>s.clockOffset)
+  const [exploded,explode]=useState(false)
+  const fort=g.players.find(p=>p.fort===g.target && g.target>=0)
+  const impact=!!fort && (g.effect?.kind==='hit'||g.effect?.kind==='capture')
+  const impactTime=g.start+(g.choices.length?1450:1950)
+  useEffect(()=>{
+    if(!impact||!present||exploded||!animated||reduced)return
+    const ms=impactTime-Date.now()-offset
+    if(ms < -350)return
+    const timer=setTimeout(()=>{
+      sound('tower',audio)
+      explode(true)
+    },Math.max(0,ms))
+    return ()=>clearTimeout(timer)
+  },[impact,present,exploded,impactTime,offset,audio,animated,reduced])
   const watching=!g.involved.includes(seat)
   const disabled=!present||locked||watching||g.mine!==null||!!g.reveal
   const multiple=g.choices.length>0
@@ -77,7 +92,7 @@ export function QuestionOverlay({game:g,seat,send,locked,audio,animated}:Props){
     window.addEventListener('keydown',handle)
     return ()=>window.removeEventListener('keydown',handle)
   })
-  const title=g.involved.length===1?'Восстановление башни':g.choices.length?'Дуэль':g.involved.length===2?'Решающий вопрос':'Кто ближе?'
+  const title=g.final?'Финал · за 1 очко':g.flags?.length?'Разведка':g.involved.length===1?'Восстановление башни':g.choices.length?'Дуэль':g.involved.length===2?'Решающий вопрос':'Кто ближе?'
   const note=g.reveal?g.summary:watching?'Отвечают '+g.involved.map(s=>g.players[s].name).join(' и '):
     g.mine!==null?'Ваш ответ принят · Ждём остальных':multiple?'Выберите вариант · 1–4':'При равной точности побеждает самый быстрый'
   const [first,...rest]=g.involved
@@ -97,7 +112,9 @@ export function QuestionOverlay({game:g,seat,send,locked,audio,animated}:Props){
             const marks=g.reveal?.answers.filter(a=>a.label===choice)??[]
             const state=g.reveal?(choice===g.reveal.correct?'correct':marks.length?'wrong':'idle'):g.mine===i?'picked':''
             const seats=g.reveal?g.involved.filter(s=>marks.some(a=>a.seat===s)):g.mine===i?[seat]:[]
-            const face=seats.length===2
+            const face=seats.length===3
+              ? 'linear-gradient(104deg,'+colors[seats[0]]+' 33.33%,'+colors[seats[1]]+' 33.33% 66.67%,'+colors[seats[2]]+' 66.67%)'
+              : seats.length===2
               ? 'linear-gradient(104deg,'+colors[seats[0]]+' 50%,'+colors[seats[1]]+' 50%)'
               : colors[seats[0]]
             return <button key={i} data-painted={!!face} style={{'--face':face} as React.CSSProperties} data-state={state} aria-pressed={g.mine===i} disabled={disabled} onClick={()=>press(String(i+1))}>
@@ -113,6 +130,7 @@ export function QuestionOverlay({game:g,seat,send,locked,audio,animated}:Props){
                   onClick={()=>press(k)}>{k==='Backspace'?<Delete/>:k==='Enter'?g.mine!==null?<Check/>:<Play fill="currentColor"/>:k}</button>)}
             </div>
           </div>}
+          {impact&&exploded&&animated&&!reduced&&<Siege seat={g.effect!.from} left={g.effect!.kind==='capture'?0:fort!.shields}/>}
           <Hourglass game={g}/>
         </div>
         <Standard g={g} seats={rest}/>

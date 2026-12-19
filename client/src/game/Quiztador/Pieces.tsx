@@ -85,3 +85,41 @@ export function Rubble(){
     </g>)}
   </g>
 }
+
+export function ScoutFlag({seat,removing}:{seat:number;removing:boolean}){
+  return <g className={removing?'q-lift':'q-plant'} color={colors[seat]} data-scout={seat}
+    stroke="#512e1a" strokeWidth="1.25" strokeLinejoin="round">
+    <ellipse rx="15" ry="3.7" cy="5" cx="-4" fill="#40251d" stroke="none" opacity=".32"/>
+    <path d="M-17 5l4-5 5-2 5 1 4 6Z" fill="url(#stone)"/>
+    <path d="M-10 4V-40H-7V4Z" fill="url(#brass)"/>
+    <circle cx="-8.5" cy="-41" r="2.6" fill="url(#brass)"/>
+    <g className="q-pennant">
+      <path d="M-7-37C5-44 12-29 26-35L20-26 25-18C10-11 5-27-7-20Z" fill="currentColor"/>
+      <path d="M-5-35Q1-38 10-33T23-32M-5-23Q1-26 10-21T22-19" stroke="#ffe199" strokeWidth=".95" fill="none"/>
+      <path d="M11-33Q16-30 20-31L17-19 10-21Z" fill="#271530" opacity=".25" stroke="none"/>
+      <path d="M1-34L3-30 7-28 3-27 1-23-1-27-4-29-1-30Z" fill="#fff6c4" stroke="none"/>
+    </g>
+  </g>
+}
+
+// These three positions correspond to the centre, right and left towers on
+// the map. All remaining towers stay visible while the damaged one falls.
+export function Siege({seat,left}:{seat:number;left:number}){
+  return <svg className="q-siege" viewBox="-80 -56 160 108" role="img"
+    aria-label={'Башня разрушена. Осталось башен: '+left} color={colors[seat]}>
+    <ellipse cy="28" rx="54" ry="6" fill="#301710" opacity=".28"/>
+    <g stroke="#402519" strokeWidth="1.2" strokeLinejoin="round">
+      <path d="M-38 26V9H-32V5H-24V9H-16V5H-8V9H8V5H16V9H24V5H32V9H38V26Z" fill="url(#stone)"/>
+      <path d="M-38 11H38V26H-38Z" fill="url(#brick)"/>
+      {[0,1,2].map(n=><g key={n} transform={'translate('+[-28,28,0][n]+' '+(n===2?3:12)+') scale(1.58)'}>
+        {n>=left&&<path d="M-8 9L-6 2-4 3-2-2 2 2 6 0 8 9Z" fill="url(#stone)"/>}
+        {n>=left+1?null:<g className={n===left?'q-falling-tower':undefined}>
+          <use href="#tower"/>
+          <path d="M0-27V-35M0-35L10-32 0-29Z" fill="currentColor"/>
+        </g>}
+      </g>)}
+      <path d="M-10 26V19Q0 6 10 19V26Z" fill="#623718"/><path d="M0 13V26M-8 21H8" stroke="#d59648"/>
+    </g>
+    <g transform={'translate('+[-28,28,0][left]+' '+(left===2?-13:-4)+') scale(1.54)'}><Rubble/></g>
+  </svg>
+}

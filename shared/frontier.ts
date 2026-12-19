@@ -30,15 +30,18 @@ export const neighbours = regions.map((r, i) => {
 })
 // Player colors by seat: red, green, blue. Each permutation occurs once.
 export const attackOrder = [0,1,2, 1,2,0, 2,0,1, 0,2,1, 1,0,2, 2,1,0] as const
-export const surveyRounds = (regions.length-3)/3
-export type Stage = 'BASE' | 'SURVEY' | 'CLAIM' | 'TARGET' | 'REPAIR' | 'DUEL' | 'TIE' | 'REVEAL' | 'FINISHED'
+export const numericLands = 3
+export interface Flag { seat: number; land: number }
+export type Stage = 'BASE' | 'FLAG' | 'PLANTED' | 'SCOUT' | 'FINAL' | 'SURVEY' | 'CLAIM' | 'TARGET' | 'REPAIR' | 'DUEL' | 'TIE' | 'REVEAL' | 'FINISHED'
 export interface Commander extends Profile {
   id: string; bot: boolean; technical: boolean; fort: number; shields: number; bonus: number
 }
 export interface FrontierView {
   id: string
   version: number
-  effect?: { kind: 'hit' | 'capture' | 'repair'; from: number; lands: number[] }
+  flags: Flag[]
+  final: boolean
+  effect?: { kind: 'scout' | 'hit' | 'capture' | 'repair'; from: number; lands: number[] }
   phase: Stage
   players: (Commander & { score: number })[]
   owners: number[]
@@ -48,6 +51,7 @@ export interface FrontierView {
   turn: number
   start: number
   deadline: number
+  nextActor: number | null
   actor: number
   target: number
   legal: number[]
@@ -59,5 +63,5 @@ export interface FrontierView {
   mine: number | null
   summary: string
   reveal: { closest: number | null; correct: string; answers: { seat: number; label: string; ms: number }[] } | null
-  result: { winners: number[]; scores: number[] } | null
+  result: { winners: number[]; scores: number[]; places?: number[]; decided?: boolean } | null
 }

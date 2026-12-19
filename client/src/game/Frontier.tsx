@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence } from 'framer-motion'
-import { BookOpen, Check, Maximize, Settings, Shield, Swords, Trophy, Volume2, VolumeX } from 'lucide-react'
-import { attackOrder, regions, surveyRounds } from '../../../shared/frontier.js'
+import { BookOpen, Check, Hourglass, Maximize, Settings, Shield, Swords, Volume2, VolumeX } from 'lucide-react'
+import { attackOrder, regions, numericLands } from '../../../shared/frontier.js'
 import type { FrontierView } from '../../../shared/frontier.js'
 import type { RoomView } from '../../../shared/game.js'
 import { actionMeta, request } from '../services/realtime.js'
@@ -11,6 +11,7 @@ import { useSettings } from '../stores/settings.js'
 import { Chat } from '../components/Chat.js'
 import { LeaveGame } from '../components/SettingsPanel.js'
 import { Avatar } from '../components/Avatar.js'
+import { Podium } from './Quiztador/Podium.js'
 import { banner } from './Quiztador/Pieces.js'
 import { RussiaMap } from './Quiztador/RussiaMap.js'
 import { QuestionOverlay } from './Quiztador/QuestionOverlay.js'
@@ -59,6 +60,16 @@ function PlayerPanels({game:g,room,self}:Props){
   })}</div>
 }
 
+function NextTurn({game:g}:{game:FrontierView}){
+  const next=g.nextActor
+  if(next==null||!g.players[next])return null
+  const p=g.players[next]
+  return <aside key={p.id} className="q-next" style={banner(next)} role="status" aria-atomic="true">
+    <Avatar name={p.avatar}/><strong title={p.name}>{p.name}</strong>
+    <Hourglass aria-hidden="true"/><span>Следующий</span>
+  </aside>
+}
+
 function TurnIndicator({game:g,room,self}:Props){
   const offset=useLive(s=>s.clockOffset)
   const timer=useRef<HTMLSpanElement>(null)
@@ -73,23 +84,28 @@ function TurnIndicator({game:g,room,self}:Props){
       if(!node)return
       if(last===seconds)return
       last=seconds
-      node.textContent=seconds+' с'
+      node.textContent=g.phase==='PLANTED'?'':seconds+' с'
       node.dataset.low=String(seconds<=3)
-      if(seconds>0&&seconds<=3&&!g.reveal&&(g.involved.length?g.involved.includes(local)&&g.mine===null:g.actor===local))sound('tick',audio)
+      if(g.phase!=='PLANTED'&&seconds>0&&seconds<=3&&!g.reveal&&(g.involved.length?g.involved.includes(local)&&g.mine===null:g.actor===local))sound('tick',audio)
     }
     update()
     const id=setInterval(update,250)
     return ()=>clearInterval(id)
   },[g.version,g.mine,offset,audio,local])
-  const base=g.phase==='BASE', claim=g.phase==='CLAIM'
-  const sequence=g.order??[0,1,2]
-  const order:readonly number[]=g.turn>=0?attackOrder:claim?(g.claimOrder??[g.actor]):sequence
-  const cursor=g.turn>=0?g.turn:base||claim?order.indexOf(g.actor):-1
-  const phase=base?'Крепости':g.turn>=0?'Поход '+g.round+'/'+(attackOrder.length/3):'Разведка '+g.round+'/'+surveyRounds
-  const caption=g.involved.length===1?g.summary:g.reveal?g.summary:g.target>=0?'Битва за «'+regions[g.target].name+'»':g.prompt?'Кто ближе?':
-    g.actor!==local?g.players[g.actor]?.name+' выбирает область':base?'Выберите место для крепости':claim?(order[1]===local?'Выберите первую из двух областей':'Займите свободную область'):g.legal.includes(g.players[local]?.fort)?'Атакуйте или почините столицу':'Выберите цель атаки'
+  const base=g.phase==='BASE', claim=g.phase==='CLAIM', flag=g.phase==='FLAG'
+  const free=g.owners.filter(s=>s<0).length
+  const order:readonly number[]=g.final?g.involved:g.turn>=0?attackOrder:
+    claim||flag?g.claimOrder:g.involved.length?g.involved:g.order
+  const cursor=g.final?-1:g.turn>=0?g.turn:order.indexOf(g.actor)
+  const phase=g.final?'Финал · +1':base?'Крепости':g.turn>=0?'Поход '+g.round+'/'+(attackOrder.length/3):
+    free<=numericLands&&!g.flags?.length?'Разведка · осталось '+free:'Разведка · раунд '+g.round
+  const caption=g.reveal||g.final||g.phase==='PLANTED'||g.phase==='SCOUT'||g.phase==='REPAIR'?g.summary:
+    g.target>=0?'Битва за «'+regions[g.target].name+'»':g.prompt?'Кто ближе?':
+    g.actor!==local?g.players[g.actor]?.name+(flag?' ставит флаг':' выбирает область'):
+    base?'Выберите место для крепости':flag?'Поставьте флаг на выделенной земле':claim?'Займите одну свободную область':
+    g.legal.includes(g.players[local]?.fort)?'Атакуйте или почините столицу':'Выберите цель атаки'
   return <div className="q-turn">
-    <div className="q-order" data-campaign={g.turn>=0} aria-label="Порядок ходов">{order.map((s,i)=><i key={i} style={banner(s)} title={g.players[s].name} aria-label={g.players[s].name} aria-current={i===cursor?'step':undefined} data-out={g.turn>=0&&!g.owners.includes(s)} data-current={i===cursor} data-past={i<cursor}/>)}</div>
+    <div className="q-order" data-campaign={g.turn>=0&&!g.final} aria-label="Порядок ходов">{order.map((s,i)=><i key={i} style={banner(s)} title={g.players[s].name} aria-label={g.players[s].name} aria-current={i===cursor?'step':undefined} data-out={g.turn>=0&&!g.owners.includes(s)} data-current={i===cursor} data-past={i<cursor}/>)}</div>
     <div><small>{phase}</small><strong>{caption}</strong></div><span ref={timer}/>
   </div>
 }
@@ -99,14 +115,11 @@ function Results({room,self,game:g}:Props){
   const voters=room.members.filter(m=>m.seat==='player'&&m.online)
   const ready=room.rematch.includes(self)
   const connected=useLive(s=>s.connected)
-  const won=g.result!.winners.includes(seat)
-  return <div className="q-shade"><section className="q-end" data-won={won}>
-    <Trophy size={50}/><h2>{g.summary}</h2>
-    {g.players.map((p,i)=><p key={p.id} style={banner(i)}><span>{p.name}</span><b>{p.score}</b></p>)}
+  return <Podium game={g} seat={seat}>
     {seat>=0&&voters.length===3&&<button disabled={!connected} onClick={()=>void request('game:rematch',{ready:!ready})}>
       {ready?'Отменить реванш':'Реванш'} · {room.rematch.length}/{voters.filter(m=>!m.bot).length}</button>}
     {room.hostId===self&&<button disabled={!connected} onClick={()=>void request('room:lobby',{})}>В комнату</button>}
-  </section></div>
+  </Podium>
 }
 
 async function fullscreen(){
@@ -128,16 +141,21 @@ export function Frontier(props:Props){
   const offset=useLive(s=>s.clockOffset)
   const locked=!connected||pending===g.version
   const waiting=g.effect && shown!==g.version
-  // Leave the result readable before revealing damage on the map.
+  const siege=g.effect?.kind==='hit'||(g.effect?.kind==='capture'&&g.players.some(p=>p.fort===g.target))
+  // Damage is shown inside the answer sheet. Reserve the closing second
+  // for the territory transfer only when the last tower falls.
   useEffect(()=>{
     if(!g.effect||shown===g.version)return
-    const id=setTimeout(()=>show(g.version),Math.max(0,g.deadline-Date.now()-offset-1650))
+    const mapTime=siege?(g.effect.kind==='hit'?0:1050):1650
+    const id=setTimeout(()=>show(g.version),Math.max(0,g.deadline-Date.now()-offset-mapTime))
     return ()=>clearTimeout(id)
-  },[g.version,g.deadline,offset,shown,g.effect?.kind])
+  },[g.version,g.deadline,offset,shown,g.effect?.kind,siege])
   const board=waiting && g.effect ? {...g,effect:undefined,
     owners:g.owners.map((owner,i)=>g.effect!.lands.includes(i)?g.effect!.from:owner),
-    players:g.players.map(p=>p.fort!==g.target?p:{...p,shields:g.effect!.kind==='capture'?1:p.shields+(g.effect!.kind==='hit'?1:-1)})}:g
-  const broken=!waiting&&g.effect&&g.effect.kind!=='repair'&&g.players.some(p=>p.fort===g.target)?g.target:-1
+    players:g.players.map((p,i)=>{
+      if(g.effect!.kind==='scout')return {...p,score:p.score-3*g.effect!.lands.filter(j=>g.owners[j]===i).length}
+      return p.fort!==g.target?p:{...p,shields:g.effect!.kind==='capture'?1:p.shields+(g.effect!.kind==='hit'?1:-1)}
+    })}:g
   useEffect(()=>{
     if(!g.reveal||g.choices.length)return
     const timers=g.involved.flatMap((s,i)=>g.answered.includes(s)?[
@@ -146,6 +164,9 @@ export function Frontier(props:Props){
     ]:[])
     return ()=>timers.forEach(clearTimeout)
   },[g.version,audio])
+  useEffect(()=>{
+    if(g.effect?.kind==='scout'&&!waiting&&g.effect.lands.length)sound('occupy',audio)
+  },[g.version,waiting,audio])
   async function send(value:number){
     const v=g.version
     if(locked||guard.current===v)return
@@ -158,8 +179,8 @@ export function Frontier(props:Props){
   const selecting=!locked&&seat>=0&&seat===g.actor&&g.legal.length>0
   return <main className="frontier">
     <button className="q-home" onClick={props.home}>Cards<b>Online</b></button>
-    <RussiaMap game={board} choose={selecting?send:undefined} broken={broken}/>
-    <PlayerPanels {...props}/>
+    <RussiaMap game={board} choose={selecting?send:undefined} />
+    <PlayerPanels {...props} game={board}/>
     <nav className="q-tools" aria-label="Игра">
       <button aria-label="Правила" onClick={props.rules}><BookOpen/></button>
       <button aria-label="Полноэкранный режим" onClick={()=>void fullscreen()}><Maximize/></button>
@@ -168,10 +189,11 @@ export function Frontier(props:Props){
       <button aria-label="Настройки" onClick={props.settings}><Settings/></button>
       <LeaveGame room={room} self={self} disabled={!connected} done={()=>{}}/>
     </nav>
+    {!g.result&&<NextTurn game={g}/>}
     {!g.result&&<TurnIndicator {...props}/>}
     {!g.prompt&& !g.result&&<small className="q-rotate">Для большей карты поверните телефон</small>}
     <AnimatePresence>
-      {g.prompt&&(!g.effect||waiting)&&<QuestionOverlay key={g.version} game={g} seat={seat} locked={locked} audio={audio} animated={animated} send={send}/>}
+      {g.prompt&&(!g.effect||waiting||g.effect.kind==='hit')&&<QuestionOverlay key={g.version} game={g} seat={seat} locked={locked} audio={audio} animated={animated} send={send}/>}
     </AnimatePresence>
     {g.result&&<Results {...props}/>}
     {room.settings.chat&&<Chat messages={room.chat} closedInitially/>}

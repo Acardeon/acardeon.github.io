@@ -142,9 +142,9 @@ function updateGame({ state, cues }: Parameters<ServerEvents['game:state']>[0], 
       if(previous.phase==='CLAIM') sound('occupy',enabled)
       if(g.phase==='DUEL'){sound('battle',enabled);sound('clash',enabled)}
       if(g.reveal){
-        if(previous.players.some((p,i)=>p.shields>g.players[i].shields || (p.fort===g.target && previous.owners[g.target]!==g.owners[g.target]))) sound('tower',enabled)
-        else if(g.owners.some((owner,i)=>owner!==previous.owners[i])) sound('occupy',enabled)
-        if(g.involved.includes(seat)) sound(g.reveal.answers.some(a=>a.seat===seat&&a.label===g.reveal!.correct)?'correct':'miss',enabled)
+        if(g.effect?.kind==='capture'&&!g.players.some(p=>p.fort===g.target)) sound('occupy',enabled)
+        const success=g.choices.length?g.reveal.answers.some(a=>a.seat===seat&&a.label===g.reveal!.correct):g.reveal.closest===seat
+        if(g.involved.includes(seat)) sound(success?'correct':'miss',enabled)
       }
     }
     if (!g.result && seat>=0 && !g.reveal && (g.involved.includes(seat)||g.actor===seat)) sound('role',enabled)
