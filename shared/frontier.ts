@@ -28,7 +28,7 @@ export const neighbours = regions.map((r, i) => {
     return i !== j && edges.some((v, k) => path.includes(' ' + edges[(k+1)%edges.length] + ' ' + v + ' ')) ? [j] : []
   })
 })
-export type Stage = 'SURVEY' | 'CLAIM' | 'TARGET' | 'DUEL' | 'TIE' | 'REVEAL' | 'FINISHED'
+export type Stage = 'BASE' | 'SURVEY' | 'CLAIM' | 'TARGET' | 'DUEL' | 'TIE' | 'REVEAL' | 'FINISHED'
 export interface Commander extends Profile {
   id: string; bot: boolean; technical: boolean; fort: number; shields: number; bonus: number
 }
@@ -39,6 +39,10 @@ export interface FrontierView {
   players: (Commander & { score: number })[]
   owners: number[]
   round: number
+  order: number[]
+  claimOrder: number[]
+  turn: number
+  start: number
   deadline: number
   actor: number
   target: number
@@ -50,6 +54,6 @@ export interface FrontierView {
   answered: number[]
   mine: number | null
   summary: string
-  reveal: { correct: string; answers: { seat: number; label: string; ms: number }[] } | null
+  reveal: { closest: number | null; correct: string; answers: { seat: number; label: string; ms: number }[] } | null
   result: { winners: number[]; scores: number[] } | null
 }

@@ -15,7 +15,7 @@ import { actionMeta, logoutTelegram, request } from '../services/realtime.js'
 import { unlockAudio } from '../services/audio.js'
 import { CardBack } from '../game/CardFace.js'
 
-function LeaveGame({ room, self, disabled, done }: {
+export function LeaveGame({ room, self, disabled, done }: {
   room: RoomView; self: string; disabled: boolean; done: () => void
 }) {
   const [confirming, setConfirming] = useState(false)
@@ -46,7 +46,7 @@ function LeaveGame({ room, self, disabled, done }: {
   }
 
   return <>
-    <button type="button" className="button danger full leave-game" disabled={disabled || pending}
+    <button type="button" aria-label="Выйти из игры" className="button danger full leave-game" disabled={disabled || pending}
       onClick={() => { setError(''); setConfirming(true) }}><LogOut size={18} /> Выйти из игры</button>
     {confirming && <Modal title="Вы уверены?" onClose={() => { if (!pending) setConfirming(false) }}>
       <div className="dialog-form leave-confirmation">

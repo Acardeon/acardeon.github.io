@@ -135,8 +135,19 @@ function updateGame({ state, cues }: Parameters<ServerEvents['game:state']>[0], 
   const g = state.frontier
   if (g && !full && (previous?.id !== g.id || previous.version !== g.version)) {
     const seat = g.players.findIndex(p=>p.id === useLive.getState().playerId)
-    if (g.result) sound(g.result.winners.includes(seat) ? 'win' : 'finish', state.settings.sound)
-    else if (seat >= 0 && !g.reveal && (g.involved.includes(seat) || g.actor === seat)) sound('role', state.settings.sound)
+    const enabled = state.settings.sound
+    if (g.result) sound(g.result.winners.includes(seat) ? 'fanfare' : seat>=0 ? 'lose' : 'finish',enabled)
+    else if (previous?.id===g.id) {
+      if(previous.phase==='BASE') sound('build',enabled)
+      if(previous.phase==='CLAIM') sound('occupy',enabled)
+      if(g.phase==='DUEL'){sound('battle',enabled);sound('clash',enabled)}
+      if(g.reveal){
+        if(previous.players.some((p,i)=>p.shields>g.players[i].shields || (p.fort===g.target && previous.owners[g.target]!==g.owners[g.target]))) sound('tower',enabled)
+        else if(g.owners.some((owner,i)=>owner!==previous.owners[i])) sound('occupy',enabled)
+        if(g.involved.includes(seat)) sound(g.reveal.answers.some(a=>a.seat===seat&&a.label===g.reveal!.correct)?'correct':'miss',enabled)
+      }
+    }
+    if (!g.result && seat>=0 && !g.reveal && (g.involved.includes(seat)||g.actor===seat)) sound('role',enabled)
   }
   const key = cues.at(-1)?.kind
   if (!key) return

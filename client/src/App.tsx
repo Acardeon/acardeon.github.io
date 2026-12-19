@@ -135,7 +135,7 @@ export function App() {
       </header>
 
       {room && playerId ? (
-        room.frontier ? <Frontier key={room.frontier.id} game={room.frontier} room={room} self={playerId} /> :
+        room.frontier ? <Frontier key={room.frontier.id} settings={() => setModal('settings')} rules={() => setModal('rules')} game={room.frontier} room={room} self={playerId} /> :
         room.poker && (!finished || lobbyFor !== room.poker.id) ? <PokerBoard key={room.poker.id} self={playerId} room={room} game={room.poker} showLobby={() => {
           setLobbyFor(room.poker!.id)
           if (room.hostId === playerId) void request('room:lobby', {})

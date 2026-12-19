@@ -1,7 +1,12 @@
 import type { CueKind } from '../../../shared/game.js'
 import { useSettings } from '../stores/settings.js'
 
-type AudioCue = CueKind | 'message' | 'join' | 'win' | 'lose'
+const quizNotes = {
+  keypad:[810], submit:[480,720], tick:[1150], clash:[1387,2217,1319], battle:[164,246,330],
+  hit:[142,86], arrow:[1330,920,540], tower:[119,78,59], build:[115,172,345,518],
+  occupy:[293,440,587], correct:[587,740,880], miss:[277,196], fanfare:[392,523,659,784,659,784,1046],
+}
+type AudioCue = keyof typeof quizNotes | CueKind | 'message' | 'join' | 'win' | 'lose'
 let context: AudioContext | undefined
 let noise: AudioBuffer | undefined
 
@@ -25,25 +30,30 @@ export function sound(cue: AudioCue, roomSound = true): void {
   if (!volume) return
   const start = context.currentTime
   const notes: Partial<Record<AudioCue, number[]>> = {
-    role: [392], join: [440, 554], message: [587], finish: [330, 440],
+    ...quizNotes, role: [392], join: [440, 554], message: [587], finish: [330, 440],
     win: [392, 494, 587], lose: [415, 349, 262], taking: [255, 205],
   }
   const pitches = notes[cue]
   if (pitches) {
+    const metal = cue === 'clash' || cue === 'battle'
+    const percussion = cue === 'tower' || cue === 'hit' || cue === 'build'
+    const length = cue==='fanfare' ? .43 : cue==='tick'||cue==='keypad' ? .054 : metal ? .28 : .16
+    const gap = cue==='fanfare' ? .13 : cue==='arrow' ? .033 : .075
     pitches.forEach((frequency, index) => {
       const oscillator = context!.createOscillator()
       const gain = context!.createGain()
-      const at = start + index * 0.075
-      oscillator.type = 'sine'
-      oscillator.frequency.value = frequency
+      const at = start + index * gap
+      oscillator.type = metal || percussion || cue==='fanfare' ? 'triangle' : 'sine'
+      oscillator.frequency.setValueAtTime(frequency,at)
+      if(percussion||cue==='arrow') oscillator.frequency.exponentialRampToValueAtTime(frequency*.42,at+length)
       gain.gain.setValueAtTime(0.001, at)
       gain.gain.exponentialRampToValueAtTime(volume * 0.085 + 0.001, at + 0.015)
-      gain.gain.exponentialRampToValueAtTime(0.001, at + 0.16)
+      gain.gain.exponentialRampToValueAtTime(0.001, at + length)
       oscillator.connect(gain).connect(context!.destination)
       oscillator.start(at)
-      oscillator.stop(at + 0.17)
+      oscillator.stop(at + length + .01)
     })
-    return
+    if(!percussion&&!metal&&cue!=='arrow')return
   }
 
   noise ??= context.createBuffer(1, Math.ceil(context.sampleRate * 0.12), context.sampleRate)
