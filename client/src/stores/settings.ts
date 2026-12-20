@@ -16,6 +16,7 @@ export interface Preferences {
   oled: boolean
   russianRanks: boolean
   hints: boolean
+  mobileTextHints: boolean
   sort: SortMode
   back: BackDesign
   table: TableDesign
@@ -31,7 +32,7 @@ export const useSettings = create<SettingsStore>()(persist(
   set => ({
     profile: { name: 'Игрок ' + (100 + Math.floor(Math.random() * 900)), avatar: 'crown' },
     sound: true, volume: 65, effects: 55, animated: true, animationSpeed: .75,
-    oled: false, russianRanks: false, hints: true, sort: 'suit', back: 'classic', table: 'pine', scale: 120, showPing: false,
+    oled: false, russianRanks: false, hints: true, mobileTextHints: false, sort: 'suit', back: 'classic', table: 'pine', scale: 120, showPing: false,
     patch: change => set(change),
   }),
   {

@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { BookOpen, Check, Copy, Flag, LogOut, Menu, Music2, Settings } from 'lucide-react'
+import { useState, useSyncExternalStore } from 'react'
+import { BookOpen, Check, Copy, Flag, LogOut, Menu, Settings } from 'lucide-react'
 import { SUIT_NAME, type GameView, type RoomView } from '../../../shared/game.js'
 import { SuitMark } from '../game/CardFace.js'
 import { actionMeta, copyText, request } from '../services/realtime.js'
-import { startTableMusic } from '../services/audio.js'
 import { useSettings } from '../stores/settings.js'
 import { useLive } from '../stores/live.js'
 import { Avatar } from './Avatar.js'
@@ -18,39 +17,6 @@ const listen = (change: () => void) => {
 }
 export function usePhoneLayout() {
   return useSyncExternalStore(listen, () => window.matchMedia(query).matches, () => false)
-}
-
-function MusicButton({ enabled }: { enabled: boolean }) {
-  const [playing, setPlaying] = useState(false)
-  const stop = useRef<(() => void) | undefined>(undefined)
-  const report = useLive(s => s.report)
-  useEffect(() => {
-    const silence = () => {
-      stop.current?.()
-      stop.current = undefined
-      setPlaying(false)
-    }
-    const hide = () => { if (document.hidden) silence() }
-    if (!enabled) silence()
-    document.addEventListener('visibilitychange', hide)
-    return () => {
-      document.removeEventListener('visibilitychange', hide)
-      stop.current?.()
-      stop.current = undefined
-    }
-  }, [enabled])
-  const label = !enabled ? 'Музыка недоступна, звук выключен' : playing ? 'Выключить музыку' : 'Включить музыку'
-  return <button type="button" className="phone-tool" aria-label={label} title={label} aria-pressed={playing}
-    disabled={!enabled} onClick={() => {
-      if (stop.current) {
-        stop.current()
-        stop.current = undefined
-      } else {
-        stop.current = startTableMusic()
-        if (!stop.current) report('Этот браузер не смог включить музыку')
-      }
-      setPlaying(!!stop.current)
-    }}><Music2 size={19} /></button>
 }
 
 export function canEndSolo(room: RoomView, self: string) {
@@ -71,7 +37,6 @@ type Props = {
 export function DurakBar({ room, game, self, home, show }: Props) {
   const [menu, setMenu] = useState(false)
   const [copied, setCopied] = useState(false)
-  const sound = useSettings(s => s.sound)
   const profile = room.members.find(m => m.id === self)
   const report = useLive(s => s.report)
   const ping = useLive(s => s.latency)
@@ -87,7 +52,6 @@ export function DurakBar({ room, game, self, home, show }: Props) {
     </div>
     <div className="phone-tools">
       {room.settings.chat && <div className="phone-chat"><Chat messages={room.chat} closedInitially floating /></div>}
-      <MusicButton enabled={room.settings.sound && sound} />
       <button type="button" className="phone-tool" aria-label="Меню партии" aria-expanded={menu} aria-haspopup="dialog"
         onClick={() => { setCopied(false); setMenu(true) }}><Menu size={21}/></button>
     </div>

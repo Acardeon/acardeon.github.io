@@ -64,7 +64,6 @@ function PlayerSeat({ player, game, position, myself, seconds, phone = false }: 
 
   return <motion.div layout className={`table-seat seat--${position} tone--${tone}`}
     data-bot={phone && player.bot || undefined}
-    data-turn={phone && (turn || (myself && game.legal.pass && !!game.legal.throw.length)) || undefined}
     data-seat-id={player.id} initial={{ opacity: 0 }} animate={{ opacity: player.online ? 1 : .68 }}>
     {!myself && player.cards > 0 && <div className="mini-hand" aria-hidden="true">
       {Array.from({ length: Math.min(player.cards, 6) }, (_, index) =>
@@ -78,7 +77,7 @@ function PlayerSeat({ player, game, position, myself, seconds, phone = false }: 
         <motion.span key={job} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>{job}</motion.span>
       </div>
       <span className="card-count" aria-label={`Карт на руке: ${player.cards}`}>{player.cards}</span>
-      {(phone ? myself : turn) && seconds !== null && <span className="seat-timer" role="timer" aria-label="Время на ход">{seconds} с</span>}
+      {turn && seconds !== null && <span className="seat-timer" role="timer" aria-label="Время на ход">{seconds} с</span>}
     </div>
   </motion.div>
 }
@@ -313,9 +312,8 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
   const voters = game.players.filter(p => !p.out)
   const approved = voters.filter(p => p.passed).length
   const focusIndex = ordered.findIndex(c => c.id === drag.focus)
-  const idle = phone && localSeat && !(canAttack || canThrow || canTransfer || (defending && !game.voting)
-    || game.legal.pass || (game.voting && !localSeat.out))
-  const selfHint = phone && localSeat
+  const showHints = !phone || prefs.mobileTextHints
+  const selfHint = !showHints ? null : phone && localSeat
     ? connected ? mobileHint(game, localSeat, prefs.russianRanks) : 'Восстанавливаем соединение…'
     : game.phase === 'DEALING' ? 'Раздаём карты'
     : game.voting ? `Отбой · ${approved} из ${voters.length} подтвердили`
@@ -369,7 +367,7 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
                   }}><ArrowRight aria-hidden="true" /></button>}
               </div> : !game.result && <div className="table-empty">
                 <SuitMark suit={game.trump} /><strong>{canAttack ? 'Ваш ход' : 'Ожидание атаки'}</strong>
-                <span>{canAttack ? 'Выберите карты одного достоинства' : `${game.players.find(player => player.id === game.attackerId)?.name ?? ''} начинает раунд`}</span>
+                {showHints && <span>{canAttack ? 'Выберите карты одного достоинства' : `${game.players.find(player => player.id === game.attackerId)?.name ?? ''} начинает раунд`}</span>}
               </div>}
             </div>
             <Flights self={self} paused={game.phase === 'PAUSED'} />
@@ -383,7 +381,6 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
             {!!game.legal.transfer?.length && <button type="button" className="button primary play-button"
               disabled={waiting || chosen.length !== 1 || !game.legal.transfer.includes(chosen[0])}
               onClick={() => void special('game:transfer', chosen[0])}>Перевести</button>}
-            {idle && <span className="phone-wait" role="status">{selfHint}</span>}
             <PlayerSeat player={localSeat} position="self" game={game} myself seconds={seconds} phone={phone} />
             {defending && !game.voting && <button type="button" className="button primary take-button"
               title={game.legal.take ? undefined : 'Все карты уже побиты'}
@@ -404,9 +401,13 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
           </div>}
           <div className="hand-tray">
             <div className="hand-toolbar">
-              <span>{roomMember?.seat === 'spectator' ? <><Eye size={17} /> Режим зрителя</> : <><Layers3 size={17} /> Ваша рука <b>{visible}</b></>}</span>
-              {localSeat && !idle && <span className="hand-hint muted" role="status">{selfHint}</span>}
-              {phone && !localSeat && seconds !== null && <span role="timer">{seconds} с</span>}
+              {(!phone || !localSeat) && <span>{roomMember?.seat === 'spectator' ? <><Eye size={17} /> Режим зрителя</> : <><Layers3 size={17} /> Ваша рука <b>{visible}</b></>}</span>}
+              {phone ? <div className="phone-status muted">
+                {localSeat && selfHint && <span className="hand-hint" role="status">{selfHint}</span>}
+                {!showHints && game.phase === 'ROUND_RESOLUTION' && !game.collecting && <span role="status">Бито</span>}
+                {seconds !== null && (game.phase === 'TAKING' || (game.phase === 'DEFENSE' && game.table.every(pair => pair.defense))) &&
+                  <span role="timer">{seconds} с</span>}
+              </div> : localSeat && selfHint && <span className="hand-hint muted" role="status">{selfHint}</span>}
               {localSeat && visible > 0 && <div className="hand-options">
                 {selectedCardIndex > 0 && <button type="button" className="icon-button"
                   aria-label="Передвинуть карту влево" onClick={() => moveCard(chosen[0], ordered[selectedCardIndex - 1].id)}><ArrowLeft size={15} /></button>}
@@ -446,7 +447,7 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
         </div>
       {!phone && room.settings.chat && <Chat messages={room.chat} closedInitially />}
     </div>
-    {game.players.length === 6 && <p className="orientation-hint"><RotateCcw size={14} /> Для шестерых удобнее развернуть экран.</p>}
+    {showHints && game.players.length === 6 && <p className="orientation-hint"><RotateCcw size={14} /> Для шестерых удобнее развернуть экран.</p>}
     <CardTransfers self={self} game={game} batch={batch} speed={prefs.animationSpeed}
       enabled={connected && game.phase !== 'PAUSED' && prefs.animated && !reduced} />
     {drag.preview}

@@ -113,7 +113,8 @@ export function App() {
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
   }, [oled, modal, preferences.patch])
-  const phone = usePhoneLayout() && !!room?.game && !!playerId && !finished && !oled
+  const phoneLayout = usePhoneLayout()
+  const phone = phoneLayout && !!room?.game && !!playerId && !finished && !oled
   const visibleModal = (modal === 'join' || modal === 'create') && !playerId ? null : modal
 
   return <MotionConfig reducedMotion={preferences.animated ? 'user' : 'always'}
@@ -188,7 +189,7 @@ export function App() {
         {modal === 'create' && <RoomForm mode={mode} done={dismiss} />}
         {modal === 'join' && <JoinForm invite={validInvite ? inviteCode : ''} done={joined} />}
         {modal === 'rules' && <Rules initial={room?.settings.mode ?? mode} />}
-        {modal === 'settings' && <SettingsPanel done={dismiss} />}
+        {modal === 'settings' && <SettingsPanel done={dismiss} phoneLayout={phoneLayout} />}
         {modal === 'roomSettings' && room && <RoomForm done={dismiss} room={room} />}
       </Modal>}
 

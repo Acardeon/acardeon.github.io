@@ -62,7 +62,7 @@ export function LeaveGame({ room, self, disabled, done }: {
   </>
 }
 
-export function SettingsPanel({ done }: { done: () => void }) {
+export function SettingsPanel({ done, phoneLayout }: { done: () => void; phoneLayout: boolean }) {
   const saved = useSettings()
   const room = useLive(state => state.room)
   const self = useLive(state => state.playerId)
@@ -71,6 +71,7 @@ export function SettingsPanel({ done }: { done: () => void }) {
   const [draft, setDraft] = useState<Preferences>(() => ({
     profile: saved.profile, sound: saved.sound, volume: saved.volume, effects: saved.effects,
     oled: saved.oled, russianRanks: saved.russianRanks, animated: saved.animated, animationSpeed: saved.animationSpeed, hints: saved.hints,
+    mobileTextHints: saved.mobileTextHints,
     sort: saved.sort, back: saved.back, table: saved.table, scale: saved.scale, showPing: saved.showPing,
   }))
   const [error, setError] = useState('')
@@ -167,6 +168,8 @@ export function SettingsPanel({ done }: { done: () => void }) {
       <label className="range"><span>Скорость анимаций</span><input type="range" min={MIN_ANIMATION_SPEED} max="1.75" step=".05" value={draft.animationSpeed}
         onChange={event => put('animationSpeed', Number(event.target.value))} /><output>{draft.animationSpeed.toFixed(2)}×</output></label>
       <Toggle label="Русские обозначения карт · Т К Д В" checked={draft.russianRanks} onChange={value => put('russianRanks', value)} />
+      {phoneLayout && (!room || room.settings.mode === 'durak') &&
+        <Toggle label="Текстовые подсказки в Дураке" checked={draft.mobileTextHints} onChange={value => put('mobileTextHints', value)} />}
       <Toggle label="Подсветка допустимых карт" checked={draft.hints} onChange={value => put('hints', value)} />
       <label className="range"><span>Масштаб карт</span><input type="range" min="75" max="145" step="5" value={draft.scale}
         onChange={event => put('scale', Number(event.target.value))} /><output>{draft.scale}%</output></label>
