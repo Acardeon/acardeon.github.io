@@ -35,7 +35,7 @@ export function ModePicker({ mode, change }: { mode: GameMode; change: (mode: Ga
   return <div className="mode-picker" role="group" aria-label="Выбор игры">
     <button type="button" aria-pressed={mode === 'durak'} onClick={() => change('durak')}>Подкидной Дурак</button>
     <button type="button" aria-pressed={mode === 'holdem'} onClick={() => change('holdem')}>Техасский холдем</button>
-    <button type="button" aria-pressed={mode === 'frontier'} onClick={() => change('frontier')}>Квизтадор</button>
+    <button type="button" aria-pressed={mode === 'frontier'} onClick={() => change('frontier')}>Квизарион</button>
   </div>
 }
 
@@ -67,7 +67,7 @@ export function RoomForm({ room, done, mode = 'durak' }: { room?: RoomView; done
   const profile = useSettings(state => state.profile)
   const patch = useSettings(state => state.patch)
   const publicOrigin = useLive(state => state.session?.publicOrigin)
-  const [settings, setSettings] = useState<RoomSettings>(room?.settings ?? { ...DEFAULT_ROOM, mode, ...(mode === 'frontier' && { name: 'Квизтадор', maxPlayers: 3, turnSeconds: 15 }) })
+  const [settings, setSettings] = useState<RoomSettings>(room?.settings ?? { ...DEFAULT_ROOM, mode, ...(mode === 'frontier' && { name: 'Квизарион', maxPlayers: 3, turnSeconds: 15 }) })
   const quiz = settings.mode === 'frontier'
   const poker = settings.mode === 'holdem'
   const [name, setName] = useState(profile.name)
@@ -105,7 +105,7 @@ export function RoomForm({ room, done, mode = 'durak' }: { room?: RoomView; done
   }}>
     <ModePicker mode={settings.mode ?? 'durak'} change={mode => setSettings({
       ...settings, mode,
-      name: settings.name === DEFAULT_ROOM.name && mode === 'frontier' ? 'Квизтадор' : settings.name,
+      name: settings.name === DEFAULT_ROOM.name && mode === 'frontier' ? 'Квизарион' : settings.name,
       ...(mode === 'frontier' && { maxPlayers: 3, turnSeconds: settings.turnSeconds || 15 }),
       deckSize: mode === 'holdem' ? 52 : settings.deckSize,
     })} />

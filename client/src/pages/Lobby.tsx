@@ -141,7 +141,7 @@ export function Lobby({ room, self, settings, summary }: {
             <h2>Условия партии</h2>
             {host && !finished && <button className="icon-button" aria-label="Настройки комнаты" onClick={settings}><Settings2 size={18} /></button>}
           </div>
-          <div><Layers3 size={16} /> {quiz ? 'Квизтадор · 15 областей' : poker ? 'Техасский холдем · 52 карты' : (room.settings.deckSize === 52 ? '52 карты' : '36 карт') + (room.settings.variant === 'transfer' ? ' · Подкидной с переводным' : ' · Подкидной')}</div>
+          <div><Layers3 size={16} /> {quiz ? 'Квизарион · 15 областей' : poker ? 'Техасский холдем · 52 карты' : (room.settings.deckSize === 52 ? '52 карты' : '36 карт') + (room.settings.variant === 'transfer' ? ' · Подкидной с переводным' : ' · Подкидной')}</div>
           <div><Bot size={16} /> Ход бота · {((room.settings.botDelay ?? DEFAULT_BOT_DELAY) / 1000).toLocaleString('ru-RU')} с</div>
           <div><Clock3 size={16} /> {quiz ? (room.settings.turnSeconds || 15) + ' с на ответ' : room.settings.turnSeconds ? room.settings.turnSeconds + ' с на ход' : 'Без таймера'}</div>
           <div><UsersRound size={16} /> {quiz ? '3 участника · 4 похода' : poker ? (room.settings.stack ?? 2000) + ' фишек · Блайнды 10/20' : (room.settings.throwers === 'neighbors' ? 'Подкидывают соседи' : 'Подкидывают все') + (room.settings.cheats ? room.settings.cheatPenalty ? ' · Шулеры (+1)' : ' · Шулеры' : '')}</div>

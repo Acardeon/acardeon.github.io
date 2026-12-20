@@ -6,6 +6,7 @@ import type { GameMode } from '../../shared/game.js'
 import { Frontier } from './game/Frontier.js'
 import { PokerBoard } from './game/PokerBoard.js'
 import { ROOM_CODE_PATTERN } from '../../shared/game.js'
+import { Brand } from './components/Brand.js'
 import { Avatar } from './components/Avatar.js'
 import { Modal } from './components/Modal.js'
 import { JoinForm, RoomForm } from './components/RoomForms.js'
@@ -130,7 +131,7 @@ export function App() {
       {room?.audit && !room.audit.signed && <UnsignedNotice key={room.audit.root}/>}
       <header className="site-header">
         <div className="header-inner">
-          <button type="button" className="brand" onClick={goHome} title="На главный экран"><span className="brand-icon"><SuitMark /></span><span>Cards<b>Online</b></span></button>
+          <Brand home={goHome} />
           <nav className="header-nav" aria-label="Меню">
             <button type="button" className="button ghost nav-button" onClick={() => setModal('rules')} aria-label="Правила игры"><BookOpen size={17} /><span>Правила игры</span></button>
             <button type="button" className="button ghost nav-button" onClick={() => setModal('settings')} aria-label="Настройки"><Settings size={17} /><span>Настройки</span></button>

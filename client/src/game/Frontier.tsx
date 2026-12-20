@@ -10,6 +10,7 @@ import { useLive } from '../stores/live.js'
 import { useSettings } from '../stores/settings.js'
 import { Chat } from '../components/Chat.js'
 import { LeaveGame } from '../components/SettingsPanel.js'
+import { Brand } from '../components/Brand.js'
 import { Avatar } from '../components/Avatar.js'
 import { Podium } from './Quiztador/Podium.js'
 import { banner } from './Quiztador/Pieces.js'
@@ -178,7 +179,7 @@ export function Frontier(props:Props){
   }
   const selecting=!locked&&seat>=0&&seat===g.actor&&g.legal.length>0
   return <main className="frontier">
-    <button className="q-home" onClick={props.home}>Cards<b>Online</b></button>
+    <Brand home={props.home} compact />
     <RussiaMap game={board} choose={selecting?send:undefined} />
     <PlayerPanels {...props} game={board}/>
     <nav className="q-tools" aria-label="Игра">

@@ -44,7 +44,7 @@ export function Fairness({room,status}:{room:RoomView;status:Status}){
     return ()=>{current=false}
   },[a])
   const poker=room.poker
-  if(room.frontier)return <div className="rules-content"><strong>Квизтадор · нет независимой проверки</strong>
+  if(room.frontier)return <div className="rules-content"><strong>Квизарион · нет независимой проверки</strong>
     <p>Сервер выбирает вопросы, знает ответы и измеряет время. Участники не видят чужие ответы до подведения итогов. Владелец сервера может их подсмотреть.</p></div>
   if(!a)return <p>Для этой раздачи нет данных проверки.</p>
   const signed=a.signed

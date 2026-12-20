@@ -330,7 +330,6 @@ button.brand {border:0;background:none;color:inherit;padding:0;cursor:pointer}
 @media (max-width:680px){.home-hero .hero-art {width:min(100%,470px)}}
 .q-home {position:absolute;top:calc(var(--top) + var(--panel) + 10px);left:var(--left);z-index:4;
   color:white;background:#163942d9;font-weight:700;font-size:13px;border:1px solid #fff5;border-radius:8px;padding:5px 9px}
-.q-home b {color:#ffd684}
 @media(max-height:500px),(max-width:600px){.q-home{font-size:11px;padding:4px}}
 .ru-options button[data-painted=true] {--bevel:#311c154a;color:white;text-shadow:0 1px 2px #140b00}
 .ru-options button[data-state=correct] {border-color:#ffdc38;box-shadow:inset 0 0 0 3px #fff3a2,0 0 0 2px #ffcd22,0 0 13px #ffdd46}

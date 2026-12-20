@@ -31,7 +31,7 @@ export function Home({ create, join, ready, login, mode, setMode }: {
     <section className="home-hero" aria-labelledby="home-title">
       <div className="hero-copy">
         <ModePicker mode={mode} change={setMode} />
-        <h1 id="home-title"><span>{quiz ? <em>Квизтадор</em> : <>{poker ? 'Техасский' : 'Подкидной'}<br /><em>{poker ? 'холдем' : 'дурак'}</em></>}</span></h1>
+        <h1 id="home-title"><span>{quiz ? <em>Квизарион</em> : <>{poker ? 'Техасский' : 'Подкидной'}<br /><em>{poker ? 'холдем' : 'дурак'}</em></>}</span></h1>
         <div className="hero-text">{[
           'Войдите через Telegram, чтобы создать комнату или присоединиться к друзьям по коду.',
           'Отвечайте на вопросы, выбирайте земли и штурмуйте крепости. Сыграйте втроём с друзьями или добавьте ботов.',
