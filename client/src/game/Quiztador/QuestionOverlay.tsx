@@ -102,7 +102,7 @@ export function QuestionOverlay({game:g,seat,send,locked,audio,animated}:Props){
     <section className="q-sheet" aria-label={title}>
       <header className="q-scroll">
         <CategoryBanner topic={g.topic??''}/>
-        <small>{g.topic} · {title}</small>
+        <small>{g.questionNumber ? '№ ' + g.questionNumber + ' · ' : ''}{g.topic} · {title}</small>
         <h2>{g.prompt}</h2>
       </header>
       <div className="q-desk">

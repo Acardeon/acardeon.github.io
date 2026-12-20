@@ -56,6 +56,7 @@ export interface FrontierView {
   target: number
   legal: number[]
   topic?: string
+  questionNumber?: number
   prompt: string
   choices: string[]
   involved: number[]
