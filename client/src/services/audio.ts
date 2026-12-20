@@ -105,3 +105,49 @@ export function sound(cue: AudioCue, roomSound = true): void {
     source.start(at)
   }
 }
+
+// A quiet, local accompaniment. Only schedule one bar ahead and share the
+// unlocked context with game sounds, without changing their volume.
+export function startTableMusic(): (() => void) | undefined {
+  unlockAudio()
+  const ctx = context
+  if (!ctx) return
+  const master = ctx.createGain()
+  master.connect(ctx.destination)
+  const chords = [
+    [50,57,65,69,72], [43,55,62,69,70], [48,55,64,67,71], [45,52,60,67,69],
+    [41,53,60,67,69], [43,50,62,65,70], [45,52,61,65,69], [45,52,61,64,67],
+  ]
+  let bar = 0
+  let next = ctx.currentTime
+  let timer: number
+  let stopped = false
+  function play(audio: AudioContext) {
+    if (stopped) return
+    const chord = chords[bar++ % chords.length]
+    next = Math.max(next, audio.currentTime)
+    master.gain.setTargetAtTime(useSettings.getState().volume / 100, audio.currentTime, .08)
+    const melody = bar % 2 ? [0,2,1,4,3,2] : [0,1,3,2,4,3]
+    melody.forEach((index, i) => {
+      const t = next + i * .5
+      const note = audio.createOscillator()
+      const envelope = audio.createGain()
+      note.frequency.value = 440 * 2 ** ((chord[index] - 69) / 12)
+      envelope.gain.setValueAtTime(0, t)
+      envelope.gain.linearRampToValueAtTime(i ? .045 : .075, t + .045)
+      envelope.gain.exponentialRampToValueAtTime(.0001, t + 2.4)
+      note.connect(envelope).connect(master)
+      note.start(t)
+      note.stop(t + 2.5)
+    })
+    next += 3
+    timer = window.setTimeout(() => play(audio), (next - audio.currentTime - .15) * 1000)
+  }
+  play(ctx)
+  return () => {
+    stopped = true
+    window.clearTimeout(timer)
+    master.gain.setTargetAtTime(0, ctx.currentTime, .025)
+    window.setTimeout(() => master.disconnect(), 160)
+  }
+}

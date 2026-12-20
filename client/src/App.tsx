@@ -6,6 +6,7 @@ import type { GameMode } from '../../shared/game.js'
 import { Frontier } from './game/Frontier.js'
 import { PokerBoard } from './game/PokerBoard.js'
 import { ROOM_CODE_PATTERN } from '../../shared/game.js'
+import { DurakBar, usePhoneLayout } from './components/DurakBar.js'
 import { Brand } from './components/Brand.js'
 import { Avatar } from './components/Avatar.js'
 import { Modal } from './components/Modal.js'
@@ -112,11 +113,13 @@ export function App() {
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
   }, [oled, modal, preferences.patch])
+  const phone = usePhoneLayout() && !!room?.game && !!playerId && !finished && !oled
   const visibleModal = (modal === 'join' || modal === 'create') && !playerId ? null : modal
 
   return <MotionConfig reducedMotion={preferences.animated ? 'user' : 'always'}
     transition={{ duration: preferences.animated ? .22 / preferences.animationSpeed : 0, ease: 'easeOut' }}>
     <div style={{ '--speed': preferences.animationSpeed } as React.CSSProperties} className={preferences.animated ? 'app-shell' : 'app-shell app-shell--still'}
+      data-durak-phone={phone || undefined}
       data-oled={oled && !room?.frontier || undefined} data-night-map={oled && !!room?.frontier || undefined}
       onClick={event => {
         if (!oled || modal || !(event.target instanceof Element)) return
@@ -132,6 +135,9 @@ export function App() {
       <header className="site-header">
         <div className="header-inner">
           <Brand home={goHome} />
+          {phone && room?.game && playerId
+            ? <DurakBar key={room.game.id} room={room} game={room.game} self={playerId} home={goHome} show={setModal} />
+            : <>
           <nav className="header-nav" aria-label="Меню">
             <button type="button" className="button ghost nav-button" onClick={() => setModal('rules')} aria-label="Правила игры"><BookOpen size={17} /><span>Правила игры</span></button>
             <button type="button" className="button ghost nav-button" onClick={() => setModal('settings')} aria-label="Настройки"><Settings size={17} /><span>Настройки</span></button>
@@ -150,6 +156,7 @@ export function App() {
             onClick={() => preferences.patch({ oled: !preferences.oled })}>
             <span className="switch" aria-hidden="true" />
           </button>
+          </>}
         </div>
       </header>
 
@@ -161,7 +168,7 @@ export function App() {
         }} /> : finished && lobbyFor !== game.id ? <Results room={room} self={playerId} showLobby={() => {
           setLobbyFor(game.id)
           if (room.hostId === playerId) void request('room:lobby', {})
-        }} /> : room.game && !finished ? <Board key={room.game.id} room={room} game={room.game} self={playerId} />
+        }} /> : room.game && !finished ? <Board phone={phone} key={room.game.id} room={room} game={room.game} self={playerId} />
           : <Lobby key={room.code} room={room} self={playerId} settings={() => setModal('roomSettings')} summary={() => setLobbyFor(null)} />
       ) : <>
         <Home mode={mode} setMode={setMode} create={() => setModal('create')} join={() => setModal('join')} ready={connected} login={login} />

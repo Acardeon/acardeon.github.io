@@ -40,6 +40,11 @@ body:has(.frontier) { overflow:hidden; overscroll-behavior:none }
 .q-sea {position:absolute;inset:0;touch-action:none;animation:q-in .55s both}
 .q-camera {position:absolute;inset:0;display:grid;place-items:stretch}
 .q-world {width:100%;height:auto;display:block;font-family:var(--serif);overflow:visible}
+.atlas-hero .q-world {position:absolute;inset:0;height:100%;overflow:hidden;transform:scale(1.05);filter:blur(3px);pointer-events:none}
+.atlas-hero :is(.q-label,.q-piece) {display:none}
+.atlas-hero::before {content:"";position:absolute;inset:0;z-index:1;background:radial-gradient(ellipse at 50% 40%,#fff5cf38,transparent 45%,#22190d60 100%)}
+.atlas-hero .atlas-guard {position:absolute;inset:6%;width:88%;height:88%;z-index:2;pointer-events:none}
+.atlas-guard > g {filter:drop-shadow(0 1px 1.2px #241a1775)}
 .q-camera .q-world {height:100%;min-height:0;position:absolute;inset:0}
 .q-label {font:bold italic 12px var(--serif);fill:#62391d;paint-order:stroke;stroke:#ffe8b3;stroke-width:2.5;stroke-linejoin:round}
 .q-land {transition:fill-opacity .3s}

@@ -8,3 +8,4 @@ import './styles/holdem.css'
 import './styles/oled.css'
 import './styles/frontier.css'
 
+import './styles/durak-phone.css'

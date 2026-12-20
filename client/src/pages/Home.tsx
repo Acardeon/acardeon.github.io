@@ -3,6 +3,7 @@ import { beginLogin, split } from '../services/backend.js'
 import { useLive } from '../stores/live.js'
 import { ModePicker } from '../components/RoomForms.js'
 import { Jester } from '../components/Jester.js'
+import { colors, Garrison } from '../game/Quiztador/Pieces.js'
 import { Atlas } from '../game/Frontier.js'
 import { Chip } from '../game/Chips.js'
 import type { GameMode, Card } from '../../../shared/game.js'
@@ -58,7 +59,17 @@ export function Home({ create, join, ready, login, mode, setMode }: {
           <span><LockKeyhole size={15} /> {login ? "Вход через Telegram" : "Закрытая комната"}</span>
         </div>
       </div>
-      {quiz ? <div className="hero-art atlas-hero" aria-hidden="true"><Atlas /></div> : <div className={poker ? 'hero-art' : 'hero-art durak-art'} aria-hidden="true">
+      {quiz ? <div className="hero-art atlas-hero" aria-hidden="true">
+        <Atlas />
+        <svg className="atlas-guard" viewBox="0 0 560 480">
+          {[[0,108,257,-5.25],[2,452,257,5.25],[1,280,365,7.4]].map(([seat,x,y,scale]) =>
+            <g key={seat} color={colors[seat]} transform={'translate('+x+' '+y+') scale('+scale+' '+Math.abs(scale)+')'}>
+              <ellipse cy="10" rx="16" ry="2.4" fill="#332314" opacity=".3"/>
+              <Garrison />
+            </g>
+          )}
+        </svg>
+      </div> : <div className={poker ? 'hero-art' : 'hero-art durak-art'} aria-hidden="true">
         <div className="hero-felt">
           <div className="hero-ornament hero-ornament--top"><SuitMark suit="diamonds" /></div>
           <div className="hero-orbit" />

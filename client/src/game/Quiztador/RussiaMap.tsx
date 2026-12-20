@@ -67,7 +67,8 @@ export const Atlas=memo(function Atlas({game:g,choose}:{game?:FrontierView;choos
   const hp=regions.map((_,i)=>g?g.players.find(p=>p.fort===i)?.shields??0:[1,7,12].includes(i)?3:0)
   const focus=choose&&g?.legal.includes(hover)?hover:-1
   const cost=(i:number)=>g?.phase==='BASE'||hp[i]?8:3
-  return <svg className="q-world" viewBox="0 0 1000 500" aria-label="Игровая карта России" onPointerLeave={()=>setHover(-1)}>
+  return <svg className="q-world" viewBox={g ? '0 0 1000 500' : '155 44 322 282'}
+    preserveAspectRatio={g ? 'xMidYMid meet' : 'xMidYMid slice'} aria-label="Игровая карта России" onPointerLeave={()=>setHover(-1)}>
     <Paint/><Landscape/>
     <defs>{outlines.map((d,i)=><clipPath id={'q-area-'+i} key={i}><path d={d}/></clipPath>)}</defs>
     {regions.map((r,i)=>{

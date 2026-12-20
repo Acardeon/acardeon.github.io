@@ -13,6 +13,8 @@ import {
 import { RU_RANK_TEXT, RANK_TEXT, SUIT_NAME } from '../../../shared/game.js'
 import type { Card, CardId, CardPair, GamePlayerView, GameView, RoomView } from '../../../shared/game.js'
 import { ReactionAvatar } from './ReactionAvatar.js'
+import { mobileHint } from './mobileHint.js'
+import { canEndSolo, endSolo } from '../components/DurakBar.js'
 import { Chat } from '../components/Chat.js'
 import { actionMeta, request } from '../services/realtime.js'
 import { useLive } from '../stores/live.js'
@@ -48,17 +50,21 @@ function role(player: GamePlayerView, game: GameView): string {
   return game.phase === 'ATTACK' || player.neighborBlocked ? 'Ожидает' : 'Подкидывает'
 }
 
-function PlayerSeat({ player, game, position, myself, seconds }: {
-  player: GamePlayerView; game: GameView; position: string; myself: boolean; seconds: number | null
+function PlayerSeat({ player, game, position, myself, seconds, phone = false }: {
+  player: GamePlayerView; game: GameView; position: string; myself: boolean; seconds: number | null; phone?: boolean
 }) {
   const back = useSettings(state => state.back)
-  const job = role(player, game)
+  const status = role(player, game)
+  const job = phone && status === 'Подкидывает' && (game.table.length >= game.attackLimit || (myself && !game.legal.throw.length))
+    ? 'Ожидает' : status
   const turn = game.phase === 'ATTACK' && player.id === game.attackerId
     || game.phase === 'DEFENSE' && player.id === game.defenderId && game.table.some(pair => !pair.defense)
   const tone = player.out || !player.online ? 'away' : game.attackerId === player.id ? 'attack'
     : game.defenderId === player.id ? 'defend' : 'normal'
 
   return <motion.div layout className={`table-seat seat--${position} tone--${tone}`}
+    data-bot={phone && player.bot || undefined}
+    data-turn={phone && (turn || (myself && game.legal.pass && !!game.legal.throw.length)) || undefined}
     data-seat-id={player.id} initial={{ opacity: 0 }} animate={{ opacity: player.online ? 1 : .68 }}>
     {!myself && player.cards > 0 && <div className="mini-hand" aria-hidden="true">
       {Array.from({ length: Math.min(player.cards, 6) }, (_, index) =>
@@ -72,7 +78,7 @@ function PlayerSeat({ player, game, position, myself, seconds }: {
         <motion.span key={job} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>{job}</motion.span>
       </div>
       <span className="card-count" aria-label={`Карт на руке: ${player.cards}`}>{player.cards}</span>
-      {turn && seconds !== null && <span className="seat-timer">{seconds} с</span>}
+      {(phone ? myself : turn) && seconds !== null && <span className="seat-timer" role="timer" aria-label="Время на ход">{seconds} с</span>}
     </div>
   </motion.div>
 }
@@ -145,7 +151,7 @@ export function Paused({ game, room, self, now }: { game: Pick<GameView, 'pause'
   </div>
 }
 
-export function Board({ room, game, self }: { room: RoomView; game: GameView; self: string }) {
+export function Board({ room, game, self, phone = false }: { room: RoomView; game: GameView; self: string; phone?: boolean }) {
   const prefs = useSettings()
   const connected = useLive(state => state.connected)
   const report = useLive(state => state.report)
@@ -307,7 +313,11 @@ export function Board({ room, game, self }: { room: RoomView; game: GameView; se
   const voters = game.players.filter(p => !p.out)
   const approved = voters.filter(p => p.passed).length
   const focusIndex = ordered.findIndex(c => c.id === drag.focus)
-  const selfHint = game.phase === 'DEALING' ? 'Раздаём карты'
+  const idle = phone && localSeat && !(canAttack || canThrow || canTransfer || (defending && !game.voting)
+    || game.legal.pass || (game.voting && !localSeat.out))
+  const selfHint = phone && localSeat
+    ? connected ? mobileHint(game, localSeat, prefs.russianRanks) : 'Восстанавливаем соединение…'
+    : game.phase === 'DEALING' ? 'Раздаём карты'
     : game.voting ? `Отбой · ${approved} из ${voters.length} подтвердили`
     : game.collecting ? 'Последнее подкидывание'
     : game.legal.challenge ? 'Нажмите на неверную карту защиты'
@@ -321,20 +331,18 @@ export function Board({ room, game, self }: { room: RoomView; game: GameView; se
           : 'Ожидайте хода других игроков'
 
   return <main className="game-main durak-main" data-phase={game.phase} style={styles}>
-    <div className="game-toolbar">
+    {!phone && <div className="game-toolbar">
       <div><h1>{room.settings.name}</h1><span className="status-chip code-chip">{room.code}</span></div>
       <div className="game-toolbar-right">
         <span className="status-chip">Раунд {game.round} · {game.table.length}/{game.attackLimit}</span>
         <span className={`status-chip trump-indicator trump--${game.trump}`}><SuitMark suit={game.trump} /> Козырь · {SUIT_NAME[game.trump]}</span>
         {seconds !== null && <span className={`status-chip timer-chip ${seconds <= 5 ? 'timer-chip--low' : ''}`} role="timer" aria-label="Время на ход"><Clock3 size={15} /> {seconds} с</span>}
-        {!game.result && room.hostId === self && !room.members.some(m => !m.bot && m.seat === 'player' && m.id !== self) &&
-          <button type="button" className="button ghost end-tournament" onClick={() => {
-            if (window.confirm('Завершить партию с ботами и перейти к итогам?')) void request('game:endSolo', actionMeta(game))
-          }}><Flag size={14} />Завершить</button>}
+        {!game.result && canEndSolo(room, self) &&
+          <button type="button" className="button ghost end-tournament" onClick={() => endSolo(game)}><Flag size={14} />Завершить</button>}
         {roomMember?.seat === 'spectator' && <button className="icon-button" title="Выйти из комнаты"
           aria-label="Выйти из комнаты" onClick={() => void request('room:leave', {})}><LogOut size={18} /></button>}
       </div>
-    </div>
+    </div>}
     <div className="game-workspace">
         <div className="game-core">
           <div className={`felt felt--${prefs.table}`} data-table-drop>
@@ -342,7 +350,7 @@ export function Board({ room, game, self }: { room: RoomView; game: GameView; se
             <div className="table-seats">
               {positionedSeats(game.players, self).map(({ player, position }) => player.id !== localSeat?.id &&
                 <PlayerSeat key={player.id} player={player} position={position} game={game}
-                  myself={false} seconds={seconds} />)}
+                  myself={false} seconds={seconds} phone={phone} />)}
             </div>
             <Piles game={game} />
             <div className={`table-center ${game.table.length ? 'table-center--cards' : ''}`}>
@@ -375,7 +383,8 @@ export function Board({ room, game, self }: { room: RoomView; game: GameView; se
             {!!game.legal.transfer?.length && <button type="button" className="button primary play-button"
               disabled={waiting || chosen.length !== 1 || !game.legal.transfer.includes(chosen[0])}
               onClick={() => void special('game:transfer', chosen[0])}>Перевести</button>}
-            <PlayerSeat player={localSeat} position="self" game={game} myself seconds={seconds} />
+            {idle && <span className="phone-wait" role="status">{selfHint}</span>}
+            <PlayerSeat player={localSeat} position="self" game={game} myself seconds={seconds} phone={phone} />
             {defending && !game.voting && <button type="button" className="button primary take-button"
               title={game.legal.take ? undefined : 'Все карты уже побиты'}
               disabled={waiting || !game.legal.take} onClick={() => void confirmMove('game:take')}><Hand size={19} /> Взять</button>}
@@ -396,13 +405,16 @@ export function Board({ room, game, self }: { room: RoomView; game: GameView; se
           <div className="hand-tray">
             <div className="hand-toolbar">
               <span>{roomMember?.seat === 'spectator' ? <><Eye size={17} /> Режим зрителя</> : <><Layers3 size={17} /> Ваша рука <b>{visible}</b></>}</span>
-              {localSeat && <span className="hand-hint muted" role="status">{selfHint}</span>}
+              {localSeat && !idle && <span className="hand-hint muted" role="status">{selfHint}</span>}
+              {phone && !localSeat && seconds !== null && <span role="timer">{seconds} с</span>}
               {localSeat && visible > 0 && <div className="hand-options">
                 {selectedCardIndex > 0 && <button type="button" className="icon-button"
                   aria-label="Передвинуть карту влево" onClick={() => moveCard(chosen[0], ordered[selectedCardIndex - 1].id)}><ArrowLeft size={15} /></button>}
                 {selectedCardIndex >= 0 && selectedCardIndex < visible - 1 && <button type="button" className="icon-button"
                   aria-label="Передвинуть карту вправо" onClick={() => moveCard(chosen[0], ordered[selectedCardIndex + 1].id)}><ArrowRight size={15} /></button>}
-                <button type="button" className="button ghost sort-button" onClick={() => {
+                <button type="button" className="button ghost sort-button"
+                  aria-label={phone ? 'Сортировка карт: ' + (prefs.sort === 'suit' ? 'по масти' : prefs.sort === 'rank' ? 'по достоинству' : 'вручную') : undefined}
+                  onClick={() => {
                   const sort = prefs.sort === 'suit' ? 'rank' : prefs.sort === 'rank' ? 'free' : 'suit'
                   if (sort === 'free') setOrder(ordered.map(card => card.id))
                   prefs.patch({ sort })
@@ -432,7 +444,7 @@ export function Board({ room, game, self }: { room: RoomView; game: GameView; se
             </div>}
           </div>
         </div>
-      {room.settings.chat && <Chat messages={room.chat} closedInitially />}
+      {!phone && room.settings.chat && <Chat messages={room.chat} closedInitially />}
     </div>
     {game.players.length === 6 && <p className="orientation-hint"><RotateCcw size={14} /> Для шестерых удобнее развернуть экран.</p>}
     <CardTransfers self={self} game={game} batch={batch} speed={prefs.animationSpeed}

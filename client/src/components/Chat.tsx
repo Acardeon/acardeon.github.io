@@ -5,7 +5,7 @@ import { request } from '../services/realtime.js'
 
 const time = new Intl.DateTimeFormat('ru', { hour: '2-digit', minute: '2-digit' })
 
-export function Chat({ messages, closedInitially = false }: { messages: ChatMessage[]; closedInitially?: boolean }) {
+export function Chat({ messages, closedInitially = false, floating = false }: { messages: ChatMessage[]; closedInitially?: boolean; floating?: boolean }) {
   const [open, setOpen] = useState(!closedInitially)
   const [entry, setEntry] = useState('')
   const [sending, setSending] = useState(false)
@@ -21,13 +21,7 @@ export function Chat({ messages, closedInitially = false }: { messages: ChatMess
   const readIndex = messages.findIndex(item => item.id === lastRead)
   const unread = open ? 0 : messages.slice(readIndex + 1).length
 
-  return <aside className={`chat panel ${open ? 'chat--open' : ''}`}>
-    <button className="chat-toggle" aria-label="Чат комнаты" type="button" onClick={() => setOpen(!open)} aria-expanded={open}>
-      <MessageCircle size={19} /><strong>Чат комнаты</strong>
-      {unread > 0 && <span className="unread" aria-label={`Непрочитанных сообщений: ${unread}`}>{unread}</span>}
-      {open ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
-    </button>
-    {open && <>
+  const body = open && <>
       <div className="chat-log" role="log" aria-label="Переписка" ref={scroll}>
         {messages.length === 0 && <p className="muted">Сообщений пока нет.</p>}
         {messages.map(message => <div key={message.id} className={`chat-line ${message.sender ? '' : 'system-line'}`}>
@@ -48,6 +42,14 @@ export function Chat({ messages, closedInitially = false }: { messages: ChatMess
           aria-label="Сообщение" placeholder="Написать сообщение" />
         <button type="submit" className="icon-button" disabled={!entry.trim() || sending} aria-label="Отправить сообщение"><Send size={17} /></button>
       </form>
-    </>}
+    </>
+
+  return <aside className={`chat panel ${open ? 'chat--open' : ''}`}>
+    <button className="chat-toggle" aria-label="Чат комнаты" type="button" onClick={() => setOpen(!open)} aria-expanded={open}>
+      <MessageCircle size={19} /><strong>Чат комнаты</strong>
+      {unread > 0 && <span className="unread" aria-label={`Непрочитанных сообщений: ${unread}`}>{unread}</span>}
+      {open ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
+    </button>
+    {floating && open ? <div className="phone-chat-panel panel">{body}</div> : body}
   </aside>
 }
