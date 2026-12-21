@@ -299,8 +299,7 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
   const selectedCardIndex = ordered.findIndex(card => card.id === chosen[0])
   const layoutKey = ordered.map(c => c.id).join()
   const styles = {
-    '--rows': Math.max(1, Math.ceil(visible / 12)),
-    '--columns': Math.ceil(visible / Math.max(1, Math.ceil(visible / 12))),
+    '--columns': visible,
     '--card-scale': prefs.scale / 100,
     '--hand-overlap': 'var(--fan-spacing)',
     '--fan-spacing': visible >= 18 ? '-.79' : visible >= 12 ? '-.65' : visible >= 8 ? '-.48' : visible >= 6 ? '-.26' : '-.18',

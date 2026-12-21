@@ -44,16 +44,11 @@ export function highlightedCards(game: Pick<GameView, 'hand' | 'legal'>, target:
 // Coordinates are fractions of the available run between the first and last card.
 // Reserve a lane for the card under the finger without moving the outside edges.
 export function fanSlot(index: number, count: number, focus: number) {
-  const rows = Math.ceil(count / 12)
-  const columns = Math.ceil(count / rows)
-  const row = Math.floor(index / columns)
-  const last = Math.min(columns, count - row * columns) - 1
-  const i = index % columns
-  const lane = last ? i / last : .5
-  const zoom = Math.floor(focus / columns) === row
+  const lane = count > 1 ? index / (count - 1) : .5
+  const zoom = focus >= 0 && focus < count
   return {
     '--lane': lane, '--reflow': zoom && index !== focus ? Number(index > focus) - lane : 0,
-    '--origin': lane * 100 + '%', '--row': rows - row - 1,
+    '--origin': lane * 100 + '%',
     '--neighbour': zoom && Math.abs(index - focus) === 1 ? 1 : 0,
     '--tilt': (lane - .5) * 7 + 'deg',
   }

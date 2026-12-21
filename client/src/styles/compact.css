@@ -159,13 +159,13 @@ html:has(.game-main), body:has(.game-main) { overflow: hidden; overscroll-behavi
   .hand-scroll-wrap { position: relative; z-index: 3; }
   .hand-scroll { display: block; min-width: 0; padding: 6px 5px; margin: 0; overflow: visible; }
   .game-main .hand-fan {
-    --hand-card: calc(var(--card-fit) / (1 + (var(--rows) - 1) * .51));
+    --hand-card: var(--card-fit);
     width: min(100%, calc(var(--hand-card) * (1 + (var(--columns) - 1) * .79)));
     height: calc(var(--card-fit) * 1.42);
     position: relative; padding: 0; margin-inline: auto; touch-action: none; -webkit-user-select: none;
   }
   .game-main .hand-card {
-    position: absolute; margin: 0; bottom: calc(var(--row) * var(--hand-card) * .72);
+    position: absolute; margin: 0; bottom: 0;
     left: calc((100% - var(--hand-card)) * var(--lane) + var(--reflow) * var(--hand-card) * .51);
     transition: left .13s ease-out; -webkit-touch-callout: none;
   }
