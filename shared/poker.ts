@@ -30,6 +30,7 @@ export interface PokerPlayerView extends PokerSeat {
   cards: number
   revealed: Card[]
   winningCards?: CardId[]
+  madeCards?: CardId[]
   combination?: string
 }
 export interface Award {
@@ -44,7 +45,12 @@ export interface PokerResult {
   durationMs: number
   players: (Profile & { id: string; stack: number; place: number | null; points: number })[]
 }
+export interface PublicHand {
+  round: number
+  pots: { amount: number; label: string; winners: { id: string; name: string; five: Card[]; made: CardId[] }[] }[]
+}
 export interface PokerView {
+  history?: PublicHand[]
   id: string
   version: number
   phase: PokerPhase

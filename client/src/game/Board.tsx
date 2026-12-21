@@ -1,13 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { CSSProperties, MouseEvent } from 'react'
 import { TrumpProof } from './TrumpProof.js'
 import { CardTransfers } from './CardTransfers.js'
 import { Flights } from './Flights.js'
 import { useCardDrag } from './useCardDrag.js'
-import { fanSlot, highlightedCards, sortHand } from './hand.js'
+import { fanSlot, highlightedCards, previewCovers, sortHand } from './hand.js'
 import { useReducedMotion, motion } from 'framer-motion'
 import {
-  ArrowDownUp, ArrowLeft, ArrowRight, Bot, Check, ChevronLeft, ChevronRight, Clock3, Eye, Flag, Hand,
+  ArrowDownUp, ArrowLeft, ArrowRight, Bot, Check, Clock3, Eye, Flag, Hand,
   Hourglass, Layers3, LogOut, Pause, Play, RotateCcw, Shield, Swords, WifiOff, X,
 } from 'lucide-react'
 import { RU_RANK_TEXT, RANK_TEXT, SUIT_NAME } from '../../../shared/game.js'
@@ -24,14 +24,23 @@ import { positionedSeats } from './positions.js'
 
 const cardName = (card: Card) => (useSettings.getState().russianRanks ? RU_RANK_TEXT : RANK_TEXT)[card.rank] + ', ' + SUIT_NAME[card.suit]
 
-export function useClock(active: boolean): number {
+export function useClock(deadline: number | null): number {
   const offset = useLive(state => state.clockOffset)
-  const [, setNow] = useState(Date.now)
+  const [, tick] = useState(0)
   useEffect(() => {
-    if (!active) return
-    const interval = window.setInterval(() => setNow(Date.now()), 250)
-    return () => window.clearInterval(interval)
-  }, [active])
+    if (deadline === null) return
+    let timer: number
+    function schedule() {
+      const remaining = deadline! - (Date.now() + offset)
+      if (remaining <= 0) return
+      timer = window.setTimeout(() => {
+        tick(n => n + 1)
+        schedule()
+      }, (remaining % 1000 || 1000) + 2)
+    }
+    schedule()
+    return () => window.clearTimeout(timer)
+  }, [deadline, offset])
   return Date.now() + offset
 }
 
@@ -62,7 +71,7 @@ function PlayerSeat({ player, game, position, myself, seconds, phone = false }: 
   const tone = player.out || !player.online ? 'away' : game.attackerId === player.id ? 'attack'
     : game.defenderId === player.id ? 'defend' : 'normal'
 
-  return <motion.div layout className={`table-seat seat--${position} tone--${tone}`}
+  return <motion.div className={`table-seat seat--${position} tone--${tone}`}
     data-bot={phone && player.bot || undefined}
     data-seat-id={player.id} initial={{ opacity: 0 }} animate={{ opacity: player.online ? 1 : .68 }}>
     {!myself && player.cards > 0 && <div className="mini-hand" aria-hidden="true">
@@ -154,13 +163,12 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
   const prefs = useSettings()
   const connected = useLive(state => state.connected)
   const report = useLive(state => state.report)
-  const now = useClock(game.deadline !== null || game.pause !== null)
+  const now = useClock(game.pause?.deadline ?? game.deadline)
   const seconds = game.deadline === null ? null : Math.max(0, Math.ceil((game.deadline - now) / 1000))
   const [selected, setSelected] = useState<CardId[]>([])
   const [target, setTarget] = useState<CardId | null>(null)
   const [order, setOrder] = useState<CardId[]>([])
   const [busy, setBusy] = useState(false)
-  const handScroll = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (connected && game.phase !== 'PAUSED') return
@@ -180,6 +188,8 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
   const handOrder = [...order.filter(id => handById.has(id)), ...hand.filter(card => !order.includes(card.id)).map(card => card.id)]
   const ordered = sortHand(handOrder.map(id => handById.get(id)!), game.trump, prefs.sort)
   const legal = highlightedCards(game, activeTarget, chosen)
+  const covers = prefs.hints && game.defenderId === self && (game.phase === 'ATTACK' || game.phase === 'DEFENSE')
+    ? previewCovers(game, activeTarget) : new Set<CardId>()
   const defending = game.phase === 'DEFENSE' && game.defenderId === self
   const capacity = game.attackLimit - game.table.length
 
@@ -280,29 +290,10 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
   }
 
   const visible = ordered.length
-  const [overflow, setOverflow] = useState(false)
-  useEffect(() => {
-    const node = handScroll.current
-    if (!node) return
-    const update = () => {
-      const area = node.parentElement!
-      const fan = node.firstElementChild!
-      const css = getComputedStyle(node)
-      setOverflow(fan.getBoundingClientRect().width + parseFloat(css.paddingLeft) + parseFloat(css.paddingRight) > area.clientWidth + 4)
-    }
-    update()
-    const observer = new ResizeObserver(update)
-    observer.observe(node.parentElement!)
-    observer.observe(node.firstElementChild!)
-    return () => observer.disconnect()
-  }, [visible, prefs.scale])
   const selectedCardIndex = ordered.findIndex(card => card.id === chosen[0])
-  const layoutKey = ordered.map(c => c.id).join()
   const styles = {
     '--columns': visible,
     '--card-scale': prefs.scale / 100,
-    '--hand-overlap': 'var(--fan-spacing)',
-    '--fan-spacing': visible >= 18 ? '-.79' : visible >= 12 ? '-.65' : visible >= 8 ? '-.48' : visible >= 6 ? '-.26' : '-.18',
   } as CSSProperties
   const transfer = (card: CardId) => special('game:transfer', card)
   const drag = useCardDrag(game, waiting, connected, activeTarget, moveCard, playCards, transfer)
@@ -422,25 +413,20 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
               </div>}
             </div>
             {localSeat && <div className="hand-scroll-wrap">
-              {overflow && <button type="button" className="icon-button hand-scroll-button" aria-label="Прокрутить карты влево"
-                onClick={() => handScroll.current?.scrollBy({ left: -170, behavior: prefs.animated ? 'smooth' : 'instant' })}><ChevronLeft size={19} /></button>}
-              <div className="hand-scroll" ref={handScroll}>
+              <div className="hand-scroll">
                 <div className="hand-fan">
-                  {ordered.map((card, index) => <motion.button type="button" layout="position" layoutDependency={layoutKey} key={card.id}
-                    data-hand-card={card.id} className={`hand-card ${drag.focus === card.id ? 'hand-card--focus' : ''} ${drag.id === card.id ? 'hand-card--gap' : ''} ${chosen.includes(card.id) ? 'hand-card--selected' : ''} ${prefs.hints ? legal.has(card.id) ? 'hand-card--legal' : 'hand-card--dim' : ''}`}
+                  {ordered.map((card, index) => <button type="button" key={card.id}
+                    data-hand-card={card.id} className={`hand-card ${drag.focus === card.id ? 'hand-card--focus' : ''} ${drag.id === card.id ? 'hand-card--gap' : ''} ${chosen.includes(card.id) ? 'hand-card--selected' : ''} ${prefs.hints ? covers.has(card.id) ? 'hand-card--legal hand-card--cover' : legal.has(card.id) ? 'hand-card--legal' : 'hand-card--dim' : ''}`}
                     style={{ ...fanSlot(index, visible, focusIndex), '--angle': Math.max(-9, Math.min(9, (index - (visible - 1) / 2) * 3)) + 'deg' } as CSSProperties}
                     aria-pressed={chosen.includes(card.id)} aria-label={cardName(card)}
                     onContextMenu={e => e.preventDefault()} onPointerDown={event => drag.start(event, card)} onPointerMove={drag.follow}
                     onPointerUp={event => drag.end(event)} onPointerCancel={event => drag.end(event, true)}
                     onLostPointerCapture={event => drag.end(event, true)}
-                    onClick={event => select(card, event)}
-                    initial={false}>
+                    onClick={event => select(card, event)}>
                     <CardFace card={card} />
-                  </motion.button>)}
+                  </button>)}
                 </div>
               </div>
-              {overflow && <button type="button" className="icon-button hand-scroll-button" aria-label="Прокрутить карты вправо"
-                onClick={() => handScroll.current?.scrollBy({ left: 170, behavior: prefs.animated ? 'smooth' : 'instant' })}><ChevronRight size={19} /></button>}
             </div>}
           </div>
         </div>

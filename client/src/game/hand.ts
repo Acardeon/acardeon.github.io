@@ -1,5 +1,5 @@
 import type { Card, CardId, GameView, Suit } from '../../../shared/game.js'
-import { SUITS } from '../../../shared/game.js'
+import { canCover, SUITS } from '../../../shared/game.js'
 import type { SortMode } from '../stores/settings.js'
 
 type Bounds = Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right'>
@@ -52,4 +52,15 @@ export function fanSlot(index: number, count: number, focus: number) {
     '--neighbour': zoom && Math.abs(index - focus) === 1 ? 1 : 0,
     '--tilt': (lane - .5) * 7 + 'deg',
   }
+}
+
+// During a bot's multi-card attack the server can temporarily withhold legal
+// moves. Only preview the already visible attacks, keeping actions server-gated.
+export function previewCovers(game: Pick<GameView,'hand'|'table'|'trump'>, target: CardId | null) {
+  const covers = new Set<CardId>()
+  for (const {attack, defense} of game.table) {
+    if (defense || (target && target !== attack.id)) continue
+    for (const card of game.hand) if (canCover(attack, card, game.trump)) covers.add(card.id)
+  }
+  return covers
 }

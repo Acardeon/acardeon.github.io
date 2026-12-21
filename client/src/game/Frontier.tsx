@@ -154,8 +154,10 @@ export function Frontier(props:Props){
   const board=waiting && g.effect ? {...g,effect:undefined,
     owners:g.owners.map((owner,i)=>g.effect!.lands.includes(i)?g.effect!.from:owner),
     players:g.players.map((p,i)=>{
-      if(g.effect!.kind==='scout')return {...p,score:p.score-3*g.effect!.lands.filter(j=>g.owners[j]===i).length}
-      return p.fort!==g.target?p:{...p,shields:g.effect!.kind==='capture'?1:p.shields+(g.effect!.kind==='hit'?1:-1)}
+      if(g.effect!.kind==='scout')return {...p,score:p.score-300*g.effect!.lands.filter(j=>g.owners[j]===i).length}
+      const effect=g.effect!
+      const score=effect.kind==='capture' ? p.score+300*effect.lands.length*(Number(i===effect.from)-Number(i===g.actor)) : p.score
+      return p.fort!==g.target ? {...p,score} : {...p,score,shields:effect.kind==='capture'?1:p.shields+(effect.kind==='hit'?1:-1)}
     })}:g
   useEffect(()=>{
     if(!g.reveal||g.choices.length)return

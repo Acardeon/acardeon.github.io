@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { CSSProperties } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
-import { ArrowLeft, Bot, Clock3, Flag, LogOut, RotateCcw, Trophy, WifiOff } from 'lucide-react'
+import { ArrowLeft, Bot, ChevronDown, ChevronUp, History, Clock3, Flag, LogOut, RotateCcw, Trophy, WifiOff } from 'lucide-react'
 import type { CardId, RoomView } from '../../../shared/game.js'
 import type { PokerMove, PokerPlayerView, PokerView } from '../../../shared/poker.js'
 import { STREET_LABEL } from '../../../shared/poker.js'
@@ -17,6 +17,30 @@ import { Flights } from './Flights.js'
 import { positionedSeats } from './positions.js'
 
 const number = (n: number) => n.toLocaleString('ru-RU')
+
+function winClass(id:CardId, five?:CardId[], made?:CardId[]) {
+  return made?.includes(id) ? 'winning-card made-card' : five?.includes(id) ? 'winning-card' : ''
+}
+
+function HandHistory({game}:{game:PokerView}){
+  const [open,setOpen]=useState(false)
+  return <aside className={'chat panel hand-history'+(open?' chat--open':'')}>
+    <button className="chat-toggle" type="button" aria-label="История раздач" aria-expanded={open} onClick={()=>setOpen(!open)}>
+      <History size={18}/><strong>История раздач</strong>{open?<ChevronUp size={16}/>:<ChevronDown size={16}/>}
+    </button>
+    {open&&<div className="chat-log" key={game.history?.[0]?.round}>
+      {!game.history?.length && <p className="muted">Здесь появятся итоги раздач.</p>}
+      {game.history?.map(h=><article key={h.round}>
+        {h.pots.map((pot,i)=><div key={i}>
+          <b>№ {h.round} · {number(pot.amount)} ф.</b>
+          {pot.winners.map(w=><div key={w.id}><strong>{w.name}</strong> · {pot.label}
+            {!!w.five.length && <span className="mini-five">{w.five.map(c=><CardFace key={c.id} card={c} className={w.made.includes(c.id)?'made-card':''}/>)}</span>}
+          </div>)}
+        </div>)}
+      </article>)}
+    </div>}
+  </aside>
+}
 
 function PokerSeat({ player: p, game, position, mine }: {
   player: PokerPlayerView; game: PokerView; position: string; mine: boolean
@@ -34,7 +58,7 @@ function PokerSeat({ player: p, game, position, mine }: {
       </span>}
     </div>
     {!mine && <div className={`poker-hole ${p.cards && !p.folded ? '' : 'hole-empty'}`}>
-      {[0, 1].map(i => <span key={i}>{p.revealed[i] ? <CardFace card={p.revealed[i]} className={p.winningCards?.includes(p.revealed[i].id) ? 'winning-card' : ''} /> : <CardBack theme={back} />}</span>)}
+      {[0, 1].map(i => <span key={i}>{p.revealed[i] ? <CardFace card={p.revealed[i]} className={winClass(p.revealed[i].id,p.winningCards,p.madeCards)} /> : <CardBack theme={back} />}</span>)}
     </div>}
     <div className="table-profile">
       <ReactionAvatar player={p} gameId={game.id} key={game.id} />
@@ -67,13 +91,36 @@ function Betting({ game, connected }: { game: PokerView; connected: boolean }) {
   }
   const cap = (n: number) => Math.min(max, Math.max(min ?? 0, Math.round(n)))
   const potRaise = (ratio: number) => cap(game.currentBet + (game.pot + legal.call) * ratio)
+  // Equal track segments keep nearby preflop sizes distinct even with a deep stack.
+  const presets = [
+    {label:'Мин.',n:min??0}, {label:'2 ББ',n:game.bigBlind*2},
+    {label:'½ банка',n:potRaise(.5)}, {label:'Банк',n:potRaise(1)}, {label:'Олл-ин',n:max}
+  ].filter(({n})=>n>=(min??0)&&n<=max)
+  const stops = Array.from(new Set(presets.map(x=>x.n))).sort((a,b)=>a-b)
+  const end=(stops.length-1)*100
+  const pos=(n:number)=>{
+    const i=stops.findIndex(x=>x>=n)
+    return i<=0?0:100*(i-1+(n-stops[i-1])/(stops[i]-stops[i-1]))
+  }
+  function slide(t:number){
+    const i=Math.floor(t/100), f=t/100-i
+    const snapped=f<.105?0:f>.895?1:f
+    setAmount(String(cap(stops[i]+((stops[i+1]??max)-stops[i])*snapped)))
+  }
   return <div className="betting">
     {min !== null && min !== max && <div className="bet-sizing">
       <div className="bet-presets">
-        {([['Мин.', min], ['½ банка', potRaise(.5)], ['Банк', potRaise(1)], ['Олл-ин', max]] as const).map(([label, n]) =>
-          <button type="button" className="button secondary" key={label} aria-pressed={to === n} onClick={() => setAmount(String(n))}>{label}</button>)}
+        {stops.map(n=><button type="button" className="button secondary" key={n} aria-pressed={to===n}
+          onClick={()=>setAmount(String(n))}>{n===max?'Олл-ин':n===2*game.bigBlind?'2 ББ':presets.find(p=>p.n===n)?.label}</button>)}
       </div>
-      <input type="range" min={min} max={max} value={cap(to)} aria-label="Размер ставки" onChange={event => setAmount(event.target.value)} />
+      <div className="raise-track">
+        <input type="range" min={0} max={end} step="any" value={pos(cap(to))} aria-label="Размер ставки" aria-valuetext={number(cap(to))}
+          onKeyDown={e=>{
+            const step=['ArrowLeft','ArrowDown'].includes(e.key)?-1:['ArrowRight','ArrowUp'].includes(e.key)?1:0
+            if(step){e.preventDefault();setAmount(String(cap(to+step)))}
+          }} onChange={event => slide(Number(event.target.value))} />
+        <div>{stops.map((n,i)=><i key={n} data-active={to===n} style={{left:100*i/(stops.length-1)+'%'}}/>)}</div>
+      </div>
       <input type="number" step={1} min={min} max={max} inputMode="numeric" aria-label="Ставка до" value={amount}
         onChange={event => setAmount(event.target.value)} aria-invalid={!valid} />
     </div>}
@@ -122,14 +169,15 @@ export function PokerBoard({ room, game, self, showLobby }: {
   const reduce = useReducedMotion()
   const animate = prefs.animated && !reduce
   const connected = useLive(state => state.connected)
-  const now = useClock(game.deadline !== null || game.pause !== null)
+  const now = useClock(game.pause?.deadline ?? game.deadline)
   const seconds = game.deadline === null ? null : Math.max(0, Math.ceil((game.deadline - now) / 1000))
   const [preview, setPreview] = useState<{ key: string; pinned: boolean } | null>(null)
   const streetKey = game.round + '-' + game.phase
   const inspect = Boolean(game.combination && !game.awards.length && !game.pause && !game.result)
   const previewing = inspect && preview?.key === streetKey
-  const winning = new Set(game.players.flatMap(p => p.winningCards ?? []))
-  const highlight = (id: CardId) => winning.has(id) ? 'winning-card'
+  const winning = game.players.flatMap(p => p.winningCards ?? [])
+  const made = game.players.flatMap(p => p.madeCards ?? [])
+  const highlight = (id: CardId) => winning.includes(id) ? winClass(id,winning,made)
     : previewing && game.combinationCards?.includes(id) ? 'preview-card' : ''
   const name = (id: string) => game.players.find(p => p.id === id)?.name
   const me = room.members.some(m => m.id === self && m.seat === 'player') ? game.players.find(p => p.id === self) : undefined
@@ -205,6 +253,7 @@ export function PokerBoard({ room, game, self, showLobby }: {
             {game.result && <PokerResults {...{ room, self, game, showLobby }} />}
           </section>
       </div>
+      <HandHistory game={game}/>
       {room.settings.chat && <Chat messages={room.chat} closedInitially />}
     </div>
   </main>

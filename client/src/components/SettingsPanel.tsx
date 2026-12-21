@@ -21,7 +21,7 @@ export function LeaveGame({ room, self, disabled, done }: {
   const [confirming, setConfirming] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
-  const game = room.game ?? room.poker ?? room.frontier
+  const game = room.game ?? room.poker ?? room.frontier ?? room.club
   const humans = room.members.filter(member => member.seat === 'player' && !member.bot)
   const playing = game && game.phase !== 'FINISHED' && humans.some(member => member.id === self)
   const out = room.game?.players.find(player => player.id === self)?.out
@@ -66,7 +66,7 @@ export function SettingsPanel({ done, phoneLayout }: { done: () => void; phoneLa
   const saved = useSettings()
   const room = useLive(state => state.room)
   const self = useLive(state => state.playerId)
-  const game = room?.game ?? room?.poker ?? room?.frontier
+  const game = room?.game ?? room?.poker ?? room?.frontier ?? room?.club
   const signedIn = useLive(state => state.session?.mode === 'telegram' && Boolean(state.playerId))
   const [draft, setDraft] = useState<Preferences>(() => ({
     profile: saved.profile, sound: saved.sound, volume: saved.volume, effects: saved.effects,

@@ -54,9 +54,14 @@ type Transfer = Parameters<typeof animateTransfer>[1]
 function plan(main: Element, before: GameView, { game, self }: Props, snapshot: Snapshot) {
   const { sources, added, old, cues } = snapshot
   const moves: Transfer[] = []
+  // Several cards can travel to the same seat or discard pile in one frame.
+  const destinations = new Map<string, Face | null>()
   function find(selector: string) {
-    const svg = main.querySelector<SVGSVGElement>(selector + ' .card-art')
-    return svg && measure(svg)
+    if (!destinations.has(selector)) {
+      const svg = main.querySelector<SVGSVGElement>(selector + ' .card-art')
+      destinations.set(selector, svg && measure(svg))
+    }
+    return destinations.get(selector) ?? null
   }
   function recipient(playerId: string, id?: CardId) {
     return playerId !== self ? find(seat(playerId)) : id ? find(hand(id)) : null

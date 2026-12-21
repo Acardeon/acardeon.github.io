@@ -20,16 +20,18 @@ export const settingsSchema = z.strictObject({
   botDelay: z.literal(BOT_DELAYS).optional(),
   topics: z.array(z.enum(QUIZ_TOPICS)).min(1).max(QUIZ_TOPICS.length)
     .refine(items => new Set(items).size === items.length).optional(),
-  mode: z.enum(['durak', 'holdem','frontier']).optional(),
+  mode: z.enum(['durak', 'holdem','frontier','checkers','blackjack']).optional(),
   stack: z.union([z.literal(1000), z.literal(2000), z.literal(5000)]).optional(),
   name: safeLabel(2, 40),
   maxPlayers: z.number().int().min(2).max(6),
   deckSize: z.union([z.literal(36), z.literal(52)]),
-  turnSeconds: z.union([z.literal(0), z.literal(15), z.literal(30), z.literal(60), z.literal(120)]),
+  turnSeconds: z.union([z.literal(0), z.literal(5), z.literal(10), z.literal(15), z.literal(20), z.literal(30), z.literal(45), z.literal(60), z.literal(120)]),
   spectators: z.boolean(),
   chat: z.boolean(),
   sound: z.boolean(),
 }).refine(value => value.mode !== 'holdem' || value.deckSize === 52)
+  .refine(value => value.mode !== 'checkers' || value.maxPlayers === 2)
+  .refine(value => value.mode !== 'blackjack' || value.deckSize === 52)
   .refine(value => value.mode !== 'frontier' || value.maxPlayers === 3)
 
 export const passwordSchema = z.string().min(4).max(96).refine(value =>
@@ -59,6 +61,11 @@ export const schemas = {
   'room:lobby': empty,
   'room:addBot': z.strictObject({ config: bot.optional() }),
   'room:bot': z.strictObject({ playerId, config: bot, name: safeLabel(2, 24).optional() }),
+  'club:move': z.strictObject({...action,move:z.union([
+    z.strictObject({kind:z.literal('step'),from:z.number().int().min(0).max(63),to:z.number().int().min(0).max(63)}),
+    z.strictObject({kind:z.literal('bet'),amount:z.number().int().positive().max(1000000)}),
+    z.strictObject({kind:z.enum(['hit','stand','split','double','resign'])})
+  ])}),
   'frontier:move': z.strictObject({ ...action, value: z.number().int().min(0).max(999999999) }),
   'poker:move': z.strictObject({ ...action, move: z.union([
     z.strictObject({ kind: z.enum(['fold', 'check', 'call']) }),

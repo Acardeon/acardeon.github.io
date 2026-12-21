@@ -44,6 +44,7 @@ export function Fairness({room,status}:{room:RoomView;status:Status}){
     return ()=>{current=false}
   },[a])
   const poker=room.poker
+  if(room.club)return <div className="rules-content">{room.club.mode==='checkers'?'Позиция открыта обоим игрокам. Сервер проверяет обязательные взятия и продолжение серии.':'Четыре колоды перемешиваются на сервере перед каждой раздачей. Закрытая карта дилера и остаток колод не передаются игрокам. Независимой проверки нет.'}</div>
   if(room.frontier)return <div className="rules-content"><strong>Квизарион · нет независимой проверки</strong>
     <p>Сервер выбирает вопросы, знает ответы и измеряет время. Участники не видят чужие ответы до подведения итогов. Владелец сервера может их подсмотреть.</p></div>
   if(!a)return <p>Для этой раздачи нет данных проверки.</p>

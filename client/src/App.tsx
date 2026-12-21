@@ -2,6 +2,7 @@ import { useAudit, Fairness, AuditIcon, UnsignedNotice } from './components/Fair
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
 import { BookOpen, Settings, Wifi, WifiOff } from 'lucide-react'
+import { ClubBoard } from './game/ClubBoard.js'
 import type { GameMode } from '../../shared/game.js'
 import { Frontier } from './game/Frontier.js'
 import { PokerBoard } from './game/PokerBoard.js'
@@ -56,7 +57,7 @@ export function App() {
   }, [message, messageId])
 
   const auditStatus = useAudit(room,playerId)
-  const game = room?.game ?? room?.poker ?? room?.frontier
+  const game = room?.game ?? room?.poker ?? room?.frontier ?? room?.club
   // Keep the board mounted for the last pickup. A reconnect has no cue
   // batch and goes straight to the results, as do an abort and reduced motion.
   const [shownResult, setShownResult] = useState<string>()
@@ -104,7 +105,7 @@ export function App() {
     ? { href: backend + '/api/auth/telegram/start' + inviteQuery, note: loginNote, redirect: false }
     : session?.mode === 'redirect' && session.publicOrigin
       ? { href: session.publicOrigin + '/' + inviteQuery, redirect: true } : undefined
-  const oled = preferences.oled && !!game && !finished && !('pause' in game && game.pause) && connected
+  const oled = preferences.oled && !room?.club && !!game && !finished && !('pause' in game && game.pause) && connected
   useEffect(() => {
     if (!oled) return
     const escape = (e: KeyboardEvent) => {
@@ -162,6 +163,7 @@ export function App() {
       </header>
 
       {room && playerId ? (
+        room.club ? <ClubBoard key={room.club.id} game={room.club} self={playerId} room={room}/> :
         room.frontier ? <Frontier home={goHome} key={room.frontier.id} settings={() => setModal('settings')} rules={() => setModal('rules')} game={room.frontier} room={room} self={playerId} /> :
         room.poker && (!finished || lobbyFor !== room.poker.id) ? <PokerBoard key={room.poker.id} self={playerId} room={room} game={room.poker} showLobby={() => {
           setLobbyFor(room.poker!.id)

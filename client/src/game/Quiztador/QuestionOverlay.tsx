@@ -41,7 +41,7 @@ function Hourglass({game:g}:{game:FrontierView}){
   useEffect(()=>{
     const ms=Math.max(0,g.deadline-Date.now()-offset)
     const fraction=Math.min(1,ms/Math.max(1,g.deadline-g.start))
-    const animation=bar.current?.animate?.([{transform:'scaleY('+fraction+')'},{transform:'scaleY(0)'}],{duration:ms,fill:'both'})
+    const animation=bar.current?.animate?.([{height:fraction*100+'%'},{height:'0%'}],{duration:ms,fill:'both'})
     return ()=>animation?.cancel()
   },[offset,g.start,g.deadline])
   return <span className="q-hourglass" aria-hidden="true"><i ref={bar}/></span>
@@ -97,12 +97,12 @@ export function QuestionOverlay({game:g,seat,send,locked,audio,animated}:Props){
     g.mine!==null?'Ваш ответ принят · Ждём остальных':multiple?'Выберите вариант · 1–4':'При равной точности побеждает самый быстрый'
   const [first,...rest]=g.involved
   const status=multiple||g.reveal?null:<output aria-label="Числовой ответ">{g.mine??(entry||(watching?'Идёт ответ':'Введите число'))}</output>
-  return <motion.div className="q-shade q-question" style={{pointerEvents:present?'auto':'none'}}
+  return <motion.div className="q-shade q-question" data-multiple={multiple} style={{pointerEvents:present?'auto':'none'}}
     initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} transition={{duration:animated && !reduced ? .16 : 0}}>
     <section className="q-sheet" aria-label={title}>
       <header className="q-scroll">
         <CategoryBanner topic={g.topic??''}/>
-        <small>{g.questionNumber ? '№ ' + g.questionNumber + ' · ' : ''}{g.topic} · {title}</small>
+        <small>{g.topic} · {title}</small>
         <h2>{g.prompt}</h2>
       </header>
       <div className="q-desk">
@@ -135,6 +135,7 @@ export function QuestionOverlay({game:g,seat,send,locked,audio,animated}:Props){
         </div>
         <Standard g={g} seats={rest}/>
       </div>
+      {multiple && <div className="q-mobile-ranks"><Standard g={g} seats={g.players.map((_,i)=>i)}/></div>}
       <footer role="status">{note}</footer>
       {g.phase==='DUEL'&&<div className="q-cross" aria-hidden="true">{[1,-1].map(side=>
         <svg key={side} viewBox="-20 -65 40 95"><path d="M0-62L7-45 5 1H-5L-7-45Z" fill="url(#steel)" stroke="#472815" strokeWidth="2"/>

@@ -30,7 +30,7 @@ export const neighbours = regions.map((r, i) => {
 })
 // Player colors by seat: red, green, blue. Each permutation occurs once.
 export const attackOrder = [0,1,2, 1,2,0, 2,0,1, 0,2,1, 1,0,2, 2,1,0] as const
-export const numericLands = 3
+export const numericLands = 2
 export interface Flag { seat: number; land: number }
 export type Stage = 'BASE' | 'FLAG' | 'PLANTED' | 'SCOUT' | 'FINAL' | 'SURVEY' | 'CLAIM' | 'TARGET' | 'REPAIR' | 'DUEL' | 'TIE' | 'REVEAL' | 'FINISHED'
 export interface Commander extends Profile {

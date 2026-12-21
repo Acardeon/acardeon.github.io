@@ -11,7 +11,6 @@ export function measure(svg: SVGSVGElement) {
   })
   return {
     svg, parts, scale, angle, x: box.x + box.width / 2, y: box.y + box.height / 2,
-    filter: getComputedStyle(svg).filter,
   }
 }
 
@@ -62,7 +61,8 @@ export function animateTransfer(layer: Element, move: Transfer, speed: number, d
     // Keep the same artwork and interpolate the two indices and the picture
     // independently, including the hidden picture under a covering card.
     front.querySelectorAll('.card-index, .card-design').forEach((part, i) => {
-      part.animate([from.parts[i], to.parts[i]], timing)
+      if (from.parts[i].transform !== to.parts[i].transform || from.parts[i].opacity !== to.parts[i].opacity)
+        part.animate([from.parts[i], to.parts[i]], timing)
     })
   } else if (from.svg.hasAttribute('role') || to.svg.hasAttribute('role')) {
     // The oversize trump and card backs use different SVG shapes.
@@ -74,8 +74,8 @@ export function animateTransfer(layer: Element, move: Transfer, speed: number, d
   if (kind === 'trump') layer.prepend(card)
   else layer.append(card)
   const moveAnimation = card.animate([
-    { transform: pose(from), filter: from.filter, opacity: 1 },
-    { transform: pose(to), filter: to.filter, opacity: 1 },
+    { transform: pose(from), opacity: 1 },
+    { transform: pose(to), opacity: 1 },
   ], timing)
   // Reveal the real card in its correct stacking order as the overlay lands.
   const blend = 48 / speed

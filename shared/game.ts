@@ -28,7 +28,7 @@ export interface Profile {
   avatar: Avatar
 }
 
-export const TURN_OPTIONS = [0, 15, 30, 60, 120] as const
+export const TURN_OPTIONS = [0, 5, 10, 15, 20, 30, 45, 60, 120] as const
 export type TurnTime = (typeof TURN_OPTIONS)[number]
 
 export const FAIR_STYLES = ['risk', 'calc', 'timid', 'optimal'] as const
@@ -49,7 +49,7 @@ export interface BotConfig {
 }
 export type BotPolicy = Omit<BotConfig, 'style'> & { style: typeof BOT_STYLES[number] }
 export const DEFAULT_BOT: BotConfig = { level: 'normal', style: 'random' }
-export type GameMode = 'durak' | 'holdem' | 'frontier'
+export type GameMode = 'durak' | 'holdem' | 'frontier' | 'checkers' | 'blackjack'
 
 export const EMOTIONS = ['😍','😃','😂','🙈','😡','🤯','🫥','😳','😎'] as const
 export const PROJECTILES = ['💩','🤮','🤡','🦞','🥀'] as const
@@ -220,6 +220,7 @@ export interface RoomView {
   revision: number
   members: RoomMember[]
   game: GameView | null
+  club?: import('./club.js').ClubView | null
   frontier?: import('./frontier.js').FrontierView | null
   poker?: import('./poker.js').PokerView | null
   rematch: string[]
@@ -250,3 +251,9 @@ export interface DealAudit {
   offline: boolean
   openings: { index: number; salt: string; card: CardId }[]
 }
+
+export function canCover(attack: Card, defense: Card, trump: Suit): boolean {
+  if (attack.suit === defense.suit) return defense.rank > attack.rank
+  return defense.suit === trump
+}
+

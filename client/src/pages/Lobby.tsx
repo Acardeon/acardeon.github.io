@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { TopicPicker } from '../components/RoomForms.js'
 import { Modal } from '../components/Modal.js'
-import { DEFAULT_BOT_DELAY, BOT_LEVELS, DEFAULT_BOT, LEVEL_LABEL, STYLE_LABEL, DURAK_LABEL, cheaters } from '../../../shared/game.js'
+import { TURN_OPTIONS, DEFAULT_BOT_DELAY, BOT_LEVELS, DEFAULT_BOT, LEVEL_LABEL, STYLE_LABEL, DURAK_LABEL, cheaters } from '../../../shared/game.js'
 import type { BotConfig, RoomMember, RoomView } from '../../../shared/game.js'
 import { Avatar } from '../components/Avatar.js'
 import { Chat } from '../components/Chat.js'
@@ -25,11 +25,13 @@ export function Lobby({ room, self, settings, summary }: {
   const [config, configure] = useState<BotConfig>(DEFAULT_BOT)
   const quiz = room.settings.mode === 'frontier'
   const poker = room.settings.mode === 'holdem'
+  const checkers=room.settings.mode==='checkers', blackjack=room.settings.mode==='blackjack'
+  const simple=quiz||blackjack||checkers
   const fullInfo = cheaters(room.members)
-  const labels: Partial<Record<BotConfig['style'], string>> = poker || quiz ? STYLE_LABEL : DURAK_LABEL
+  const labels: Partial<Record<BotConfig['style'], string>> = poker || simple ? STYLE_LABEL : DURAK_LABEL
   function currentConfig(member: RoomMember): BotConfig {
     const bot = member.config ?? DEFAULT_BOT
-    if (poker || quiz) return bot
+    if (poker || simple) return bot
     return { ...bot, style: bot.style === 'gto' ? 'calc' : bot.style === 'bluff' ? 'risk' : bot.style }
   }
   const [busy, setBusy] = useState(false)
@@ -37,9 +39,9 @@ export function Lobby({ room, self, settings, summary }: {
   const watchers = room.members.filter(member => member.seat === 'spectator')
   const local = room.members.find(member => member.id === self)
   const host = room.hostId === self
-  const finished = (room.game ?? room.poker ?? room.frontier)?.phase === 'FINISHED'
-  const hint = quiz ? 'Нужны три готовых игрока. Свободные места можно занять ботами.' : 'Для запуска нужны хотя бы два игрока. Все должны быть готовы.'
-  const ready = (quiz ? players.length === 3 : players.length > 1) && players.every(member => member.online && member.ready)
+  const finished = (room.game ?? room.poker ?? room.frontier ?? room.club)?.phase === 'FINISHED'
+  const hint = blackjack ? 'Можно играть одному против дилера. Подтвердите готовность.' : quiz ? 'Нужны три готовых игрока. Свободные места можно занять ботами.' : 'Для запуска нужны хотя бы два игрока. Все должны быть готовы.'
+  const ready = (quiz ? players.length === 3 : players.length >= (blackjack?1:2)) && players.every(member => member.online && member.ready)
   const frontend = useLive(state => state.session?.frontendUrl)
   const base = split ? site : frontend ?? (publicOrigin ? publicOrigin + '/' : site)
   const invite = base + '?room=' + room.code
@@ -75,7 +77,7 @@ export function Lobby({ room, self, settings, summary }: {
                   <small className={member.ready && member.online ? 'positive' : 'muted'}>
                     {!member.online ? 'Отключён' : member.ready ? 'Готов' : 'Ожидает'}
                     {member.id === self && ' · Вы'}
-                    {member.bot && <span className={member.config?.style === 'cheater' ? 'bot-personality cheater-label' : 'bot-personality'}>{LEVEL_LABEL[member.config?.level ?? 'normal']}{!quiz && ' · ' + labels[currentConfig(member).style]}</span>}
+                    {member.bot && <span className={member.config?.style === 'cheater' ? 'bot-personality cheater-label' : 'bot-personality'}>{LEVEL_LABEL[member.config?.level ?? 'normal']}{!simple && ' · ' + labels[currentConfig(member).style]}</span>}
                   </small>
                 </div>
                 {host && member.id !== self && !finished && <div className="seat-commands">
@@ -141,10 +143,16 @@ export function Lobby({ room, self, settings, summary }: {
             <h2>Условия партии</h2>
             {host && !finished && <button className="icon-button" aria-label="Настройки комнаты" onClick={settings}><Settings2 size={18} /></button>}
           </div>
-          <div><Layers3 size={16} /> {quiz ? 'Квизарион · 15 областей' : poker ? 'Техасский холдем · 52 карты' : (room.settings.deckSize === 52 ? '52 карты' : '36 карт') + (room.settings.variant === 'transfer' ? ' · Подкидной с переводным' : ' · Подкидной')}</div>
+          <div><Layers3 size={16} /> {checkers?'Русские шашки · 8 × 8':blackjack?'Блэкджек · 4 колоды':quiz ? 'Квизарион · 15 областей' : poker ? 'Техасский холдем · 52 карты' : (room.settings.deckSize === 52 ? '52 карты' : '36 карт') + (room.settings.variant === 'transfer' ? ' · Подкидной с переводным' : ' · Подкидной')}</div>
           <div><Bot size={16} /> Ход бота · {((room.settings.botDelay ?? DEFAULT_BOT_DELAY) / 1000).toLocaleString('ru-RU')} с</div>
-          <div><Clock3 size={16} /> {quiz ? (room.settings.turnSeconds || 15) + ' с на ответ' : room.settings.turnSeconds ? room.settings.turnSeconds + ' с на ход' : 'Без таймера'}</div>
-          <div><UsersRound size={16} /> {quiz ? '3 участника · 4 похода' : poker ? (room.settings.stack ?? 2000) + ' фишек · Блайнды 10/20' : (room.settings.throwers === 'neighbors' ? 'Подкидывают соседи' : 'Подкидывают все') + (room.settings.cheats ? room.settings.cheatPenalty ? ' · Шулеры (+1)' : ' · Шулеры' : '')}</div>
+          <div><Clock3 size={16} /> {quiz && host && !finished ? <label>Время на ответ <select className="quiz-time" disabled={busy} value={room.settings.turnSeconds||15}
+            onChange={async e=>{
+              const turnSeconds=Number(e.target.value) as typeof room.settings.turnSeconds
+              setBusy(true)
+              try { await request('room:settings',{settings:{...room.settings,turnSeconds}}) }
+              finally { setBusy(false) }
+            }}>{TURN_OPTIONS.filter(Boolean).map(s=><option value={s} key={s}>{s} с</option>)}</select></label> : quiz ? (room.settings.turnSeconds || 15) + ' с на ответ' : room.settings.turnSeconds ? room.settings.turnSeconds + ' с на ход' : 'Без таймера'}</div>
+          <div><UsersRound size={16} /> {checkers?'2 игрока · обязательное взятие':blackjack?(room.settings.stack??2000)+' фишек · 5 раздач':quiz ? '3 участника · 6 походов' : poker ? (room.settings.stack ?? 2000) + ' фишек · Блайнды 10/20' : (room.settings.throwers === 'neighbors' ? 'Подкидывают соседи' : 'Подкидывают все') + (room.settings.cheats ? room.settings.cheatPenalty ? ' · Шулеры (+1)' : ' · Шулеры' : '')}</div>
           {quiz && <>
             <TopicPicker selected={room.settings.topics} disabled={busy} change={host && !finished ? async topics => {
               setBusy(true)
@@ -172,7 +180,7 @@ export function Lobby({ room, self, settings, summary }: {
           onChange={event => configure({ ...config, level: event.target.value as BotConfig['level'] })}>
           {BOT_LEVELS.map(level => <option value={level} key={level}>{LEVEL_LABEL[level]}</option>)}
         </select></label>
-        {!quiz && <><label className="field"><span>Характер</span><select value={config.style}
+        {!simple && <><label className="field"><span>Характер</span><select value={config.style}
           onChange={event => configure({ ...config, style: event.target.value as BotConfig['style'] })}>
           {Object.entries(labels).map(([style, label]) => <option value={style} key={style}>{label}</option>)}
         </select></label>

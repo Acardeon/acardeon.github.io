@@ -35,6 +35,8 @@ export function ModePicker({ mode, change }: { mode: GameMode; change: (mode: Ga
   return <div className="mode-picker" role="group" aria-label="Выбор игры">
     <button type="button" aria-pressed={mode === 'durak'} onClick={() => change('durak')}>Подкидной Дурак</button>
     <button type="button" aria-pressed={mode === 'holdem'} onClick={() => change('holdem')}>Техасский холдем</button>
+    <button type="button" aria-pressed={mode === 'checkers'} onClick={() => change('checkers')}>Шашки</button>
+    <button type="button" aria-pressed={mode === 'blackjack'} onClick={() => change('blackjack')}>Блэкджек</button>
     <button type="button" aria-pressed={mode === 'frontier'} onClick={() => change('frontier')}>Квизарион</button>
   </div>
 }
@@ -67,8 +69,12 @@ export function RoomForm({ room, done, mode = 'durak' }: { room?: RoomView; done
   const profile = useSettings(state => state.profile)
   const patch = useSettings(state => state.patch)
   const publicOrigin = useLive(state => state.session?.publicOrigin)
-  const [settings, setSettings] = useState<RoomSettings>(room?.settings ?? { ...DEFAULT_ROOM, mode, ...(mode === 'frontier' && { name: 'Квизарион', maxPlayers: 3, turnSeconds: 15 }) })
+  const titles={frontier:'Квизарион',checkers:'Русские шашки',blackjack:'Блэкджек',durak:DEFAULT_ROOM.name,holdem:DEFAULT_ROOM.name}
+  const [settings, setSettings] = useState<RoomSettings>(room?.settings ?? { ...DEFAULT_ROOM, mode, name:titles[mode],
+    ...(mode==='checkers'&&{maxPlayers:2}), ...(mode === 'frontier' && {maxPlayers: 3, turnSeconds: 15 }) })
   const quiz = settings.mode === 'frontier'
+  const blackjack=settings.mode==='blackjack'
+  const checkers=settings.mode==='checkers'
   const poker = settings.mode === 'holdem'
   const [name, setName] = useState(profile.name)
   const [password, setPassword] = useState('')
@@ -105,32 +111,34 @@ export function RoomForm({ room, done, mode = 'durak' }: { room?: RoomView; done
   }}>
     <ModePicker mode={settings.mode ?? 'durak'} change={mode => setSettings({
       ...settings, mode,
-      name: settings.name === DEFAULT_ROOM.name && mode === 'frontier' ? 'Квизарион' : settings.name,
+      name: Object.values(titles).includes(settings.name) ? titles[mode] : settings.name,
+      ...(mode==='checkers'&&{maxPlayers:2}),
+      ...(mode!=='frontier' && ![0,15,30,60,120].includes(settings.turnSeconds) && {turnSeconds:0 as const}),
       ...(mode === 'frontier' && { maxPlayers: 3, turnSeconds: settings.turnSeconds || 15 }),
-      deckSize: mode === 'holdem' ? 52 : settings.deckSize,
+      deckSize: mode === 'holdem' || mode==='blackjack' ? 52 : settings.deckSize,
     })} />
     {quiz && <TopicPicker selected={settings.topics} disabled={busy} change={topics => change('topics', topics)} />}
     <div className="form-grid">
       <label className="field"><span>Название комнаты</span><input value={settings.name} onChange={event => change('name', event.target.value)} required minLength={2} maxLength={40} /></label>
       {!room && <label className="field"><span>Имя создателя</span><input value={name} onChange={event => setName(event.target.value)} required minLength={2} maxLength={24} /></label>}
       {requirePassword && <Password password={password} onChange={setPassword} required={mustEnterPassword} changing={room?.passwordRequired} />}
-      <label className="field"><span>{quiz ? 'Участники' : 'Мест за столом'}</span><select disabled={quiz} value={settings.maxPlayers}
+      <label className="field"><span>{quiz ? 'Участники' : 'Мест за столом'}</span><select disabled={quiz||checkers} value={settings.maxPlayers}
         onChange={event => change('maxPlayers', Number(event.target.value))}>
         {[2, 3, 4, 5, 6].map(count => <option key={count} value={count}>{count}</option>)}
       </select></label>
-      {quiz ? null : poker ? <label className="field"><span>Стартовый стек</span><select value={settings.stack ?? 2000}
+      {quiz||checkers ? null : poker||blackjack ? <label className="field"><span>Стартовый стек</span><select value={settings.stack ?? 2000}
         onChange={event => change('stack', Number(event.target.value) as RoomSettings['stack'])}>
         {[1000, 2000, 5000].map(n => <option value={n} key={n}>{n} фишек</option>)}
       </select></label> : <label className="field"><span>Колода</span><select value={settings.deckSize}
         onChange={event => change('deckSize', Number(event.target.value) as DeckSize)}>
         <option value={52}>52 карты</option><option value={36}>36 карт</option>
       </select></label>}
-      {!poker && !quiz && <label className="field"><span>Правила дурака</span>
+      {!poker && !quiz && !checkers && !blackjack && <label className="field"><span>Правила дурака</span>
         <select value={settings.variant ?? 'throwIn'} onChange={event => change('variant', event.target.value as RoomSettings['variant'])}>
           <option value="throwIn">Подкидной</option><option value="transfer">Подкидной с переводным</option>
         </select>
       </label>}
-      {!poker && !quiz && <label className="field"><span>Кто подкидывает</span>
+      {!poker && !quiz && !checkers && !blackjack && <label className="field"><span>Кто подкидывает</span>
         <select value={settings.throwers ?? 'all'} onChange={event => change('throwers', event.target.value as RoomSettings['throwers'])}>
           <option value="all">Все</option><option value="neighbors">Только соседи</option>
         </select>
@@ -145,13 +153,13 @@ export function RoomForm({ room, done, mode = 'durak' }: { room?: RoomView; done
       </label>
       <label className="field"><span>{quiz ? 'Время на ответ' : 'Таймер хода'}</span><select value={settings.turnSeconds}
         onChange={event => change('turnSeconds', Number(event.target.value) as TurnTime)}>
-        {TURN_OPTIONS.filter(s => !quiz || s > 0).map(seconds => <option key={seconds} value={seconds}>{seconds ? seconds + ' секунд' : 'Отключён'}</option>)}
+        {TURN_OPTIONS.filter(s => quiz ? s > 0 : ![5,10,20,45].includes(s)).map(seconds => <option key={seconds} value={seconds}>{seconds ? seconds + ' секунд' : 'Отключён'}</option>)}
       </select></label>
     </div>
-    <p className="room-form-summary"><LockKeyhole size={15} /> {quiz ? 'Россия · 15 областей · 3 участника' : poker ? 'Безлимитный турнир · 52 карты · Блайнды 10/20' : settings.variant === 'transfer' ? 'До первой защиты можно перевести атаку картой того же достоинства' : 'По 6 карт на руки · Первый отбой до 5 карт'}</p>
+    <p className="room-form-summary"><LockKeyhole size={15} /> {checkers?'Поле 8 × 8 · Обязательное взятие · Летающие дамки':blackjack?'Пять раздач · Блэкджек 3:2 · Дилер стоит на 17':quiz ? 'Россия · 15 областей · 3 участника' : poker ? 'Безлимитный турнир · 52 карты · Блайнды 10/20' : settings.variant === 'transfer' ? 'До первой защиты можно перевести атаку картой того же достоинства' : 'По 6 карт на руки · Первый отбой до 5 карт'}</p>
     <div className="toggles">
-      {!poker && !quiz && <Toggle label="Шулеры" checked={!!settings.cheats} onChange={value => change('cheats', value)} />}
-      {!poker && !quiz && settings.cheats && <div className="cheat-options">
+      {!poker && !quiz && !checkers && !blackjack && <Toggle label="Шулеры" checked={!!settings.cheats} onChange={value => change('cheats', value)} />}
+      {!poker && !quiz && !checkers && !blackjack && settings.cheats && <div className="cheat-options">
         <p>Проверяйте карты соперников до отбоя. Для отбоя нужно согласие всех игроков.</p>
         <Toggle label="Наказание шулера" checked={!!settings.cheatPenalty} onChange={value => change('cheatPenalty', value)} />
         <p>Если обман раскрыли, шулер получает ещё одну карту из колоды, пока она не опустела.</p>

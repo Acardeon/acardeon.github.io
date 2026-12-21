@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { memo, useId } from 'react'
 import type { Card, Rank, Suit } from '../../../shared/game.js'
 import { useSettings } from '../stores/settings.js'
 import { RU_RANK_TEXT, RANK_TEXT, SUIT_NAME } from '../../../shared/game.js'
@@ -62,7 +62,7 @@ function RoyalHalf({ rank, suit }: { rank: Rank; suit: Suit }) {
   </g>
 }
 
-export function CardFace({ card, className = '', trumpIndicator = false }: { card: Card; className?: string; trumpIndicator?: boolean }) {
+function Face({ card, className = '', trumpIndicator = false }: { card: Card; className?: string; trumpIndicator?: boolean }) {
   const ink = card.suit === 'diamonds' || card.suit === 'hearts' ? '#a3343d' : '#202a22'
   const rank = useSettings(state => (state.russianRanks ? RU_RANK_TEXT : RANK_TEXT)[card.rank])
   return <svg className={`card-art ${className}`} viewBox="0 0 100 142" role="img" aria-label={rank + ', ' + SUIT_NAME[card.suit]}>
@@ -102,7 +102,10 @@ export function CardFace({ card, className = '', trumpIndicator = false }: { car
   </svg>
 }
 
-export function CardBack({ theme = 'classic' }: { theme?: BackDesign }) {
+export const CardFace = memo(Face,(a,b)=>a.card.id===b.card.id && a.className===b.className && a.trumpIndicator===b.trumpIndicator)
+export const CardBack = memo(Back)
+
+function Back({ theme = 'classic' }: { theme?: BackDesign }) {
   const pattern = useId().replaceAll(':', '')
   const fill = { classic: '#263c32', burgundy: '#563034', midnight: '#2d3850' }[theme]
   return <svg className="card-art" viewBox="0 0 100 142" aria-hidden="true">

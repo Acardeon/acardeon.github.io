@@ -66,7 +66,7 @@ export const Atlas=memo(function Atlas({game:g,choose}:{game?:FrontierView;choos
   const owners=g?.owners??[0,0,0,0,0,0,1,1,1,1,2,1,2,2,2]
   const hp=regions.map((_,i)=>g?g.players.find(p=>p.fort===i)?.shields??0:[1,7,12].includes(i)?3:0)
   const focus=choose&&g?.legal.includes(hover)?hover:-1
-  const cost=(i:number)=>g?.phase==='BASE'||hp[i]?8:3
+  const cost=()=>g?.phase==='BASE'?1000:300
   return <svg className="q-world" viewBox={g ? '0 0 1000 500' : '155 44 322 282'}
     preserveAspectRatio={g ? 'xMidYMid meet' : 'xMidYMid slice'} aria-label="Игровая карта России" onPointerLeave={()=>setHover(-1)}>
     <Paint/><Landscape/>
@@ -77,7 +77,7 @@ export const Atlas=memo(function Atlas({game:g,choose}:{game?:FrontierView;choos
       const flag=g?.flags?.find(f=>f.land===i)
       const claimed=g?.effect?.kind==='scout'&&g.effect.lands.includes(i)
       const transfer=g?.effect?.kind==='capture'?g.effect.lands.indexOf(i):-1
-      const name=(active&&owner===g?.actor?'Восстановить башню · ':'')+r.name+' · '+cost(i)+' очк. · '+(g?.players[owner]?.name??(flag?'Флаг · '+g!.players[flag.seat].name:g?'Свободно':'Россия'))
+      const name=(active&&owner===g?.actor?'Восстановить башню · ':'')+r.name+' · '+cost()+' очк. · '+(g?.players[owner]?.name??(flag?'Флаг · '+g!.players[flag.seat].name:g?'Свободно':'Россия'))
       return <g key={r.name}>
         <path d={outlines[i]} className={active?'q-land open':claimed?'q-land q-settled':'q-land'} stroke={color} strokeLinejoin="round" strokeWidth="1.2"
           fill={color} fillOpacity={owner<0?0:.13} tabIndex={active?0:undefined} role={active?'button':undefined} aria-label={name}
@@ -114,8 +114,8 @@ export const Atlas=memo(function Atlas({game:g,choose}:{game?:FrontierView;choos
         </g>
       })}
       {focus>=0&&<g transform={'translate('+regions[focus].x+' '+(regions[focus].y-(owners[focus]<0?24:46))+')'}>
-        <rect x="-45" y="-10" width="90" height="18" rx="4" fill="#432718" stroke="#ffdd82"/>
-        <text fill="#fff6cc" fontSize="11" y="3">{owners[focus]===g?.actor?'Ремонт +1':regions[focus].name+' · '+cost(focus)}</text>
+        <rect x="-61" y="-10" width="122" height="18" rx="4" fill="#432718" stroke="#ffdd82"/>
+        <text fill="#fff6cc" fontSize="11" y="3">{owners[focus]===g?.actor?'Ремонт +1':regions[focus].name+' · '+cost()}</text>
       </g>}
     </g>
   </svg>
