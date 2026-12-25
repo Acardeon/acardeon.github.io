@@ -4,7 +4,7 @@ import { useReducedMotion } from 'framer-motion'
 import type { Card, CardId, GameView } from '../../../shared/game.js'
 import { useSettings } from '../stores/settings.js'
 import { CardFace } from './CardFace.js'
-import { projectedFace, releasePoint, tabletop, type Point2 } from './yard/hit.js'
+import { projectedFace, tabletop, type Point2 } from './yard/hit.js'
 import { defenseDrop } from './defenseDrop.js'
 import { touchIntent, touchRow } from './hand.js'
 
@@ -208,13 +208,8 @@ export function useCardDrag(game: GameView, waiting: boolean, connected: boolean
       const legal = game.legal
       const { translate, target: cover, slot } = hit
       if (translate || cover || (!slot && (legal.attack.includes(card) || legal.throw.includes(card)))) {
-        if (hit.surface && tabletop.has(hit.surface)) {
-          releasePoint.set(hit.surface, { card, version:game.version, width: p.slot.rect.width,
-            x: p.x - p.grabX + p.slot.rect.width/2, y: p.y - p.grabY + p.slot.rect.height/2 })
-        }
         setGhost({ pickup: p, landing: 'pending' })
         void (translate ? transfer(card) : play([card], cover)).then(ok => setGhost(current => {
-          if (!ok && hit.surface) releasePoint.delete(hit.surface)
           if (current?.pickup !== p || current.landing !== 'pending') return current
           return ok ? current : { pickup: p, landing: 'return' }
         }))

@@ -15,6 +15,7 @@ import {
 } from 'three'
 import type { CardId, ModelId } from '../../../../shared/game.js'
 import { useSettings } from '../../stores/settings.js'
+import { packetTop, type Packet } from './throw.js'
 import { cardGrip } from './men.js'
 import { clamp, rad } from './mesh.js'
 import { aspect, thickness, projectFace, edgeMaterial, edgePlane } from './paper.js'
@@ -108,7 +109,7 @@ function contact() {
   g.fill()
   return new MeshBasicMaterial({ map: new CanvasTexture(c), transparent: true, opacity: 0.43, depthWrite: false })
 }
-export const pickupDepth = 0.189
+const pickupDepth = 0.189
 export interface HandPose {
   position: Vector3
   rotation: Quaternion
@@ -142,6 +143,14 @@ export function firstPersonHand(main: HTMLElement, camera: PerspectiveCamera, mo
     root.add(mesh)
     return { mesh, material, edge, occlusion, node, lift: 0, lit: false }
   }
+  const preview = new Mesh(
+    paper,
+    new MeshBasicMaterial({ transparent: true, opacity: 0.58, depthWrite: false, vertexColors: true })
+  )
+  preview.visible = false
+  root.add(preview)
+  const anchor = new Vector3()
+  let frozen = false
   const sheets = new Map<string, ReturnType<typeof make>>()
   let cards: ReturnType<typeof make>[] = []
   let rect: DOMRect,
@@ -191,11 +200,22 @@ export function firstPersonHand(main: HTMLElement, camera: PerspectiveCamera, mo
     )
     const turn = Math.min(portrait ? 0.19 : 0.355, (span / pixels) * 0.24)
     const base = portrait || multi ? 0 : -0.093
-    const tilt = new Quaternion().setFromEuler(new Euler(portrait ? -0.085 : -0.156, portrait ? 0 : -0.045, 0, 'YXZ'))
+    const sway = animated ? Math.sin(lastTime * 0.00134 - 0.48) : 0
+    const drift = animated ? Math.sin(lastTime * 0.00164 + 0.7) : 0
+    const tilt = new Quaternion().setFromEuler(
+      new Euler((portrait ? -0.085 : -0.156) + 0.002 * sway, portrait ? 0 : -0.045, 0.0036 * drift, 'YXZ')
+    )
+    const down = clamp((-gaze / rad - 46) / 40, 0, 1)
     const liftView = away || portrait ? 0 : clamp((-gaze / rad - 25.5) * 0.0085, 0, 0.137)
-    const offset = 0.5 - (portrait ? 0.047 : 0.051) * factor - (pixels / height) * (0.73 + (rows - 1) * step) - liftView
+    const offset =
+      0.5 -
+      (portrait ? 0.047 : 0.051) * factor -
+      (pixels / height) * (0.73 + (rows - 1) * step) -
+      liftView -
+      down * (portrait ? 0.34 : 0.27)
     main.style.setProperty('--packet-height', Math.round(height * (0.5 - offset) + pixels * 0.94 + 8) + 'px')
-    const anchor = new Vector3((away ? 0 : portrait ? -0.026 : -0.085) * unit(depth), -offset * unit(depth), -depth)
+    const x = away ? 0 : portrait ? -0.026 - 0.06 * down : -0.085 - 0.16 * down
+    anchor.set(x * unit(depth) + 0.00036 * drift, -offset * unit(depth) + 0.00055 * sway, -depth)
     const point = (x: number, y: number, z: number) =>
       new Vector3(x, y, z).multiplyScalar(size).applyQuaternion(tilt).add(anchor)
     // The thumb is just in front of the top card. A common plane and ordered
@@ -222,7 +242,7 @@ export function firstPersonHand(main: HTMLElement, camera: PerspectiveCamera, mo
       const focus = node.classList.contains('hand-card--focus')
       const chosen = node.classList.contains('hand-card--selected') || node.matches(':focus-visible')
       const canCover = node.classList.contains('hand-card--cover')
-      const goal = away || ghost ? 0 : focus ? 0.27 : chosen ? 0.19 : canCover ? 0.052 : 0
+      const goal = away ? 0 : ghost?.dataset.pickup === id ? 0.19 : focus ? 0.27 : chosen ? 0.19 : canCover ? 0.052 : 0
       sheet.lift = animated ? goal + (sheet.lift - goal) * Math.exp(-dt / 45) : goal
       if (Math.abs(sheet.lift - goal) > 0.002) dirty = true
       else sheet.lift = goal
@@ -256,45 +276,73 @@ export function firstPersonHand(main: HTMLElement, camera: PerspectiveCamera, mo
       dirty = true
       away = !!main.dataset.away
     }
-    grip.visible = !away && !!cards.length
+    preview.visible = false
+    if (!frozen) grip.visible = !away && !!cards.length
     if (!cards.length) {
-      posed.clear()
+      if (!frozen) posed.clear()
       return
     }
-    if (dirty) layout(dt, animated)
+    if (!frozen && (dirty || animated)) layout(dt, animated)
     let held = false
-    for (const { node, mesh, material, edge, occlusion, lit } of cards) {
+    for (const { node, mesh, material, edge, lit } of cards) {
       const id = node.dataset.handCard!
       const picked = ghost?.dataset.pickup === id
-      mesh.visible = id !== proof && !node.hasAttribute('data-arriving')
+      mesh.visible = id !== proof && !node.hasAttribute('data-arriving') && posed.has(id)
+      if (frozen && mesh.visible) {
+        const pose = posed.get(id)!
+        projectFace(node, rect, camera, pose.position, pose.rotation, pose.size, true, mesh.scale.z / pose.size)
+      }
       if (!mesh.visible) continue
       if (picked && ghost) {
         const box = ghost.getBoundingClientRect()
         const distance = pickupDepth
         const world = unit(distance) / rect.height
-        mesh.position.set(
+        preview.visible = true
+        preview.material.map = material.map
+        preview.position.set(
           (box.x + box.width / 2 - rect.x - rect.width / 2) * world,
           (rect.y + rect.height / 2 - box.y - box.height / 2) * world,
           -distance
         )
-        mesh.rotation.set(-0.045, 0.04, 0.035)
-        mesh.scale.setScalar(box.width * 0.965 * world)
-        material.color.setScalar(1.04)
-        edge.visible = false
-        occlusion.visible = !ghost.dataset.cover
-        material.transparent = !!ghost.dataset.cover
-        material.opacity = material.transparent ? 0.59 : 1
-        material.depthWrite = !material.transparent
+        preview.rotation.set(-0.045, 0.04, 0.035)
+        preview.scale.setScalar(box.width * 0.965 * world)
+        edge.visible = true
         held = true
       } else {
         edge.visible = lit || (!away && !ghost && node.matches(':hover,:focus-visible'))
-        material.transparent = false
-        material.opacity = 1
-        material.depthWrite = true
       }
     }
     const target = held ? 0.14 : 0.37
     thumb.rotation.z = animated ? target + (thumb.rotation.z - target) * Math.exp(-dt / 60) : target
+  }
+  // The hand is re-rendered by React when a move is confirmed. Hold the
+  // current pose until the selected sheets have cleared the remaining fan.
+  function collect(ids: CardId[]): Packet | undefined {
+    if (!grip.visible || !ids.length || ids.some((id) => !posed.has(id))) return
+    const tilt = grip.quaternion.clone()
+    const center = packetTop([...posed.values()], tilt, anchor)
+    const packet = ids.map((id) => {
+      const pose = posed.get(id)!
+      return { ...pose, id, depth: sheets.get(id)!.mesh.scale.z / pose.size }
+    })
+    frozen = true
+    return { cards: packet, center, tilt }
+  }
+  function thaw() {
+    if (frozen) dirty = true
+    frozen = false
+  }
+  function show(id: CardId, pose?: HandPose, depth = 1) {
+    const sheet = sheets.get(id)
+    if (!sheet) return
+    const { mesh, edge, occlusion, material } = sheet
+    mesh.visible = !!pose
+    if (!pose) return
+    mesh.position.copy(pose.position)
+    mesh.quaternion.copy(pose.rotation)
+    mesh.scale.set(pose.size, pose.size, pose.size * depth)
+    material.color.setScalar(1)
+    occlusion.visible = edge.visible = false
   }
   function worldPose(id: string) {
     const pose = posed.get(id)
@@ -308,6 +356,7 @@ export function firstPersonHand(main: HTMLElement, camera: PerspectiveCamera, mo
   }
   function dispose() {
     camera.remove(root)
+    preview.material.dispose()
     main.style.removeProperty('--packet-height')
     for (const { material } of sheets.values()) {
       material.map?.dispose()
@@ -325,5 +374,5 @@ export function firstPersonHand(main: HTMLElement, camera: PerspectiveCamera, mo
       }
     })
   }
-  return { sync, frame, worldPose, grip, wrist, dispose }
+  return { sync, frame, worldPose, grip, wrist, collect, thaw, show, root, dispose }
 }

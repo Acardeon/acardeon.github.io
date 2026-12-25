@@ -1,0 +1,112 @@
+import { Quaternion, Vector3 } from 'three'
+import { clamp } from './mesh.js'
+import { aspect, thickness } from './paper.js'
+import type { HandPose } from './fan.js'
+import type { CardId } from '../../../../shared/game.js'
+
+const up = new Vector3(0, 1, 0)
+// Card width in the wrist rig's local units. A change of viewing scale
+// must preserve the distance between thumb and index in paper thicknesses.
+const gripWidth = 0.108
+const pinch = new Quaternion().setFromAxisAngle(up, Math.PI / 2)
+const step = (a: number, b: number, t: number) => {
+  const x = clamp((t - a) / (b - a), 0, 1)
+  return x * x * (3 - 2 * x)
+}
+export const playMs = 805
+export const landed = 0.84
+export interface WristPose {
+  position: Vector3
+  rotation: Quaternion
+  scale: number
+  reach: number
+  curl: number
+  opening: number
+}
+export interface Packet {
+  tilt: Quaternion
+  center: Vector3
+  cards: (HandPose & { id: CardId; depth: number })[]
+}
+export interface Landing {
+  position: Vector3
+  rotation: Quaternion
+  size: number
+}
+// All positions in the fan and the release are measured in the same frame.
+// Until extraction, only the in-plane coordinates and roll can change.
+export function throwMotion(packet: Packet, targets: Landing[], t: number) {
+  const { tilt, center, cards } = packet
+  const w = cards[0].size
+  const gather = step(0.073, 0.241, t)
+  const lift = step(0.29, 0.445, t)
+  const flick = step(0.425, 0.61, t)
+  const release = step(0.565, 0.656, t)
+  const flight = clamp((t - 0.642) / (landed - 0.642), 0, 1)
+  const normal = new Vector3(0, 0, 1).applyQuaternion(tilt)
+  const depth = (card: HandPose) => card.position.clone().sub(center).dot(normal)
+  const near = Math.max(...cards.map((c) => depth(c) + (w * c.depth * thickness) / 2))
+  const far = Math.min(...cards.map((c) => depth(c) - (w * c.depth * thickness) / 2))
+  const middle = (near + far) / 2
+  // Reach left or right according to the original slot, then straighten
+  // the packet above the other cards as it clears the thumb.
+  const along = new Vector3(1, 0, 0).applyQuaternion(tilt)
+  const slot = cards[0].position.clone().sub(center).dot(along)
+  const pickup = clamp(slot * 0.78, -w * 0.49, w * 0.64)
+  const castPoint = center
+    .clone()
+    .addScaledVector(normal, middle)
+    .addScaledVector(along, pickup * (1 - lift))
+    .add(new Vector3(0, w * (0.025 + lift * 0.885), 0).applyQuaternion(tilt))
+  const target = targets[0]
+  const castRotation = tilt.clone().slerp(target.rotation, 0.48 * flick)
+  const castSize = w * (1 + flick * 0.39)
+  // Carry the packet forward and open the fingers before it starts to turn.
+  const forward = target.position.clone().sub(castPoint)
+  castPoint.addScaledVector(forward, Math.min(0.165 / Math.max(0.001, forward.length()), 0.31) * flick)
+  castPoint.add(new Vector3(0.052 * flick, 0.035 * flick, 0).applyQuaternion(tilt))
+  const separate = step(0.59, 0.685, t)
+  const scale = castSize / gripWidth
+  const wrist: WristPose = {
+    position: new Vector3(
+      0.34 * castSize + 0.12 * scale + (1 - step(0.16, 0.27, t)) * w * 1.35 + 0.124 * separate,
+      0.46 * castSize - 0.022 * scale + (1 - step(0.16, 0.27, t)) * w * 0.24,
+      -0.018 * scale
+    )
+      .applyQuaternion(castRotation)
+      .add(castPoint),
+    rotation: castRotation.clone().multiply(pinch),
+    scale,
+    reach: step(0, 0.185, t) * (1 - step(0.68, 1, t)),
+    curl: step(0.025, 0.16, t) * (1 - step(0.71, 0.95, t)),
+    opening: ((near - far) * gripWidth) / (2 * w) + 0.00045 + 0.014 * (1 - step(0.235, 0.292, t) + release),
+  }
+  const moving = cards.map((card, i) => {
+    const dest = targets[i]
+    const carry = castPoint
+      .clone()
+      .add(new Vector3(0, 0, ((depth(card) - middle) * castSize) / w).applyQuaternion(castRotation))
+    const position = card.position.clone().lerp(carry, gather)
+    const rotation = card.rotation.clone().slerp(castRotation, gather)
+    const travel = flight * (1.15 - 0.15 * flight)
+    // Keep the plane of the packet fixed until all pads have left its edge.
+    const flip = step(0.647, 0.827, t)
+    position.lerp(dest.position, travel)
+    position.addScaledVector(new Vector3(0, 1, 0).applyQuaternion(tilt), 4 * travel * (1 - travel) * 0.051)
+    rotation.slerp(dest.rotation, flip)
+    return { id: card.id, position, rotation, size: castSize + (dest.size - castSize) * travel, depth: card.depth }
+  })
+  return { wrist, moving }
+}
+
+export function packetTop(poses: HandPose[], tilt: Quaternion, origin: Vector3) {
+  const vertical = new Vector3(0, 1, 0).applyQuaternion(tilt)
+  let height = -Infinity
+  for (const pose of poses) {
+    const y = vertical.dot(pose.position.clone().sub(origin))
+    const dx = Math.abs(vertical.dot(new Vector3(1, 0, 0).applyQuaternion(pose.rotation)))
+    const dy = Math.abs(vertical.dot(new Vector3(0, 1, 0).applyQuaternion(pose.rotation)))
+    height = Math.max(height, y + ((dx + dy * aspect) * pose.size) / 2)
+  }
+  return origin.clone().addScaledVector(vertical, height)
+}

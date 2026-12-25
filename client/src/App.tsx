@@ -1,6 +1,6 @@
 import { useAudit, Fairness, AuditIcon, UnsignedNotice } from './components/Fairness.js'
 import { useEffect, useState } from 'react'
-import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
+import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'framer-motion'
 import { BookOpen, Settings, Wifi, WifiOff } from 'lucide-react'
 import { ClubBoard } from './game/ClubBoard.js'
 import type { GameMode } from '../../shared/game.js'
@@ -14,6 +14,7 @@ import { Modal } from './components/Modal.js'
 import { JoinForm, RoomForm } from './components/RoomForms.js'
 import { Rules } from './components/Rules.js'
 import { SettingsPanel } from './components/SettingsPanel.js'
+import { finaleTime } from './game/yard/seats.js'
 import { Board } from './game/Board.js'
 import { SuitMark } from './game/CardFace.js'
 import { Home } from './pages/Home.js'
@@ -61,13 +62,16 @@ export function App() {
   // Keep the board mounted for the last pickup. A reconnect has no cue
   // batch and goes straight to the results, as do an abort and reduced motion.
   const [shownResult, setShownResult] = useState<string>()
+  const reduced = useReducedMotion()
+  const closeUp = preferences.yard && !preferences.oled && room?.game?.result?.reason === 'fool' &&
+    !!room.game.result.foolId && batch?.cues.some(c => c.kind === 'finish')
   const finishing = room?.game?.phase === 'FINISHED' && room.game.id !== shownResult &&
-    preferences.animated && batch?.cues.some(c => c.kind === 'take' || c.kind === 'discard')
+    preferences.animated && !reduced && (closeUp || batch?.cues.some(c => c.kind === 'take' || c.kind === 'discard'))
   useEffect(() => {
     if (!finishing || !game) return
     let current = true
     if(preferences.yard && !preferences.oled) {
-      const timer=window.setTimeout(()=>setShownResult(game.id),420/preferences.animationSpeed)
+      const timer=window.setTimeout(()=>setShownResult(game.id),closeUp ? finaleTime(preferences.animationSpeed) : 420/preferences.animationSpeed)
       return ()=>window.clearTimeout(timer)
     }
     const animations = document.querySelector('.card-motion-layer')?.getAnimations({ subtree: true }) ?? []
@@ -75,7 +79,7 @@ export function App() {
       if (current) setShownResult(game.id)
     })
     return () => { current = false }
-  }, [finishing, game?.id])
+  }, [finishing, game?.id, closeUp])
   const finished = game?.phase === 'FINISHED' && !finishing
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' })

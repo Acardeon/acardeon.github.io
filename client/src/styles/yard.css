@@ -879,3 +879,34 @@
     bottom: var(--packet-height, 23dvh);
   }
 }
+
+.yard .game-core .felt .table-pile--discard {
+  transition: opacity 0.12s;
+}
+.yard .game-core .felt[data-throwing] .table-pile--discard {
+  opacity: 0;
+}
+
+/* The close-up and hat share the game canvas with the live table. */
+.game-main.durak-main.yard[data-phase="FINISHED"] .game-core .felt .table-seats,
+.yard[data-phase="FINISHED"] .game-core .hand-tray {
+  display: none;
+}
+.yard[data-phase="FINISHED"] > :not(.game-workspace),
+.yard[data-phase="FINISHED"] .game-workspace > :not(.game-core),
+.yard[data-phase="FINISHED"] .game-core > :not(.felt),
+.yard[data-phase="FINISHED"] .felt > :not(.yard-canvas, audio) {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease;
+}
+
+@media (max-aspect-ratio: 108/100) {
+  .yard .game-core .round-controls > .seat--self {
+    transition: opacity 0.12s;
+  }
+  .yard .game-core .felt[data-throwing] ~ .round-controls > :is(.seat--self, .button:disabled) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}

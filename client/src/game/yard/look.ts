@@ -16,6 +16,7 @@ export function controls(canvas: HTMLCanvasElement) {
     free = false,
     locked = false
   const blocked = () =>
+    main.dataset.phase === 'FINISHED' ||
     !!document.querySelector('dialog[open], .reaction-panel, .chat--open') ||
     !!document.activeElement?.matches('input,textarea,select,[contenteditable=true]')
   function change(dx: number, dy: number) {
@@ -177,6 +178,7 @@ export function controls(canvas: HTMLCanvasElement) {
   return {
     facing,
     transmit,
+    release,
     center,
     sync: () => {
       dirty = true

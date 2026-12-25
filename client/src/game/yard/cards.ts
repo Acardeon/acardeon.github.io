@@ -24,9 +24,10 @@ import {
   type ModelId,
 } from '../../../../shared/game.js'
 import { useSettings } from '../../stores/settings.js'
-import { releasePoint, seenDeal } from './hit.js'
-import { firstPersonHand, pickupDepth, type HandPose } from './fan.js'
+import { seenDeal } from './hit.js'
+import { firstPersonHand, type HandPose } from './fan.js'
 import { aspect, thickness, projectFace, edgeMaterial, edgePlane } from './paper.js'
+import { landed, playMs, throwMotion, type Packet, type WristPose } from './throw.js'
 import { clamp, rad } from './mesh.js'
 
 type Face = CardId | 'back'
@@ -286,7 +287,56 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       ?.querySelectorAll('[data-arriving]')
       .forEach((el) => el.removeAttribute('data-arriving'))
   }
+  let play:
+    | { packet: Packet; start: number; duration: number; ends: Vector3[]; origin?: Vector3; facing?: Quaternion }
+    | undefined
+  function stopPlay() {
+    if (!play) return
+    fan?.thaw()
+    delete layer.dataset.throwing
+    for (const card of play.packet.cards) fan?.show(card.id)
+    play = undefined
+  }
+  function animatePlay(now: number, pending: Set<CardId>): WristPose | undefined {
+    if (!play || !fan) return
+    const { packet, start, duration, ends } = play
+    const t = clamp((now - start) / duration, 0, 1)
+    if (t >= 1) {
+      stopPlay()
+      return
+    }
+    // Before release the camera and grip move as one. After release the
+    // flight is in world space, even if the player looks away mid-throw.
+    if (t >= 0.43 && !play.facing) {
+      play.origin = camera.position.clone()
+      play.facing = camera.quaternion.clone()
+    }
+    const origin = play.origin ?? camera.position
+    const facing = play.facing ?? camera.quaternion
+    const inv = facing.clone().invert()
+    const targets = ends.map((end) => ({
+      position: end.clone().sub(origin).applyQuaternion(inv),
+      rotation: inv.clone().multiply(printed(end)),
+      size,
+    }))
+    const { wrist, moving } = throwMotion(packet, targets, t)
+    wrist.position.applyQuaternion(facing).add(origin)
+    wrist.rotation.premultiply(facing)
+    const view = camera.quaternion.clone().invert()
+    for (const card of moving) {
+      if (t >= landed) {
+        fan.show(card.id)
+        continue
+      }
+      pending.add(card.id)
+      card.position.applyQuaternion(facing).add(origin).sub(camera.position).applyQuaternion(view)
+      card.rotation.premultiply(facing).premultiply(view)
+      fan.show(card.id, card, card.depth)
+    }
+    return wrist
+  }
   function clear() {
+    stopPlay()
     flying.length = 0
     reveal()
     action.clear()
@@ -310,34 +360,29 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     }
     layoutDirty = true
     const prevSlots = new Map(handSlots)
-    const drop = releasePoint.get(layer)
-    if (drop && game.version !== drop.version) {
-      if (before?.version === drop.version) {
-        const distance = pickupDepth
-        const world = (2 * distance * Math.tan((camera.fov * rad) / 2)) / height
-        prevSlots.set(drop.card, {
-          position: new Vector3(
-            (drop.x - bound.x - width / 2) * world,
-            (bound.y + height / 2 - drop.y) * world,
-            -distance
-          ).applyMatrix4(camera.matrixWorld),
-          rotation: camera.quaternion.clone().multiply(new Quaternion().setFromEuler(new Euler(-0.045, 0.04, 0.035))),
-          size: drop.width * world,
-        })
+    const changed = batch && lastBatch !== batch.id
+    const played = batch?.cues.find((c) => ['attack', 'throw', 'defend', 'transfer'].includes(c.kind))
+    const added = next.filter((c) => !old.has(c))
+    const { animationSpeed: speed } = useSettings.getState()
+    let collected = false
+    if (enabled && before && changed && played?.playerId === self && game.version === before.version + 1 && fan) {
+      stopPlay()
+      const packet = fan.collect(added)
+      if (packet) {
+        play = { packet, start: now, duration: playMs / speed, ends: added.map((id) => poses.get(id)!) }
+        collected = true
+        layer.dataset.throwing = added.join(' ')
       }
-      releasePoint.delete(layer)
     }
     fan?.sync(bound)
     fan?.frame(now, enabled)
     readHand()
-    const changed = batch && lastBatch !== batch.id
     if (batch) lastBatch = batch.id
     if (!batch || !enabled || (before && game.version > before.version + 1)) {
       clear()
       return
     }
     if (!changed || (before && game.version === before.version)) return
-    const { animationSpeed: speed } = useSettings.getState()
     const grip = (player: string) => grips.get(player)?.clone() ?? at(0, 0.27, 0.87)
     const send = (
       source: Vector3,
@@ -349,13 +394,18 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       player?: string,
       target?: CardId
     ) => {
+      // A quick pass/take can arrive while a longer first-person throw is playing.
+      const collectAt =
+        play && (kind === 'discard' || kind === 'take' || kind === 'challenge')
+          ? play.start + play.duration * landed
+          : now
       const flight = {
         source: source.clone(),
         end: end.clone(),
         from,
         to,
         kind,
-        start: now + delay / speed,
+        start: Math.max(now, collectAt) + delay / speed,
         duration: CARD_PLAY_MS / speed,
         owner: player,
         target,
@@ -394,10 +444,9 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     }
     if (!before) return
     let draws = 0
-    const played = batch.cues.find((c) => ['attack', 'throw', 'defend', 'transfer'].includes(c.kind))
-    if (played?.playerId) {
+    if (played?.playerId && !collected) {
       const id = played.playerId
-      for (const card of next.filter((c) => !old.has(c))) {
+      for (const card of added) {
         const local = id === self
         send(
           local ? (prevSlots.get(card)?.position ?? grip(id)) : grip(id),
@@ -471,10 +520,13 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     }
   }
   function render(now: number, game: GameView, looking: boolean, proof: boolean, animated: boolean) {
+    if (play && now - play.start >= play.duration * 0.438) fan?.thaw()
+    if (play && now - play.start >= play.duration * 0.7 && layer.dataset.throwing) delete layer.dataset.throwing
     fan?.frame(now, animated, proof && game.attackerId === self ? game.proof?.card.id : undefined)
     drawn = shaded = marked = 0
     if (looking || layoutDirty) targets(game)
     const pending = new Set<CardId>()
+    const wrist = animatePlay(now, pending)
     const missing = new Map<string, number>()
     for (let i = flying.length - 1; i >= 0; i--) {
       const f = flying[i],
@@ -488,6 +540,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
         flying.splice(i, 1)
         continue
       }
+      if (t === 0 && f.target && pending.has(f.target)) continue
       if (f.target) pending.add(f.target)
       if (f.remote) missing.set(f.remote, (missing.get(f.remote) ?? 0) + 1)
       if (t === 0 && (f.kind === 'deal' || f.kind === 'draw')) continue
@@ -550,7 +603,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     }
     for (let i = drawn; i < pool.length; i++) pool[i].visible = false
     for (let i = shaded; i < shadows.length; i++) shadows[i].visible = false
-    return flying.length
+    return wrist
   }
   function dispose() {
     clear()

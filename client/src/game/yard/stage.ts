@@ -4,9 +4,10 @@ import { useLive } from '../../stores/live.js'
 import { useSettings } from '../../stores/settings.js'
 import { readPose } from '../../services/realtime.js'
 import { deck3D, type Batch } from './cards.js'
+import { finale } from './finale.js'
 import { follow } from './interpolate.js'
 import { controls } from './look.js'
-import { forearm, restingRightArm, man, neutral, segment } from './men.js'
+import { forearm, restingRightArm, seatedBody, man, neutral, segment } from './men.js'
 import { clamp, rad } from './mesh.js'
 import { seats } from './seats.js'
 import { tabletop } from './hit.js'
@@ -63,6 +64,12 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
   scene.add(camera)
   const left = myIndex < 0 ? null : forearm(models[myIndex], 1, lite)
   const right = myIndex < 0 ? null : restingRightArm(models[myIndex], lite)
+  const body = myIndex < 0 ? null : seatedBody(models[myIndex], lite, Math.hypot(origin.x, origin.z))
+  if (body) {
+    body.root.rotation.y = origin.yaw
+    scene.add(body.root)
+  }
+  let ending: ReturnType<typeof finale> | undefined
   if (left) camera.add(left)
   if (right) {
     right.root.rotation.y = origin.yaw
@@ -111,6 +118,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       const hit = ray.multiplyScalar((0.76 - camera.position.y) / ray.y).add(camera.position)
       return Math.max(Math.abs(hit.x), Math.abs(hit.z)) < 0.645
     })
+  let breath = 0
   function viewpoint(now: number) {
     if (!look) {
       const t = state.animate ? Math.sin(now * 0.00032) * 0.12 : 0
@@ -118,9 +126,14 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       camera.lookAt(0, 0.716, 0)
     } else {
       const { yaw, pitch, roll } = look.facing
-      camera.position.set(origin.x, spectator ? 1.54 : 1.19, origin.z)
+      const down = spectator ? 0 : clamp((-pitch - 42) / 23, 0, 1)
+      camera.position.set(
+        origin.x - 0.086 * down * Math.sin(origin.yaw),
+        spectator ? 1.54 : 1.19 + breath,
+        origin.z - 0.086 * down * Math.cos(origin.yaw)
+      )
       camera.rotation.set(
-        (pitch - (spectator ? 9 : 8.5)) * rad,
+        (pitch - (spectator ? 9 : 8.5 + down * 14)) * rad,
         origin.yaw - yaw * rad,
         useSettings.getState().horizon ? (roll * rad * 3) / 14 : 0,
         'YXZ'
@@ -135,7 +148,28 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     if (resume) look?.sync()
     if (next.game && cards) {
       const active = next.animate && next.connected && next.game.phase !== 'PAUSED' && !document.hidden
-      cards.update(next.game, next.batch, active, performance.now())
+      const now = performance.now()
+      cards.update(next.game, next.batch, active, now)
+      const result = next.game.result
+      if (
+        !ending &&
+        active &&
+        next.game.phase === 'FINISHED' &&
+        result?.reason === 'fool' &&
+        result.foolId &&
+        next.batch?.cues.some((c) => c.kind === 'finish')
+      ) {
+        const i = players.findIndex((p) => p.id === result.foolId)
+        if (i < 0) return
+        const actor = actors[i]?.actor ?? man(models[i], lite)
+        if (i === myIndex) {
+          actor.root.position.set(origin.x, 0, origin.z)
+          actor.root.rotation.y = origin.yaw + Math.PI
+          scene.add(actor.root)
+        }
+        look?.release()
+        ending = finale(camera, actor, i === myIndex, now, useSettings.getState().animationSpeed)
+      }
     }
     dirty = true
   }
@@ -170,7 +204,9 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     const game = state.game
     const t = state.animate ? now / 1000 : 0
     if (state.animate && !lite) wind(t)
-    viewpoint(now)
+    const seated = !!game && !spectator && state.animate && state.connected && game.phase !== 'PAUSED' && !ending
+    breath = seated ? 0.003 * Math.sin(now * 0.00134) : 0
+    if (!ending) viewpoint(now)
     if (game && look && cards) {
       const { yaw, pitch, roll } = look.facing
       const angle = yaw + ',' + pitch + ',' + roll
@@ -178,10 +214,10 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       prevLook = angle
       if (changed) {
         canvas.dataset.angles = angle
-        if (Math.abs(yaw) > 43 || pitch > 10 || pitch < -51) main.dataset.away = 'true'
+        if (Math.abs(yaw) > 43 || pitch > 10) main.dataset.away = 'true'
         else delete main.dataset.away
       }
-      if (state.connected && !spectator && game.phase !== 'PAUSED') look.transmit(now)
+      if (state.connected && !spectator && game.phase !== 'PAUSED' && game.phase !== 'FINISHED') look.transmit(now)
       for (const [i, a] of actors.entries())
         if (a) {
           const { actor, id, grip, label } = a
@@ -196,16 +232,30 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
             label.dataset.angles = [remote.yaw, remote.pitch, remote.roll].join(',')
           }
         }
-      const until = (game.proof?.until ?? 0) - Date.now() - useLive.getState().clockOffset
-      proof = until > 0 && until <= PROOF_MS
-      cards.render(now, game, changed, proof, state.animate)
-      if (left && cards.fan) {
-        const { grip, wrist } = cards.fan
-        left.visible = grip.visible
-        if (left.visible) {
-          segment(left, wrist.clone().add(new Vector3(-0.216, -0.157, -0.043)), wrist)
-          left.scale.x = left.scale.z = grip.scale.x * 6.8
+      const closing = ending && ending.frame(now) > 0.1
+      if (closing) {
+        if (left) left.visible = false
+        if (right) right.root.visible = false
+        if (body) body.root.visible = false
+        if (cards.fan) cards.fan.root.visible = false
+        cards.group.visible = false
+      } else {
+        const until = (game.proof?.until ?? 0) - Date.now() - useLive.getState().clockOffset
+        proof = until > 0 && until <= PROOF_MS
+        const motion = cards.render(now, game, changed || seated, proof, seated || (spectator && state.animate))
+        right?.pose(motion)
+        let elbow: Vector3 | undefined
+        if (left && cards.fan) {
+          const { grip, wrist } = cards.fan
+          left.visible = grip.visible
+          if (left.visible) {
+            elbow = wrist.clone().add(new Vector3(-0.216, -0.157, -0.043))
+            segment(left, elbow, wrist)
+            elbow.applyMatrix4(camera.matrixWorld).applyAxisAngle(new Vector3(0, 1, 0), -origin.yaw)
+            left.scale.x = left.scale.z = grip.scale.x * 6.8
+          }
         }
+        if (body && right) body.pose(0.65 * breath, elbow, right.elbow)
       }
     }
     renderer.render(scene, camera)

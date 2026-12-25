@@ -1,4 +1,5 @@
-import { Group, Object3D, Vector3 } from 'three'
+import type { WristPose } from './throw.js'
+import { Group, Object3D, Quaternion, Vector3 } from 'three'
 import { MODELS, type ModelId } from '../../../../shared/game.js'
 import { Blocks, clamp, rad, random, Sculpture } from './mesh.js'
 
@@ -650,39 +651,128 @@ export function restingRightArm(id: ModelId, lite: boolean) {
   palm.box(0, 0.024, 0.022, 0.074, 0.042, 0.044, p.skin)
   palm.box(0, 0.041, -0.028, 0.066, 0.013, 0.067, p.skin)
   palm.box(0.002, 0.006, -0.038, 0.085, 0.012, 0.056, p.tan)
-  palm.frame(-0.039, -0.03, 0.68)
-  palm.box(0, 0.015, -0.015, 0.031, 0.03, 0.051, p.skin)
-  palm.frame(-0.064, -0.057, 0.3)
-  palm.box(0, 0.012, -0.018, 0.024, 0.024, 0.043, p.skin)
-  palm.box(0, 0.022, -0.028, 0.017, 0.007, 0.017, 0xffd5ad)
-  wrist.add(palm.mesh('Palm at rest'))
-  const digits = new Blocks()
-  for (let i = 0; i < 4; i++) {
-    const len = [0.071, 0.078, 0.069, 0.055][i]
-    const x = (i - 1.5) * 0.021
-    digits.frame(x, -0.063, [0.15, 0.036, -0.05, -0.21][i])
-    digits.box(0, 0.016, -len * 0.24, 0.019, 0.031, len * 0.59, p.skin)
-    digits.box(0, 0.013, -len * 0.64, 0.0185, 0.026, len * 0.35, p.skin)
-    digits.box(0, 0.01, -len * 0.91, 0.0175, 0.02, len * 0.25, p.flush)
-    digits.box(0, 0.021, -len * 0.895, 0.013, 0.004, len * 0.175, 0xffd5b1)
-    digits.box(0, 0.032, 0, 0.017, 0.013, 0.026, p.skin)
-  }
-  fingers.add(digits.mesh('Relaxed fingers'))
+  const hand = palm.mesh('Palm')
+  wrist.add(hand)
+  // Two phalanges per digit. The thumb and index pads stay parallel to
+  // the two faces of the paper. Their separation accounts for a packet.
+  const forward = new Vector3(0, 0, -1)
+  const digits = Array.from({ length: 5 }, (_, i) => {
+    const thumb = i === 0
+    const radius = thumb ? 0.011 : 0.009
+    const base = new Blocks(),
+      pad = new Blocks()
+    base.box(0, 0, -0.5, radius * 2 + 0.002, 0.028, 1.055, p.skin)
+    base.box(0, 0.01, -0.16, radius * 2, 0.017, 0.32, p.skin)
+    pad.box(0, 0, -0.38, 2 * radius, 0.02, 0.8, p.skin)
+    pad.box(0, 0, -0.84, 2 * radius - 0.001, 0.018, 0.32, p.flush)
+    if (thumb) pad.box(-0.011, 0.001, -0.64, 0.003, 0.014, 0.47, 0xffd5b1)
+    else pad.box(0, 0.01, -0.64, 0.013, 0.004, 0.47, 0xffd5b1)
+    const proximal = base.mesh('Knuckle ' + i),
+      tip = pad.mesh('Fingertip ' + i)
+    fingers.add(proximal, tip)
+    const x = (i - 2.5) * 0.021
+    const start = thumb ? new Vector3(-0.031, 0.017, -0.024) : new Vector3(x, 0.017, -0.057)
+    const straight = thumb ? new Vector3(-0.062, 0.017, -0.059) : new Vector3(x + (i - 2.5) * 0.005, 0.017, -0.102)
+    const reach = [0.037, 0.033, 0.039, 0.03, 0.019][i]
+    return (curl: number, gap: number) => {
+      const pinch = i < 2
+      const side = -0.018 + (thumb ? -1 : 1) * (gap + radius)
+      const joint = new Vector3(pinch ? side : x + 0.012, pinch ? 0.022 : 0.02, -(pinch ? 0.088 : 0.078))
+      joint.lerpVectors(straight, joint, curl)
+      // Roll the back of the hand towards the player, with the pads
+      // remaining square to the face and back of the card.
+      const base = start.clone()
+      base.y -= 0.022
+      base.applyAxisAngle(forward, -0.78 * curl)
+      base.y += 0.022
+      const to = joint.clone().sub(base)
+      proximal.position.copy(base)
+      proximal.scale.z = to.length()
+      proximal.quaternion.setFromUnitVectors(forward, to.normalize())
+      tip.position.copy(joint)
+      tip.position.y -= 0.007 * (1 - curl)
+      tip.rotation.set(pinch ? 0 : -curl * 1.35, thumb ? 0.28 * (1 - curl) : 0, 0)
+      tip.scale.z = reach + (pinch ? 0.014 : 0) * curl
+    }
+  })
   const contact = new Blocks()
   contact.box(0, 0, -0.038, 0.095, 0.0004, 0.115, 0x1e3b51)
   for (let i = 0; i < 4; i++) contact.box((i - 1.5) * 0.025, 0, -0.105, 0.024, 0.0004, 0.058, 0x1e3b51)
   const shadow = contact.mesh('Contact shadow')
   root.add(shadow)
-  function rest(aspect: number) {
-    wrist.position.set(clamp(aspect * 0.433, 0.125, 0.342), 0.758, 0.544)
-    wrist.rotation.y = 0.34
-    shadow.position.copy(wrist.position)
-    shadow.position.y += 0.00055
-    shadow.position.x += 0.004
-    shadow.rotation.copy(wrist.rotation)
-    const cuff = wrist.position.clone().add(new Vector3(0.01, 0.044, 0.036))
-    segment(sleeve, cuff.clone().add(new Vector3(0.119, 0.004, 0.314)), cuff)
-    sleeve.scale.x = sleeve.scale.z = 0.82
+  const home = new Vector3(),
+    elbow = new Vector3()
+  const relaxed = new Quaternion().setFromAxisAngle(up, 0.34)
+  let active = false
+  function pose(motion?: WristPose) {
+    if (!motion && !active) return
+    active = !!motion
+    const a = motion?.reach ?? 0
+    wrist.position.copy(home)
+    wrist.quaternion.copy(relaxed)
+    wrist.scale.setScalar(1)
+    if (motion) {
+      const inv = root.quaternion.clone().invert()
+      wrist.position.lerp(motion.position.clone().applyQuaternion(inv), a)
+      wrist.position.y += Math.sin(a * Math.PI) * 0.084
+      wrist.quaternion.slerp(inv.multiply(motion.rotation), a)
+      wrist.scale.setScalar(1 + (motion.scale - 1) * a)
+    }
+    hand.rotation.z = 0.78 * (motion?.curl ?? 0)
+    hand.position.set(0.022 * Math.sin(hand.rotation.z), 0.022 * (1 - Math.cos(hand.rotation.z)), 0)
+    for (const digit of digits) digit(motion?.curl ?? 0, motion?.opening ?? 0)
+    shadow.visible = a < 0.01
+    const cuff = new Vector3(0, 0.038, 0.033)
+      .multiplyScalar(wrist.scale.x)
+      .applyQuaternion(wrist.quaternion)
+      .add(wrist.position)
+    elbow.copy(home).add(new Vector3(0.129 - 0.101 * a, 0.048 + 0.147 * a, 0.35 - 0.061 * a))
+    // When leaning over the fan, take the elbow out to the side of
+    // the wrist. Otherwise the sleeve can sweep through a wide second row.
+    if (a > 0) {
+      const outside = new Vector3(-0.081, -0.033, 0.193).applyQuaternion(wrist.quaternion).add(cuff)
+      elbow.lerp(outside, a * 0.8)
+    }
+    segment(sleeve, elbow, cuff)
+    sleeve.scale.x = sleeve.scale.z = 0.82 * wrist.scale.x
   }
-  return { root, rest, wrist, fingers }
+  function rest(aspect: number) {
+    home.set(clamp(aspect * 0.433, 0.125, 0.342), 0.758, 0.544)
+    shadow.position.copy(home).add(new Vector3(0.004, 0.00055, 0))
+    shadow.quaternion.copy(relaxed)
+    active = true
+    pose()
+  }
+  return { root, rest, pose, wrist, fingers, elbow }
+}
+
+// The local body uses the same outfit and seated legs as the full actor.
+// In bench coordinates +Z points towards the back of the bench.
+export function seatedBody(id: ModelId, lite: boolean, distance: number) {
+  const m = MODELS.indexOf(id),
+    p = people[m]
+  const root = group('First person')
+  const body = group('Seated body', root)
+  const chest = torso(m, p, lite)
+  body.rotation.y = Math.PI
+  body.position.z = distance + 0.146
+  body.add(lower(m, p, lite), chest)
+  const left = armParts(id, 1, lite)
+  const right = sleeve(id, -1, true, lite)
+  const relaxed = new Vector3(-0.292, 0.682, body.position.z - 0.036)
+  left.wrist.position.set(-0.158, 0.623, body.position.z - 0.239)
+  left.wrist.rotation.y = Math.PI - 0.32
+  segment(left.lower, relaxed, left.wrist.position)
+  root.add(left.upper, left.lower, left.wrist, right)
+  chest.rotation.x = -0.19
+  const shoulder = new Vector3()
+  function pose(breath: number, l: Vector3 | undefined, r: Vector3) {
+    chest.position.set(0, breath + 0.028, 0.123)
+    shoulder.set(p.shoulder, 0.94 + breath, body.position.z)
+    segment(right, shoulder, r)
+    shoulder.x = -p.shoulder
+    left.lower.visible = left.wrist.visible = !l
+    segment(left.upper, shoulder, l ?? relaxed)
+  }
+  return { root, pose }
 }

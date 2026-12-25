@@ -26,3 +26,6 @@ export function cast(players: Pick<Profile, 'model'>[]): ModelId[] {
   const available = MODELS.filter((id) => !players.some((p) => p.model === id))
   return players.map((p, i) => p.model ?? available.shift() ?? MODELS[i])
 }
+
+// Give the close-up a short hold even at the fastest card speed.
+export const finaleTime = (speed: number) => 3300 / Math.max(0.88, Math.min(speed, 1.3))

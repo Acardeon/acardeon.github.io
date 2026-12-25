@@ -46,14 +46,14 @@ export function projectFace(
   }
   const x = points.map((p) => p.x),
     y = points.map((p) => p.y)
-  const left = Math.min(...x),
-    top = Math.min(...y)
+  const left = Math.floor(Math.min(...x)),
+    top = Math.floor(Math.min(...y))
   const poly = points.map((p) => p.x - left + 'px ' + (p.y - top) + 'px').join(',')
   node.style.visibility = ''
   node.style.setProperty('--face-x', left + 'px')
   node.style.setProperty('--face-y', top + 'px')
-  node.style.setProperty('--face-w', Math.max(...x) - left + 'px')
-  node.style.setProperty('--face-h', Math.max(...y) - top + 'px')
+  node.style.setProperty('--face-w', Math.ceil(Math.max(...x)) - left + 'px')
+  node.style.setProperty('--face-h', Math.ceil(Math.max(...y)) - top + 'px')
   node.style.setProperty('--face-shape', 'polygon(' + poly + ')')
   projectedFace.set(
     node,
