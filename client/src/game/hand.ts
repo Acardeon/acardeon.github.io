@@ -6,7 +6,14 @@ type Bounds = Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right'>
 
 // Use the original rectangles. The enlarged card and its neighbours move while
 // browsing, and a second row may cover the lower part of the row behind it.
-export function touchRow<T extends { rect: Bounds }>(slots: T[], start: Bounds) {
+export function touchRow<T extends { rect: Bounds; row?: number }>(slots: T[], start: Bounds, lane?: number) {
+  // A projected fan has no common screen Y, even within a single row.
+  if (lane !== undefined) {
+    const row = slots.filter(s => s.row === lane).reverse()
+    const bottom = slots.reduce((edge, s) =>
+      s.row === lane + 1 ? Math.min(edge, s.rect.top) : edge, start.bottom)
+    return { row, middle: (start.top + bottom) / 2 }
+  }
   const row = slots.filter(s => Math.abs(s.rect.top - start.top) < 1).reverse()
   const bottom = slots.reduce((edge, { rect }) =>
     rect.top > start.top + 1 ? Math.min(edge, rect.top) : edge, start.bottom)

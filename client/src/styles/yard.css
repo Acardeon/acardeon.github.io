@@ -1,0 +1,881 @@
+.yard-choice {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #e8cf912b;
+  border-radius: 14px;
+  background: #0f1514a6;
+}
+.yard-choice button,
+.button.switch-view {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: #c7cdbc;
+  font: 600 14px var(--sans);
+  background: none;
+  border: 0;
+  border-radius: 10px;
+  white-space: nowrap;
+  padding: 9px 14px;
+}
+.yard-choice button[aria-pressed='true'] {
+  color: #ffe2ae;
+  background: #365447;
+  box-shadow: inset 0 0 0 1px #ffdb9522;
+}
+.yard-choice button:hover {
+  color: white;
+}
+.hero-copy .yard-choice {
+  margin-top: 18px;
+}
+.yard-preview {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: 100%;
+  min-height: 175px;
+  border-radius: 18px;
+  background: #354a45;
+}
+.yard-home {
+  aspect-ratio: 1.13;
+  border-radius: 36px;
+  box-shadow: 0 15px 64px #0006;
+}
+.yard-home strong {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  background: linear-gradient(transparent, #121f1feb);
+  padding: 12% 6% 6%;
+  color: #fff1cf;
+  font: italic 500 clamp(26px, 3vw, 54px) var(--serif);
+}
+.yard-lobby {
+  margin-bottom: 15px;
+}
+.yard-lobby-on {
+  padding: 9px;
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) 1.65fr;
+  gap: 20px;
+  align-items: center;
+  border-radius: 22px;
+  border: 1px solid var(--border);
+  background: #202821e8;
+}
+.yard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-right: 15px;
+}
+.yard-head strong {
+  font: italic 500 24px var(--serif);
+  color: #f1d3a7;
+}
+.yard-portraits {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  margin: 11px 8px 0 0;
+}
+.yard-portraits button {
+  position: relative;
+  background: #131c19;
+  color: #d5daca;
+  border: 2px solid transparent;
+  overflow: hidden;
+  padding: 0;
+  border-radius: 12px;
+  font-size: clamp(10px, 0.92vw, 13px);
+}
+.yard-portraits button[aria-pressed='true'] {
+  color: #f8cc85;
+  border-color: #efc480;
+}
+.yard-portraits button:hover img {
+  filter: brightness(1.13);
+}
+.yard-portraits img {
+  width: 100%;
+  height: auto;
+  display: block;
+  object-fit: cover;
+  aspect-ratio: 1.16;
+}
+.yard-portraits span {
+  display: grid;
+  place-content: center;
+  min-height: 29px;
+  overflow-wrap: anywhere;
+  padding: 3px 1px;
+}
+.dialog .yard-portraits {
+  grid-template-columns: repeat(3, 1fr);
+  margin: 0;
+}
+.dialog .yard-portraits img {
+  height: 73px;
+  object-position: 50% 30%;
+}
+@media (max-width: 850px) {
+  .yard-lobby-on {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .yard-lobby .yard-preview {
+    height: 190px;
+  }
+  .yard-choice button {
+    font-size: 13px;
+    padding: 9px;
+  }
+  .yard-head strong {
+    font-size: 18px;
+  }
+  .yard-portraits {
+    margin: 10px 0 0;
+  }
+  .yard-home {
+    aspect-ratio: 1.6;
+  }
+}
+@media (max-width: 540px) {
+  .yard-head {
+    padding-right: 3px;
+  }
+  .yard-lobby .yard-portraits {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .yard-lobby .yard-portraits img {
+    height: 68px;
+    object-position: 50% 27%;
+  }
+  .yard-head strong {
+    font-size: 16px;
+  }
+}
+.yard-canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  outline: none;
+}
+.app-shell:has(.yard) .site-header {
+  background: #152021;
+}
+.app-shell:has(.yard) .header-inner {
+  min-height: 50px;
+  padding-block: 4px;
+  max-width: 100%;
+}
+.app-shell .game-main.yard {
+  width: 100%;
+  max-width: none;
+  padding: 0;
+  display: block;
+  position: relative;
+  isolation: isolate;
+  --paper: clamp(72px, min(7.7vw, 12.6dvh), 133px);
+  --fan-height: calc(var(--paper) * var(--card-scale) * 1.13);
+  --glass: #122125df;
+  --gold: #ffd08c;
+  --dock: calc(var(--fan-height) + 10px + env(safe-area-inset-bottom));
+}
+.yard .game-workspace,
+.yard .game-workspace:has(.chat--open),
+.yard .game-core,
+.yard .game-core .felt {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.yard .game-core .felt {
+  background: #31474f;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  isolation: isolate;
+}
+.yard .game-toolbar {
+  display: flex;
+  position: absolute;
+  inset: 12px 15px auto;
+  z-index: 4;
+  pointer-events: none;
+  min-height: 0;
+  gap: 4px;
+}
+.yard .game-toolbar h1,
+.yard .game-toolbar .code-chip,
+.yard .orientation-hint,
+.yard .table-empty,
+.yard .felt .mini-hand {
+  display: none;
+}
+.yard .game-toolbar-right {
+  display: flex;
+  width: 100%;
+  gap: 5px;
+}
+.yard .game-toolbar .status-chip,
+.yard .game-toolbar button,
+.yard .yard-timer {
+  min-height: 34px;
+  padding: 6px 11px;
+  background: var(--glass);
+  color: #fbf0d7;
+  border-radius: 11px;
+  border: 1px solid #fff3;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.yard .game-toolbar button {
+  pointer-events: auto;
+}
+.yard .game-toolbar .switch-view {
+  margin-right: auto;
+}
+.yard .game-toolbar-right .trump-indicator svg {
+  width: 17px;
+  height: 17px;
+}
+.yard .game-toolbar .timer-chip--low {
+  color: #ffbb98;
+}
+.yard .yard-timer {
+  position: absolute;
+  right: 8px;
+  top: 7px;
+  z-index: 4;
+}
+.yard .game-core .felt .table-seats {
+  display: contents;
+}
+.yard .game-core .felt .table-seats .table-seat {
+  position: absolute;
+  inset: auto;
+  translate: -50% -50%;
+  width: max-content;
+  max-width: min(20vw, 186px);
+  margin: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.yard .table-seat .table-profile {
+  display: flex;
+  width: auto;
+  min-width: 0;
+  padding: 4px 8px 4px 5px;
+  gap: 7px;
+  border-radius: 13px;
+  background: var(--glass);
+  box-shadow: 0 3px 6px #0002;
+  backdrop-filter: blur(4px);
+}
+.yard .table-seat .seat-avatar {
+  pointer-events: auto;
+}
+.yard .table-seat .table-profile .avatar {
+  width: 30px;
+}
+.yard .table-profile-text strong {
+  font: 650 13px var(--sans);
+}
+.yard .table-profile-text > span {
+  font: 500 11px var(--sans);
+  color: #ccd7d7;
+}
+.yard .tone--attack .table-profile {
+  border-color: #efbe73;
+}
+.yard .tone--attack .table-profile-text > span {
+  color: var(--gold);
+}
+.yard .tone--defend .table-profile {
+  border-color: #ade6c8;
+}
+.yard .tone--defend .table-profile-text > span {
+  color: #b6ecc8;
+}
+.yard .card-count {
+  position: static;
+  color: white;
+  background: #fff2;
+  font-weight: 700;
+  font-size: 12px;
+}
+.yard .game-core .felt .table-center,
+.yard .game-core .felt .table-pairs {
+  display: contents;
+  pointer-events: none;
+}
+.yard .game-core .felt .table-pair {
+  display: contents;
+}
+.yard .game-core .felt .table-pair .table-card,
+.yard .game-core .felt [data-transfer-slot] {
+  position: absolute;
+  inset: auto;
+  display: block;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  top: var(--face-y);
+  left: var(--face-x);
+  width: var(--face-w);
+  height: var(--face-h);
+  clip-path: var(--face-shape);
+  outline: none;
+  box-shadow: none;
+  transition: none;
+  max-width: none;
+  filter: none;
+  rotate: none;
+  transform: none;
+  background: none;
+  pointer-events: auto;
+  touch-action: none;
+}
+.yard .game-core .felt .table-pair .table-card:disabled {
+  pointer-events: auto;
+  cursor: zoom-in;
+}
+.yard .game-core .felt .table-pair .table-card .card-art {
+  opacity: 0;
+}
+.yard .game-core .felt [data-transfer-slot] {
+  display: grid;
+  place-items: center;
+  color: #fff0ca;
+}
+.yard .game-core .felt .table-pile {
+  position: absolute;
+  inset: auto;
+  translate: -50% 0;
+  pointer-events: none;
+}
+.yard .game-core .felt .table-pile > div {
+  display: none;
+}
+.yard .game-core .felt .table-pile > span {
+  margin: 0;
+  color: white;
+  background: #0e202abd;
+  font: 500 12px var(--sans);
+  padding: 4px 9px;
+}
+.yard .trump-proof {
+  left: 50%;
+  top: 53%;
+  translate: -50% -50%;
+  width: min(14vw, 17dvh);
+  z-index: 6;
+}
+.yard .game-core .round-controls {
+  position: absolute;
+  margin: 0;
+  width: min(55vw, 680px);
+  min-height: 0;
+  left: 50%;
+  translate: -50% 0;
+  bottom: var(--dock);
+  grid-template-columns: 1fr auto 1fr;
+  gap: 10px;
+  z-index: 3;
+  pointer-events: none;
+}
+.yard .game-core .round-controls > .seat--self {
+  width: auto;
+  pointer-events: auto;
+  grid-column: 2;
+  justify-self: center;
+}
+.yard .round-controls .button {
+  min-height: 45px;
+  font-size: 16px;
+  pointer-events: auto;
+  padding: 7px 17px;
+  width: max-content;
+  border-radius: 13px;
+  justify-self: start;
+}
+.yard .round-controls .play-button {
+  justify-self: end;
+}
+.yard .round-controls .button:disabled {
+  opacity: 0.84;
+}
+.yard .game-core .hand-tray {
+  display: contents;
+}
+.yard .game-core .hand-toolbar {
+  display: contents;
+}
+.yard .game-core .hand-toolbar > span:first-child:not(.hand-hint) {
+  display: none;
+}
+.yard .game-core .hand-toolbar .hand-hint,
+.yard-free-hint {
+  position: absolute;
+  bottom: 15px;
+  right: 16px;
+  background: var(--glass);
+  color: #efeee1;
+  padding: 8px 12px;
+  border-radius: 12px;
+  max-width: 24vw;
+  text-align: left;
+  font-size: 13px;
+  pointer-events: none;
+}
+.yard .game-core .hand-options {
+  display: flex;
+  position: absolute;
+  right: 16px;
+  bottom: 69px;
+  z-index: 4;
+  gap: 4px;
+}
+.yard .hand-options button {
+  background: var(--glass);
+  min-height: 37px;
+  border-radius: 10px;
+  color: #fff2d6;
+}
+/* The geometry is rendered in WebGL. These transparent native buttons
+   occupy the actual projected faces, including their perspective and tilt. */
+.yard .game-core .hand-scroll-wrap,
+.yard .game-core .hand-scroll,
+.yard .game-core .hand-fan {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  overflow: visible;
+  container-type: normal;
+  pointer-events: none;
+}
+.yard .game-core .hand-scroll-wrap {
+  z-index: 4;
+}
+.yard .game-core .hand-fan button.hand-card {
+  position: absolute;
+  left: var(--face-x);
+  top: var(--face-y);
+  width: var(--face-w, 0);
+  height: var(--face-h, 0);
+  clip-path: var(--face-shape);
+  border-radius: 0;
+  transform: none;
+  transition: none;
+  filter: none;
+  outline: none;
+  margin: 0;
+  min-width: 0;
+  bottom: auto;
+  pointer-events: auto;
+  z-index: auto;
+}
+.yard .game-core .hand-fan button.hand-card--focus {
+  z-index: 2;
+}
+.yard .hand-fan button.hand-card--gap::before {
+  content: none;
+}
+.yard[data-away] .game-core .hand-fan button.hand-card {
+  pointer-events: none;
+}
+.yard .hand-fan button.hand-card .card-art,
+.yard .drag-ghost[data-pickup] {
+  opacity: 0;
+  transition: none;
+  filter: none;
+}
+.yard .game-workspace > .chat,
+.yard .game-workspace > .chat:not(.chat--open) {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  z-index: 6;
+  border-radius: 15px;
+  background: var(--glass);
+  width: auto;
+  max-width: calc(100% - 28px);
+}
+.yard .game-workspace > .chat.chat--open {
+  width: min(326px, 90vw);
+  height: min(360px, 65dvh);
+  background: #142424fa;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.yard .game-workspace > .chat:not(.chat--open) .chat-toggle {
+  min-height: 42px;
+}
+.yard-view-tools {
+  display: flex;
+  position: absolute;
+  bottom: 71px;
+  left: 14px;
+  z-index: 3;
+  align-items: center;
+  border: 1px solid #fff2;
+  padding: 3px;
+  border-radius: 14px;
+  background: var(--glass);
+  gap: 1px;
+}
+.yard-view-tools button {
+  display: grid;
+  place-items: center;
+  background: none;
+  border: 0;
+  padding: 7px;
+  color: #f6ecd2;
+  border-radius: 10px;
+  touch-action: none;
+  user-select: none;
+}
+.yard-view-tools svg {
+  width: 19px;
+  height: 19px;
+}
+.yard-view-tools button:hover {
+  background: #fff2;
+}
+.yard-help {
+  position: absolute;
+  bottom: 125px;
+  left: 16px;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.4;
+  max-width: min(295px, 88vw);
+  padding: 14px;
+  border-radius: 14px;
+  background: #102126fa;
+  z-index: 6;
+}
+.yard-help b {
+  color: var(--gold);
+}
+.yard-return,
+.yard-free-hint {
+  display: none;
+}
+.yard[data-free] .yard-free-hint {
+  display: block;
+  top: 14px;
+  left: 50%;
+  translate: -50% 0;
+  bottom: auto;
+  right: auto;
+  max-width: 100%;
+}
+.yard[data-away] .yard-return {
+  display: block;
+  position: absolute;
+  z-index: 5;
+  bottom: 6%;
+  left: 50%;
+  translate: -50% 0;
+  border: 1px solid #ead3af;
+  border-radius: 15px;
+  padding: 11px 24px;
+  color: #ffdda0;
+  font-weight: 600;
+  background: var(--glass);
+}
+.yard[data-away] .yard-return {
+  bottom: 0;
+  border: 0;
+  padding: 0 0 calc(var(--dock) * 0.63);
+  background: transparent;
+  min-width: min(44vw, 435px);
+  color: white;
+  text-shadow:
+    0 1px 5px #000,
+    0 1px 3px #000;
+}
+.yard[data-away] .round-controls {
+  visibility: hidden;
+}
+.yard-lens {
+  position: absolute;
+  z-index: 8;
+  top: 14%;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  gap: 7px;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--glass);
+  pointer-events: none;
+  box-shadow: 0 8px 26px #0004;
+}
+.yard-lens .card-art {
+  width: clamp(72px, 10dvh, 118px);
+  height: auto;
+}
+.yard .pause-overlay {
+  z-index: 12;
+}
+.yard .table-offline {
+  z-index: 12;
+  bottom: 50%;
+  margin: auto;
+}
+@media (max-width: 850px), (max-height: 550px) {
+  .app-shell .game-main.yard {
+    --paper: clamp(46px, min(16vw, 11dvh), 78px);
+    --dock: calc(var(--paper) * var(--card-scale) * (1.24 + (var(--rows) - 1) * 0.69) + 8px);
+  }
+  .yard .game-core .round-controls {
+    width: 96%;
+    gap: 5px;
+  }
+  .yard .game-core .round-controls .button {
+    min-height: 44px;
+    font-size: 14px;
+    padding: 5px 10px;
+  }
+  .yard .game-core .hand-toolbar .hand-hint {
+    max-width: 82vw;
+    top: 8px;
+    bottom: auto;
+    right: auto;
+    left: 8px;
+    padding: 6px;
+    font-size: 11px;
+  }
+  .yard .game-core .felt .table-seats .table-seat {
+    max-width: 31vw;
+  }
+  .yard .table-seat .table-profile {
+    gap: 3px;
+    padding: 3px 5px;
+    border-radius: 9px;
+  }
+  .yard .table-seat .table-profile .avatar {
+    width: 23px;
+  }
+  .yard .table-profile-text strong,
+  .yard .table-profile-text > span {
+    font-size: 10px;
+  }
+  .yard .game-core .hand-options {
+    bottom: 7px;
+    right: 4px;
+    z-index: 5;
+  }
+  .yard .hand-options .sort-button {
+    font-size: 0;
+    gap: 0;
+    min-width: 37px;
+  }
+  .yard .game-workspace > .chat:not(.chat--open) .chat-toggle :is(strong, svg:last-child) {
+    display: none;
+  }
+  .yard .game-workspace > .chat,
+  .yard .game-workspace > .chat:not(.chat--open) {
+    left: 4px;
+    bottom: 6px;
+  }
+  .yard .game-workspace > .chat:not(.chat--open) .chat-toggle {
+    padding: 5px 8px;
+    min-height: 37px;
+  }
+  .yard .yard-view-tools {
+    left: 6px;
+    bottom: auto;
+    top: 32%;
+    padding: 2px;
+  }
+  .yard .yard-view-tools button {
+    padding: 8px;
+  }
+  .yard .yard-help {
+    bottom: auto;
+    top: 30%;
+    left: 10%;
+    pointer-events: none;
+  }
+  .yard .game-core .felt .table-pile > span {
+    font-size: 10px;
+    padding: 3px;
+  }
+  .yard .game-toolbar .status-chip,
+  .yard .game-toolbar button {
+    padding: 4px;
+    min-height: 30px;
+    font-size: 11px;
+  }
+}
+@media (max-width: 550px) {
+  .yard .game-core .hand-options > .icon-button {
+    display: none;
+  }
+  .yard .game-toolbar .end-tournament {
+    display: none;
+  }
+  .yard .table-seat .table-profile .bot-mark,
+  .yard .table-seat .table-profile strong small {
+    display: none;
+  }
+}
+@media (max-height: 550px) and (orientation: landscape) {
+  .app-shell .game-main.yard {
+    --dock: 4px;
+    --paper: clamp(38px, 11dvh, 60px);
+  }
+  .yard .game-core .round-controls {
+    width: 82%;
+    grid-template-columns: 1fr 54% 1fr;
+  }
+  .yard .game-core .round-controls > .seat--self {
+    display: none;
+  }
+  .yard .yard-view-tools {
+    top: auto;
+    bottom: 56px;
+  }
+  .yard .game-core .hand-toolbar .hand-hint {
+    display: none;
+  }
+}
+.yard .game-core .round-controls {
+  height: 46px;
+  bottom: calc(var(--dock) + 10px);
+}
+.yard .table-center .table-card .card-art {
+  pointer-events: none;
+}
+.yard .table-pile > span {
+  text-shadow: 0 1px 3px #000;
+}
+@media (max-aspect-ratio: 9/10) {
+  .yard .game-core .round-controls {
+    bottom: calc(var(--dock) + 1px);
+  }
+  .yard .game-core .felt .table-pile > span {
+    font-size: 0;
+    padding: 4px 6px;
+  }
+  .yard .game-core .felt .table-pile > span b {
+    font-size: 14px;
+    margin: 0;
+  }
+  .game-main.durak-main.yard .game-workspace > .chat {
+    left: 3px;
+    bottom: 7px;
+  }
+  .game-main.durak-main.yard .game-workspace > .chat--open {
+    width: min(310px, 95vw);
+    max-width: 95vw;
+    height: min(55dvh, 350px);
+  }
+}
+.yard-suit {
+  display: none;
+}
+.yard .table-pile .yard-suit {
+  display: inline-block;
+  vertical-align: middle;
+  width: 14px;
+  height: 14px;
+  margin-right: 4px;
+  color: #faf0df;
+}
+.yard .table-pile .yard-suit:is(.trump--hearts, .trump--diamonds) {
+  color: #ff948b;
+}
+.yard .table-pile > span {
+  white-space: nowrap;
+}
+.yard .game-core .felt .table-pile--deck:has(.stack-card--empty) .yard-suit {
+  width: 21px;
+  height: 21px;
+}
+/* The standard short-screen layout places the hand in a second grid column.
+   In the yard every overlay shares the canvas coordinates, even with chat open. */
+.game-main.durak-main.yard .game-workspace,
+.game-main.durak-main.yard .game-workspace .game-core {
+  display: block;
+  grid-area: auto;
+}
+.game-main.durak-main.yard .game-core .felt .table-seats {
+  display: contents;
+}
+.game-main.durak-main.yard .game-core .felt .table-seats .table-seat {
+  position: absolute;
+  translate: -50% -50%;
+  margin: 0;
+}
+.game-main.durak-main.yard .game-core .hand-scroll-wrap {
+  grid-area: auto;
+}
+@media (orientation: landscape) and (max-height: 550px) {
+  .game-main.durak-main.yard .game-core .felt .table-seats .table-seat {
+    max-width: 18vw;
+  }
+  .yard .game-core .round-controls {
+    width: 87%;
+  }
+  .yard .game-core .round-controls > .seat--self {
+    display: none;
+  }
+}
+
+@media (min-aspect-ratio: 108/100) {
+  .yard .game-core .round-controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    left: auto;
+    right: 16px;
+    translate: none;
+    bottom: max(123px, 16dvh);
+    height: auto;
+    width: 27vw;
+  }
+  .yard .game-core .round-controls > .seat--self {
+    order: -1;
+  }
+}
+@media (min-aspect-ratio: 108/100) and (max-height: 550px) {
+  .yard .game-core .round-controls {
+    right: 6px;
+    bottom: 54px;
+    width: 24vw;
+  }
+}
+@media (max-aspect-ratio: 108/100) {
+  .yard .game-core .round-controls {
+    width: 98%;
+    bottom: var(--packet-height, 23dvh);
+  }
+}

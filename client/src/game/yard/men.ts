@@ -1,0 +1,688 @@
+import { Group, Object3D, Vector3 } from 'three'
+import { MODELS, type ModelId } from '../../../../shared/game.js'
+import { Blocks, clamp, rad, random, Sculpture } from './mesh.js'
+
+// Swatches and proportions sculpted from the six references, in attachment order.
+// Widths are half widths in centimetres. The eyes are the origin of each head.
+const people = [
+  {
+    skin: 0xefba92,
+    tan: 0xc78766,
+    flush: 0xd99272,
+    hair: 0x9a7046,
+    low: 0x664630,
+    light: 0xc6975f,
+    eye: 0x674228,
+    coat: 0x254571,
+    trim: 0xffe6be,
+    cuff: 0x172d50,
+    pants: 0x4e5056,
+    brow: 0x724629,
+    half: 8.5,
+    jaw: 6.2,
+    chin: 11,
+    shoulder: 0.211,
+    height: 1.19,
+  },
+  {
+    skin: 0xc78e72,
+    tan: 0x99624d,
+    flush: 0xb17860,
+    hair: 0x825c48,
+    low: 0x644634,
+    light: 0xb58264,
+    eye: 0x374039,
+    coat: 0x405352,
+    trim: 0xe2e4d7,
+    cuff: 0x2a3739,
+    pants: 0x253032,
+    brow: 0x533627,
+    half: 8.9,
+    jaw: 7.6,
+    chin: 10,
+    shoulder: 0.218,
+    height: 1.168,
+  },
+  {
+    skin: 0xe1ad8c,
+    tan: 0xb27860,
+    flush: 0xcd8c74,
+    hair: 0x47312a,
+    low: 0x2a201f,
+    light: 0x614637,
+    eye: 0x4b3324,
+    coat: 0x312d2f,
+    trim: 0x58463a,
+    cuff: 0x201e21,
+    pants: 0x343238,
+    brow: 0x493128,
+    half: 9.1,
+    jaw: 7.1,
+    chin: 11,
+    shoulder: 0.228,
+    height: 1.18,
+  },
+  {
+    skin: 0xe7ae81,
+    tan: 0xac6f4a,
+    flush: 0xc48261,
+    hair: 0xb28755,
+    low: 0x75502f,
+    light: 0xe1b875,
+    eye: 0x719398,
+    coat: 0xeee9d9,
+    trim: 0x474348,
+    cuff: 0xd49d77,
+    pants: 0x283047,
+    brow: 0x654730,
+    half: 9,
+    jaw: 7.5,
+    chin: 11,
+    shoulder: 0.206,
+    height: 1.166,
+  },
+  {
+    skin: 0xe2a175,
+    tan: 0xac694a,
+    flush: 0xc67c5e,
+    hair: 0xe6b567,
+    low: 0xb47c3e,
+    light: 0xffdc92,
+    eye: 0x61929d,
+    coat: 0x252326,
+    trim: 0x514b44,
+    cuff: 0x15161a,
+    pants: 0xffedd2,
+    brow: 0x8c562b,
+    half: 9.6,
+    jaw: 8.3,
+    chin: 10,
+    shoulder: 0.236,
+    height: 1.18,
+  },
+  {
+    skin: 0xe9a683,
+    tan: 0xb87159,
+    flush: 0xcf7c66,
+    hair: 0x898077,
+    low: 0x564f49,
+    light: 0xc5b6a4,
+    eye: 0x6e5137,
+    coat: 0xe42f22,
+    trim: 0x79778a,
+    cuff: 0xb3221d,
+    pants: 0x454954,
+    brow: 0x755347,
+    half: 9.4,
+    jaw: 7.4,
+    chin: 10,
+    shoulder: 0.22,
+    height: 1.168,
+  },
+]
+type Person = (typeof people)[number]
+const leftRight = [-1, 1]
+function group(name: string, parent?: Object3D) {
+  const part = new Group()
+  part.name = name
+  parent?.add(part)
+  return part
+}
+function sculpture(m: number, p: Person, lite: boolean) {
+  const b = new Blocks(),
+    grid = new Sculpture(),
+    rng = random(32 + m)
+  const messy = m === 3,
+    cap = m === 2,
+    old = m === 5
+  const sidePart = m === 0 || m === 4
+  const bald = m === 1
+  const fuzz = () => (lite ? p.hair : rng() < 0.18 ? p.light : rng() < 0.3 ? p.low : p.hair)
+  for (let y = -p.chin; y <= 12; y++) {
+    const bottom = y + p.chin
+    const width =
+      (y < -3 ? p.jaw + ((p.half - p.jaw) * (y + p.chin)) / (p.chin - 3) : p.half) -
+      Math.max(0, 2 - bottom) * 1.6 -
+      Math.max(0, y - 6) ** 2 * 0.14
+    for (let x = -13; x < 13; x++) {
+      const a = Math.abs(x + 0.5)
+      if (a > width) continue
+      const front = Math.round(
+        9 -
+          Math.max(0, a - 4) ** 1.5 * 0.23 -
+          (y === 0 ? 1 : 0) -
+          Math.max(0, y - 5) ** 2 * 0.11 -
+          (bottom === 0 ? 1 : 0)
+      )
+      const back = Math.round(-11 + (a / width) ** 3 * 4 + Math.max(0, y - 6) ** 2 * 0.12 + Math.max(0, -y - 3) * 1.8)
+      for (let z = back; z < front; z++) {
+        const temple = a > width - 1.6 && z < 4
+        const hair =
+          !bald &&
+          (old
+            ? z < (a > 7 ? 3 : -4) && y > 1 + (z > 0 ? 2 : 0)
+            : y >= (sidePart ? (m === 4 ? 6 : 5) : 6) + Math.floor(a / 6) || (y > -2 && temple) || (z < -5 && y > -5))
+        const beard = messy && (y <= -7 || (y <= -4 && a > 4) || (temple && y < 0))
+        let col = hair
+          ? p.hair
+          : beard
+            ? 0x997054
+            : y < -8 || a > width - 1.1
+              ? p.tan
+              : y <= -1 && y >= -3 && a > 3
+                ? p.flush
+                : p.skin
+        if (!lite && z === front - 1 && beard) col = rng() < 0.45 ? 0x684933 : 0x976749
+        if (hair && (z === front - 1 || a > width - 1 || z === back)) col = fuzz()
+        grid.put(x, y, z, col)
+      }
+    }
+  }
+  if (cap) {
+    for (let y = 1; y <= 17; y++)
+      for (let x = -13; x < 13; x++)
+        for (let z = -14; z < 13; z++) {
+          const a = Math.abs(x + 0.5)
+          if (
+            (a / 12.7) ** 3 + (Math.abs(z + 1) / 13.5) ** 3 > 1 ||
+            (y < 6 && z > 2) ||
+            (y < 4 && z > 0) ||
+            (y > 15 && (a > 11 - (y - 15) * 2 || Math.abs(z) > 12 - (y - 15) * 2))
+          )
+            continue
+          const edge = a >= 10 || z >= 10 || z <= -12 || y === 17
+          grid.put(x, y, z, y === 6 || (z === 9 && y < 10) ? p.low : edge && rng() < 0.19 ? fuzz() : p.hair)
+        }
+  }
+  if (sidePart || messy) {
+    for (let x = -10; x < 10; x++)
+      for (let z = -11; z <= 9; z++) {
+        const dx = x + 0.5,
+          d = (dx / 10.2) ** 2 + ((z + 1) / 11.5) ** 2
+        if (d > 1.03) continue
+        const cut = m === 4 ? 1 : 0
+        const y0 = Math.floor(6 + cut + Math.abs(dx) * 0.14 - rng() * (messy ? 3 : 1.3))
+        const y1 = Math.floor(12 - cut * 2 - d * 3 + (messy ? 3 * rng() : rng()) + (m === 0 && x < 0 ? 0.85 : 0))
+        const f = messy || rng() < 0.35 ? fuzz() : p.hair
+        for (let y = y0; y <= y1; y++) grid.put(x, y, z, f)
+      }
+    if (messy)
+      for (let j = 0; j < 68; j++) {
+        const s = j % 2 ? 1 : -1,
+          z = Math.floor(rng() * 18) - 10,
+          y = 4 + Math.floor(rng() * 7),
+          color = fuzz()
+        for (let t = 0; t < 4; t++) grid.put(s * (7 + t), y + Math.floor(t / 2), z + t, color)
+      }
+  }
+  grid.build(b)
+  const box = b.box.bind(b)
+  const eyes = group('Eyes')
+  const pupil = new Blocks()
+  const spacing = m === 4 ? 0.039 : m === 0 ? 0.033 : 0.036
+  for (const s of leftRight) {
+    const x = s * spacing
+    box(s * (p.half * 0.01 + 0.003), -0.018, 0.002, 0.025, 0.048, 0.03, p.flush)
+    box(s * (p.half * 0.01 + 0.011), -0.017, 0.017, 0.013, 0.027, 0.008, p.tan)
+    box(s * (p.half * 0.01 + 0.007), -0.034, 0.015, 0.013, 0.014, 0.014, p.skin)
+    // Eye sockets, lids, brow ridge and crow's feet.
+    box(x, 0.002, 0.087, 0.052, 0.029, 0.012, messy ? 0x925641 : p.tan)
+    pupil.box(x, -0.001, 0.095, 0.041, old ? 0.011 : 0.016, 0.007, 0xffebcc)
+    box(x, 0.009, 0.097, 0.042, 0.005, 0.006, p.low)
+    pupil.box(x, 0, 0.1, 0.015, old ? 0.011 : 0.016, 0.006, p.eye)
+    pupil.box(x, 0, 0.104, 0.008, 0.013, 0.004, 0x211c23)
+    if (!lite) pupil.box(x - 0.003, 0.004, 0.106, 0.004, 0.004, 0.002, 0xfffce0)
+    const rise = old || cap || messy ? -0.004 : 0.006
+    box(x - s * 0.01, 0.021, 0.097, 0.03, 0.01, 0.012, p.brow)
+    box(x + s * 0.014, 0.021 + rise, 0.095, 0.021, 0.008, 0.012, p.brow)
+    box(x + s * 0.026, 0.018 + rise, 0.09, 0.009, 0.007, 0.01, p.brow)
+    box(x, -0.017, 0.09, 0.038, 0.006, 0.007, messy ? 0x945844 : p.tan)
+    if ((old || messy || m === 4) && !lite) {
+      box(x + s * 0.026, -0.01, 0.087, 0.015, 0.004, 0.006, p.tan)
+      box(x + s * 0.012, -0.025, 0.09, 0.017, 0.005, 0.006, p.flush)
+      box(s * 0.028, -0.051, 0.093, 0.008, 0.014, 0.006, p.tan)
+    }
+  }
+  eyes.add(pupil.mesh('Iris'))
+  // Nasal bridge, lobule and alae project beyond the cheek in profile.
+  const length = m === 0 ? 0.045 : old ? 0.031 : 0.034
+  box(0, -0.009, 0.095, 0.019, 0.052, 0.02, p.skin)
+  box(0, -0.025, 0.1, 0.024, 0.031, length, p.skin)
+  box(0, -0.033, 0.108, old ? 0.038 : 0.031, 0.017, length, p.flush)
+  box(0, -0.044, 0.105, 0.032, 0.006, 0.022, p.tan)
+  for (const s of leftRight) {
+    box(0.016 * s, -0.037, 0.101, 0.012, 0.014, 0.018, p.flush)
+    box(0.013 * s, -0.043, 0.11, 0.008, 0.005, 0.009, 0x844732)
+  }
+  const mouth = m === 4 ? 0.021 : old ? 0.033 : 0.027
+  box(0, -0.066, 0.093, mouth * 2, cap || messy ? 0.018 : 0.007, 0.01, 0x642e29)
+  box(0, -0.074, 0.095, mouth * 1.52, 0.007, 0.009, 0xb06956)
+  if (cap) box(0, -0.062, 0.099, 0.042, 0.008, 0.008, 0xffe8c1)
+  if (old || cap) for (const s of leftRight) box(s * mouth, -0.061, 0.096, 0.011, 0.008, 0.006, 0x783c31)
+  if (m === 0 || messy) {
+    for (const s of leftRight) {
+      box(0.014 * s, -0.055, 0.099, 0.028, messy ? 0.014 : 0.009, 0.009, messy ? 0x856042 : p.low)
+      box(0.03 * s, -0.059, 0.095, 0.01, 0.009, 0.006, p.low)
+    }
+  }
+  if (messy) box(0, -0.087, 0.093, 0.03, 0.011, 0.01, 0x76513b)
+  if (m === 0 && !lite) {
+    for (let i = -4; i <= 4; i++)
+      box(i * 0.017, 0.069 + 0.006 * Math.abs(i), 0.091, 0.018, 0.031, 0.013, i % 3 ? p.hair : p.light)
+  }
+  if (old || bald) {
+    if (old) {
+      box(0.005, 0.046, 0.09, 0.082, 0.004, 0.004, p.flush)
+      box(-0.003, 0.061, 0.088, 0.061, 0.004, 0.004, p.flush)
+      for (const s of leftRight)
+        for (let j = 0; j < 5; j++)
+          box((0.089 - 0.007 * j) * s, 0.043 + j * 0.014, -0.006, 0.017, 0.017, 0.112, j % 2 ? p.hair : p.light)
+    }
+    if (bald) {
+      box(0, 0.01, 0.111, 0.169, 0.012, 0.011, 0xd1d7cf)
+      for (const s of leftRight) {
+        box(0.045 * s, 0.001, 0.109, 0.071, 0.036, 0.014, 0x121f25)
+        box(0.043 * s, -0.018, 0.11, 0.052, 0.012, 0.012, 0x15222a)
+        box(0.042 * s, 0.017, 0.117, 0.07, 0.007, 0.008, 0xbfcacf)
+        box(0.09 * s, 0.009, 0.057, 0.01, 0.013, 0.11, 0x232e31)
+        box(0.06 * s, 0.008, 0.118, 0.023, 0.005, 0.003, 0x527080)
+        box(0.046 * s, 0.002, 0.118, 0.012, 0.006, 0.003, 0x415962)
+      }
+    }
+  }
+  if (old) {
+    for (const s of leftRight) {
+      box(s * 0.089, 0.047, 0.034, 0.013, 0.043, 0.039, p.hair)
+      box(s * 0.085, 0.054, 0.058, 0.009, 0.035, 0.01, p.light)
+      box(s * 0.078, 0.077, 0.047, 0.011, 0.029, 0.028, p.hair)
+    }
+  }
+  const head = group('Head')
+  head.add(b.mesh('Face'), eyes)
+  head.scale.setScalar(1.13)
+  group('Chin', head).position.set(0, -p.chin * 0.01, 0.083)
+  return { head, eyes }
+}
+
+function torso(m: number, p: Person, lite: boolean) {
+  const b = new Blocks(),
+    box = b.box.bind(b)
+  const width = p.shoulder * 1.75,
+    shirt = [0x15463b, 0x435655, 0x484441, 0xede8d9, 0x241d21, 0xede6d9][m]
+  box(0, 0.76, 0, width, 0.46, 0.248, shirt)
+  box(0, 0.95, 0, width + 0.04, 0.102, 0.214, p.coat)
+  box(0, 1.005, 0, 0.28, 0.036, 0.185, p.coat)
+  box(0, 0.666, 0.01, width - 0.03, 0.21, 0.254, shirt, 0.85)
+  box(0, 0.568, 0.021, width, 0.043, 0.249, p.cuff)
+  if (m === 3) {
+    box(0, 0.79, 0.023, width, 0.24, 0.25, p.coat)
+    box(0, 0.754, 0.04, width - 0.03, 0.12, 0.246, p.coat)
+    box(0, 0.999, 0, 0.335, 0.06, 0.221, p.skin)
+    box(0, 0.958, 0.122, 0.157, 0.088, 0.018, p.skin)
+    for (const s of leftRight) {
+      box(0.124 * s, 0.996, 0.003, 0.055, 0.087, 0.241, p.coat)
+      for (let i = 0; i < 5; i++) box(s * (0.087 - i * 0.017), 0.995 - 0.02 * i, 0.137, 0.02, 0.025, 0.012, p.trim)
+    }
+    box(0, 0.909, 0.137, 0.044, 0.014, 0.015, p.trim)
+    for (let j = 0; j < 3; j++) box(0.01 * j, 0.7 + j * 0.032, 0.167 - j * 0.008, 0.18, 0.009, 0.008, 0xd1c7b5)
+  } else if (m === 1) {
+    box(0, 0.999, 0, 0.205, 0.107, 0.223, p.cuff)
+    box(0, 0.798, 0.128, 0.012, 0.447, 0.009, p.cuff)
+    box(0, 0.995, 0.135, 0.015, 0.035, 0.01, 0xb8bbba)
+    box(-0.115, 0.897, 0.129, 0.054, 0.021, 0.006, 0x6392a6)
+    box(-0.115, 0.899, 0.134, 0.05, 0.005, 0.005, 0xc0caca)
+    for (const s of leftRight) box(0.128 * s, 0.65, 0.131, 0.068, 0.018, 0.02, p.cuff)
+  } else {
+    if (m === 0) {
+      for (let i = -6; i <= 6; i++)
+        for (let j = 0; j < 11; j++) {
+          const a = Math.abs(i % 6),
+            diamond = Math.abs(Math.min(a, 6 - a) - 1.5) + Math.abs(j - 5)
+          const col =
+            j === 1 || j === 9 || j === 5 || j === 3 || j === 7
+              ? diamond > 3 && j >= 3 && j <= 7
+                ? 0x232323
+                : p.trim
+              : 0x242526
+          if ((j >= 3 && j <= 7) || (j % 2 && i % 2 === 0))
+            box(i * 0.016, 0.666 + j * 0.026, 0.135, 0.016, 0.026, 0.008, col)
+        }
+      for (let i = -12; i <= 12; i++) {
+        const n = Math.abs((Math.abs(i) % 10) - 5)
+        for (const s of leftRight) box(i * 0.009, 0.795 + s * n * 0.013, 0.142, 0.011, 0.022, 0.005, 0x171f20)
+      }
+      box(0, 0.966, 0.121, 0.092, 0.063, 0.029, 0x177797)
+    }
+    if (m === 2) {
+      box(0, 0.962, 0.124, 0.23, 0.087, 0.027, 0x292a2a)
+      for (const s of leftRight)
+        for (let i = 0; i < 7; i++)
+          box(s * (0.081 - 0.012 * i), 0.926 - 0.018 * i, 0.143, 0.024, 0.026, 0.012, 0x99978f)
+    }
+    if (m === 5) {
+      for (let i = -4; i <= 4; i++)
+        for (let j = 0; j < 13; j++)
+          box(
+            i * 0.026,
+            0.635 + j * 0.028,
+            0.132,
+            0.026,
+            0.028,
+            0.012,
+            i % 2 ? (j % 2 ? 0x222942 : 0x646977) : j % 2 ? 0x868492 : 0xffedd5
+          )
+      box(0, 0.954, 0.14, 0.08, 0.096, 0.012, p.skin)
+    }
+    for (const s of leftRight) {
+      const span = m === 4 ? 0.15 : 0.102
+      box(s * (width / 2 - 0.031), 0.776, 0.012, 0.112, 0.424, 0.289, p.coat)
+      box(s * (width / 2 - span / 2 + 0.011), 0.754, 0.138, span, 0.392, 0.06, p.coat)
+      box(s * (width / 2 - 0.018), 0.597, 0.139, 0.065, 0.037, 0.067, p.cuff)
+      for (let i = 0; i < 6; i++) {
+        const x = s * (0.084 + i * 0.016)
+        box(
+          x,
+          1.014 - i * 0.019,
+          0.119,
+          m === 0 ? 0.066 : 0.044,
+          0.069,
+          0.12,
+          m === 0 ? p.trim : m === 5 ? 0x686477 : p.trim
+        )
+        if (m === 0 && !lite) box(x, 0.99 - i * 0.018, 0.184, 0.023, 0.034, 0.017, 0xdbc69e)
+        if (m === 2) box(x, 0.79 + i * 0.021, 0.174, 0.059, 0.047, 0.03, p.cuff)
+        if (m === 5 || m === 0)
+          box(s * (0.029 + i * 0.009), 0.92 + i * 0.017, 0.151, 0.033, 0.036, 0.027, m === 5 ? 0x313650 : shirt)
+      }
+      if (!lite)
+        for (let j = 0; j < 4; j++)
+          box(s * (width / 2 - span + 0.015), 0.68 + j * 0.078, 0.169, 0.011, 0.013, 0.009, 0xb39c78)
+    }
+  }
+  return b.mesh('Jacket')
+}
+
+function lower(m: number, p: Person, lite: boolean) {
+  const b = new Blocks(),
+    box = b.box.bind(b)
+  box(0, 0.512, 0, 0.33, 0.15, 0.25, p.pants)
+  for (const s of leftRight) {
+    box(s * 0.126, 0.522, 0.163, 0.152, 0.147, 0.427, p.pants)
+    box(s * 0.14, 0.289, 0.363, 0.133, 0.468, 0.145, p.pants)
+    box(s * 0.14, 0.103, 0.365, 0.129, 0.05, 0.15, p.pants, 0.7)
+    if (m === 4 || m === 1)
+      for (let i = 0; i < 3; i++) {
+        box(s * 0.208, 0.292, 0.34 + 0.024 * i, 0.009, 0.448, 0.01, m === 4 ? p.coat : p.trim)
+        box(s * 0.204, 0.545 - i * 0.018, 0.167, 0.008, 0.01, 0.404, m === 4 ? p.coat : p.trim)
+      }
+    box(s * 0.14, 0.064, 0.412, 0.139, 0.089, 0.242, m === 4 ? 0xfef1d4 : 0x262326)
+    box(s * 0.14, 0.022, 0.42, 0.144, 0.037, 0.271, m === 4 ? 0xd9c5a1 : 0x161519)
+    if (!lite) for (let j = 0; j < 3; j++) box(s * 0.14, 0.11, 0.438 + j * 0.022, 0.088, 0.008, 0.01, 0xc5b9ab)
+  }
+  return b.mesh('Legs')
+}
+
+function sleeve(id: ModelId, side: number, upper: boolean, lite: boolean) {
+  const m = MODELS.indexOf(id),
+    p = people[m],
+    bare = m === 3
+  const b = new Blocks(),
+    box = b.box.bind(b)
+  const color = bare ? p.skin : p.coat
+  const width = (upper ? 0.126 : 0.108) * (bare ? 0.81 : 1)
+  // Each sleeve is a unit rod along local +Y. Scale between joints at runtime.
+  box(0, 0.49, 0, width, 1, width, color)
+  box(0, 0.15, 0, width + 0.012, 0.29, width + 0.009, color)
+  box(0, 0.92, 0, width * 0.93, 0.25, width * 0.95, upper || bare ? color : p.cuff)
+  if (!lite && !bare)
+    for (let i = 0; i < 3; i++) box(0, 0.32 + i * 0.18, 0.002, width + 0.006, 0.04, width + 0.009, p.coat, 0.78)
+  if (m === 1) for (let i = -1; i <= 1; i++) box(side * (width / 2 + 0.008), 0.49, 0.02 * i, 0.007, 0.99, 0.009, p.trim)
+  if (!upper && m === 0) box(0, 0.888, 0, 0.114, 0.046, 0.114, 0x28604d)
+  if (!upper && m === 5) box(0, 0.905, 0, 0.114, 0.048, 0.114, 0x8a8684)
+  return b.mesh(upper ? 'UpperArm' : 'Forearm')
+}
+export function forearm(id: ModelId, side: number, lite: boolean) {
+  return sleeve(id, side, false, lite)
+}
+export function armParts(id: ModelId, side: number, lite = false) {
+  const p = people[MODELS.indexOf(id)]
+  const palm = new Blocks(),
+    digits = new Blocks()
+  palm.box(0, 0, 0.011, 0.084, 0.045, 0.093, p.skin)
+  palm.box(0, -0.015, 0.009, 0.079, 0.023, 0.072, p.tan)
+  palm.box(-side * 0.045, 0.005, 0.05, 0.027, 0.031, 0.065, p.skin)
+  palm.box(-side * 0.046, 0.016, 0.074, 0.024, 0.015, 0.02, 0xffd6b3)
+  for (let j = 0; j < 4; j++) {
+    const x = (j - 1.5) * 0.021 * side,
+      d = [0.055, 0.064, 0.057, 0.043][j]
+    digits.box(x, 0, d * 0.45, 0.019, 0.025, d, p.skin)
+    digits.box(x, -0.011, d, 0.018, 0.031, 0.022, p.flush)
+    if (!lite) digits.box(x, 0.005, d - 0.003, 0.013, 0.008, 0.015, 0xffd2b0)
+  }
+  const wrist = group(side === 1 ? 'LeftWrist' : 'RightWrist')
+  const fingers = digits.mesh('Fingers')
+  fingers.position.set(0, 0.006, 0.05)
+  wrist.add(palm.mesh('Palm'), fingers)
+  return { upper: sleeve(id, side, true, lite), lower: forearm(id, side, lite), wrist, fingers }
+}
+const up = new Vector3(0, 1, 0)
+export function segment(part: Object3D, from: Vector3, to: Vector3) {
+  const axis = new Vector3().subVectors(to, from)
+  part.position.copy(from)
+  part.scale.y = axis.length()
+  part.quaternion.setFromUnitVectors(up, axis.normalize())
+}
+export interface Angles {
+  yaw: number
+  pitch: number
+  roll: number
+}
+export const neutral: Angles = { yaw: 0, pitch: -17, roll: 0 }
+export function man(id: ModelId, lite = false) {
+  const m = MODELS.indexOf(id),
+    p = people[m]
+  const root = group(id),
+    pelvis = group('Pelvis', root),
+    spine = group('Spine', pelvis)
+  const chest = group('Chest', spine),
+    neck = group('Neck', chest)
+  const { head, eyes } = sculpture(m, p, lite)
+  const neckMesh = new Blocks()
+  neckMesh.box(0, -0.035, 0, 0.128, 0.135, 0.128, p.tan)
+  neck.add(neckMesh.mesh('Nape'), head)
+  neck.position.set(0, p.height - 0.096, 0.019)
+  head.position.set(0, 0.096, 0.006)
+  pelvis.add(lower(m, p, lite))
+  chest.add(torso(m, p, lite))
+  const arms = leftRight.map((side) => {
+    const arm = armParts(id, side, lite)
+    const g = group(side === 1 ? 'Left' : 'Right', root)
+    g.add(arm.upper, arm.lower, arm.wrist)
+    return arm
+  })
+  arms[1].wrist.name = 'EmptyLeftWrist'
+  const holdingWrist = group('LeftWrist', root)
+  const fan = group('FanGrip', holdingWrist)
+  fan.position.set(-0.037, 0.048, 0.106)
+  group('FreeGrip', arms[0].wrist).position.set(0, 0.016, 0.084)
+  // Seen from across the table, the curled fingers are on the backs of
+  // the cards. The thumb and palm stay on the player's side. The packet
+  // occupies only |z| < 6 mm, with its lowest corner above y = -59 mm.
+  const holding = new Blocks()
+  holding.box(0.019, -0.045, -0.047, 0.082, 0.065, 0.066, p.skin)
+  holding.box(0.026, -0.058, -0.064, 0.071, 0.054, 0.064, p.tan)
+  holding.box(-0.013, -0.012, -0.021, 0.028, 0.058, 0.024, p.skin)
+  holding.box(-0.016, 0.016, -0.02, 0.024, 0.026, 0.023, p.flush)
+  holding.box(0.008, -0.072, -0.009, 0.078, 0.024, 0.061, p.skin)
+  for (let i = 0; i < 4; i++) {
+    const x = (i - 1.5) * 0.019 + 0.008,
+      y = [-0.006, -0.003, -0.009, -0.018][i]
+    holding.box(x, (y - 0.075) / 2, 0.021, 0.018, 0.075 + y, 0.022, p.skin)
+    holding.box(x, y, 0.019, 0.017, 0.024, 0.021, p.flush)
+    holding.box(x, y + 0.002, 0.03, 0.013, 0.013, 0.003, 0xffd5b1)
+  }
+  fan.add(holding.mesh('Curled fingers'))
+  fan.rotation.set(0.095, -0.16, -0.115, 'YXZ')
+  const grip = new Vector3()
+  function pose(a: Angles, look: Angles, bodyYaw: number, t: number, reach = 0, rest = false, sweep = 0) {
+    const y = (clamp(Math.abs(bodyYaw) - 30, 0, 75) / 3) * Math.sign(bodyYaw)
+    const breath = Math.sin(t * 1.62 + m) * 0.003
+    chest.position.y = breath
+    chest.rotation.y = -y * rad
+    const turn = a.yaw - y
+    neck.rotation.set(-a.pitch * rad * 0.28, -turn * rad * 0.31, 0, 'YXZ')
+    head.rotation.set(-a.pitch * rad * 0.72, -turn * rad * 0.69, a.roll * rad, 'YXZ')
+    eyes.position.set(
+      clamp((look.yaw - a.yaw) * -0.00051, -0.009, 0.009),
+      clamp((look.pitch - a.pitch) * 0.0004, -0.004, 0.004),
+      0
+    )
+    eyes.visible = !t || (t + m * 0.77) % (3.19 + m * 0.21) > 0.135
+    for (let j = 0; j < 2; j++) {
+      const side = leftRight[j],
+        arm = arms[j],
+        move = j === 0 ? reach : 0
+      const shoulder = new Vector3(side * p.shoulder, 0.94, 0).applyQuaternion(chest.quaternion).add(chest.position)
+      const hand = arm.wrist.position
+      hand.set(
+        side * (j ? 0.088 : 0.185) + sweep * move,
+        (j ? 0.889 : 0.805) + move * 0.095 + (rest ? -0.093 : breath),
+        (rest ? 0.173 : j ? 0.251 : 0.293) + move * 0.258
+      )
+      // Two bone IK, pole on the outside of the ribcage, anchored pelvis and grip.
+      const dir = hand.clone().sub(shoulder),
+        d = dir.length()
+      dir.normalize()
+      const pole = new Vector3(side * 0.43, -1, -0.28)
+      pole.addScaledVector(dir, -pole.dot(dir)).normalize()
+      const elbow = shoulder
+        .clone()
+        .lerp(hand, 0.52)
+        .addScaledVector(pole, Math.sqrt(Math.max(0.001, 0.295 ** 2 - (d / 2) ** 2)))
+      elbow.y = Math.max(0.65, elbow.y)
+      segment(arm.upper, shoulder, elbow)
+      segment(arm.lower, elbow, hand)
+      arm.wrist.rotation.set(j ? -0.53 : 0.15, -side * (j ? 0.56 : 0.19), j ? -0.72 : 0.16)
+      arm.fingers.rotation.x = 0.14 + (j ? 0.62 : 0.35) + Math.sin(t * 2.35 + j) * 0.04 - move * 0.52
+    }
+    fan.visible = !rest
+    arms[1].wrist.visible = rest
+    holdingWrist.position.copy(arms[1].wrist.position)
+    grip.copy(fan.position).add(holdingWrist.position)
+  }
+  pose(neutral, neutral, 0, 0)
+  return { root, head, eyes, fan, pose, grip, height: p.height }
+}
+
+// Left hand viewed from the player's eyes. The palm and fingers run behind
+// the packet, while the two thumb joints pinch the front of the bottom edge.
+// Positions here are in card widths, relative to the centre of the pinch.
+export function cardGrip(id: ModelId) {
+  const p = people[MODELS.indexOf(id)]
+  const grip = new Group()
+  const rear = group('Behind the cards', grip)
+  const front = group('Across the cards', grip)
+  const back = new Blocks()
+  back.box(-0.13, -0.17, -0.41, 0.83, 0.49, 0.3, p.skin)
+  back.box(-0.2, -0.26, -0.35, 0.67, 0.4, 0.32, p.tan)
+  back.box(-0.4, -0.23, -0.33, 0.5, 0.38, 0.38, p.skin)
+  for (let i = 0; i < 4; i++) {
+    const x = i * 0.176 - 0.19,
+      y = [0.33, 0.41, 0.35, 0.24][i]
+    back.box(x, y * 0.43, -0.35, 0.172, y + 0.16, 0.17, p.skin)
+    back.box(x, y, -0.33, 0.157, 0.16, 0.154, p.flush)
+    back.box(x, y + 0.07, -0.31, 0.127, 0.087, 0.132, p.skin)
+  }
+  const palm = back.mesh('Holding palm')
+  palm.rotation.z = 0.31
+  rear.add(palm)
+  // Route the connection around the bottom edge of even the most tilted card.
+  const heel = new Blocks()
+  heel.box(-0.355, -0.584, 0, 0.47, 0.147, 1, p.tan)
+  const bridge = heel.mesh('Heel of the hand')
+  grip.add(bridge)
+  const pad = new Blocks()
+  pad.box(-0.37, -0.43, 0.123, 0.393, 0.31, 0.217, p.skin)
+  pad.box(-0.279, -0.366, 0.122, 0.322, 0.24, 0.207, p.skin)
+  pad.box(-0.407, -0.545, 0.112, 0.316, 0.145, 0.18, p.tan)
+  front.add(pad.mesh('Thenar'))
+  const base = new Blocks()
+  base.box(-0.25, 0, 0, 0.54, 0.245, 0.22, p.skin)
+  base.box(-0.28, -0.078, 0, 0.46, 0.141, 0.184, p.tan)
+  base.box(-0.073, 0.018, 0, 0.215, 0.228, 0.226, p.skin)
+  const knuckle = base.mesh('Thumb base')
+  knuckle.position.set(-0.04, -0.026, 0.127)
+  knuckle.rotation.z = 0.71
+  front.add(knuckle)
+  const tip = new Blocks()
+  tip.box(0.098, 0, 0, 0.236, 0.214, 0.201, p.skin)
+  tip.box(0.225, 0.002, 0, 0.095, 0.189, 0.178, p.skin)
+  tip.box(0.272, 0.006, 0, 0.047, 0.144, 0.139, p.flush)
+  tip.box(0.143, -0.081, 0, 0.221, 0.062, 0.157, p.flush)
+  tip.box(0.173, 0.025, 0.104, 0.143, 0.122, 0.021, 0xffd0ac)
+  tip.box(0.174, 0.022, 0.117, 0.112, 0.114, 0.008, 0xffddbc)
+  tip.box(0.243, 0.024, 0.105, 0.017, 0.101, 0.017, 0xffe6c6)
+  const thumb = tip.mesh('Thumb pad')
+  thumb.position.set(-0.06, -0.019, 0.114)
+  thumb.rotation.z = 0.37
+  front.add(thumb)
+  function pinch(backDepth: number, frontDepth: number) {
+    rear.position.z = -backDepth
+    front.position.z = frontDepth
+    bridge.position.z = (frontDepth - backDepth) / 2 - 0.09
+    bridge.scale.z = 0.45 + frontDepth + backDepth
+  }
+  return { grip, thumb, pinch }
+}
+
+// A separate wrist joint in bench coordinates. The palm, relaxed thumb and
+// fingertips share the tabletop as their contact plane (local y = 0).
+export function restingRightArm(id: ModelId, lite: boolean) {
+  const p = people[MODELS.indexOf(id)]
+  const root = group('Right arm at table')
+  const wrist = group('RightWrist', root)
+  const fingers = group('Fingers', wrist)
+  const sleeve = forearm(id, -1, lite)
+  root.add(sleeve)
+  const palm = new Blocks()
+  palm.box(0, 0.019, -0.034, 0.083, 0.038, 0.077, p.skin)
+  palm.box(0, 0.019, 0.003, 0.071, 0.036, 0.057, p.skin)
+  palm.box(0, 0.024, 0.022, 0.074, 0.042, 0.044, p.skin)
+  palm.box(0, 0.041, -0.028, 0.066, 0.013, 0.067, p.skin)
+  palm.box(0.002, 0.006, -0.038, 0.085, 0.012, 0.056, p.tan)
+  palm.frame(-0.039, -0.03, 0.68)
+  palm.box(0, 0.015, -0.015, 0.031, 0.03, 0.051, p.skin)
+  palm.frame(-0.064, -0.057, 0.3)
+  palm.box(0, 0.012, -0.018, 0.024, 0.024, 0.043, p.skin)
+  palm.box(0, 0.022, -0.028, 0.017, 0.007, 0.017, 0xffd5ad)
+  wrist.add(palm.mesh('Palm at rest'))
+  const digits = new Blocks()
+  for (let i = 0; i < 4; i++) {
+    const len = [0.071, 0.078, 0.069, 0.055][i]
+    const x = (i - 1.5) * 0.021
+    digits.frame(x, -0.063, [0.15, 0.036, -0.05, -0.21][i])
+    digits.box(0, 0.016, -len * 0.24, 0.019, 0.031, len * 0.59, p.skin)
+    digits.box(0, 0.013, -len * 0.64, 0.0185, 0.026, len * 0.35, p.skin)
+    digits.box(0, 0.01, -len * 0.91, 0.0175, 0.02, len * 0.25, p.flush)
+    digits.box(0, 0.021, -len * 0.895, 0.013, 0.004, len * 0.175, 0xffd5b1)
+    digits.box(0, 0.032, 0, 0.017, 0.013, 0.026, p.skin)
+  }
+  fingers.add(digits.mesh('Relaxed fingers'))
+  const contact = new Blocks()
+  contact.box(0, 0, -0.038, 0.095, 0.0004, 0.115, 0x1e3b51)
+  for (let i = 0; i < 4; i++) contact.box((i - 1.5) * 0.025, 0, -0.105, 0.024, 0.0004, 0.058, 0x1e3b51)
+  const shadow = contact.mesh('Contact shadow')
+  root.add(shadow)
+  function rest(aspect: number) {
+    wrist.position.set(clamp(aspect * 0.433, 0.125, 0.342), 0.758, 0.544)
+    wrist.rotation.y = 0.34
+    shadow.position.copy(wrist.position)
+    shadow.position.y += 0.00055
+    shadow.position.x += 0.004
+    shadow.rotation.copy(wrist.rotation)
+    const cuff = wrist.position.clone().add(new Vector3(0.01, 0.044, 0.036))
+    segment(sleeve, cuff.clone().add(new Vector3(0.119, 0.004, 0.314)), cuff)
+    sleeve.scale.x = sleeve.scale.z = 0.82
+  }
+  return { root, rest, wrist, fingers }
+}

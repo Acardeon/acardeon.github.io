@@ -4,10 +4,11 @@ import { useReducedMotion } from 'framer-motion'
 import type { Card, CardId, GameView } from '../../../shared/game.js'
 import { useSettings } from '../stores/settings.js'
 import { CardFace } from './CardFace.js'
+import { projectedFace, releasePoint, tabletop, type Point2 } from './yard/hit.js'
 import { defenseDrop } from './defenseDrop.js'
 import { touchIntent, touchRow } from './hand.js'
 
-type Slot = { card: Card; rect: DOMRect }
+type Slot = { card: Card; rect: DOMRect; row?: number; face?: Point2[] }
 interface Pickup {
   pointer: number
   slot: Slot
@@ -84,6 +85,13 @@ export function useCardDrag(game: GameView, waiting: boolean, connected: boolean
     return () => animation.cancel()
   }, [ghost, accepted, id, canAnimate, prefs.animationSpeed])
 
+  useEffect(()=>{
+    if(!focus || !prefs.yard)return
+    const clear=()=>{if(!drag.current)setFocus(null)}
+    window.addEventListener('pointerdown',clear,{once:true,capture:true})
+    return ()=>window.removeEventListener('pointerdown',clear,true)
+  },[focus,ghost,prefs.yard,game.version])
+
   function start(event: PointerEvent<HTMLButtonElement>, card: Card) {
     if (drag.current || ghost || !event.isPrimary) { suppressClick.current = true; return }
     suppressClick.current = false
@@ -92,17 +100,23 @@ export function useCardDrag(game: GameView, waiting: boolean, connected: boolean
     const touch = event.pointerType === 'touch'
     // Snapshot the hit regions before the fan expands. Sliding over an expanding
     // neighbour must not switch the focus back and forth under a stationary finger.
+    const projected = event.currentTarget.closest('.yard') ? projectedFace.get(event.currentTarget) : undefined
+    const row = projected ? Number(event.currentTarget.style.getPropertyValue('--row')) : undefined
     const slots = touch ? Array.from(event.currentTarget.parentElement!.querySelectorAll<HTMLElement>('[data-hand-card]'),
-      el => ({ card: game.hand.find(c => c.id === el.dataset.handCard)!, rect: el.getBoundingClientRect() })) : []
+      el => ({
+        card: game.hand.find(c => c.id === el.dataset.handCard)!, rect: el.getBoundingClientRect(),
+        row: projected ? Number(el.style.getPropertyValue('--row')) : undefined,
+        face: projected && projectedFace.get(el),
+      })) : []
     const x = event.clientX, y = event.clientY
     const p: Pickup = {
-      pointer: event.pointerId, slot: { card, rect }, x, y, downX: x, downY: y,
+      pointer: event.pointerId, slot: { card, rect, face: projected }, x, y, downX: x, downY: y,
       grabX: x - rect.left, grabY: y - rect.top, held: false,
-      touch: touch ? { ...touchRow(slots, rect), lowestY: y, started: event.timeStamp } : undefined,
+      touch: touch ? { ...touchRow(slots, rect, row), lowestY: y, started: event.timeStamp } : undefined,
     }
     drag.current = p
     event.currentTarget.setPointerCapture(event.pointerId)
-    if (touch) setFocus(card.id)
+    setFocus(touch ? card.id : null)
   }
 
   function follow(event: PointerEvent<HTMLButtonElement>, releasing = false) {
@@ -128,11 +142,24 @@ export function useCardDrag(game: GameView, waiting: boolean, connected: boolean
         p.grabY = p.slot.rect.height * .78
         setFocus(null)
       } else if (distance < 5) return
+      if (p.slot.face) {
+        // Straightening a tilted card should preserve its printed width. Its
+        // screen-aligned bounding box can be much wider than the sheet.
+        const [a, b, c, d] = p.slot.face
+        const { rect } = p.slot
+        const w = (Math.hypot(b.x - a.x, b.y - a.y) + Math.hypot(c.x - d.x, c.y - d.y)) / 2
+        const h = w * 10 / 7
+        p.grabX *= w / rect.width
+        p.grabY *= h / rect.height
+        p.slot.rect = new DOMRect(rect.x, rect.y, w, h)
+      }
       p.held = true
       suppressClick.current = true
     }
     const node = !waiting && (releasing || game.legal.take) ? document.elementFromPoint(p.x, p.y) : null
-    const table = node?.closest('[data-table-drop]')
+    const area = node?.closest('[data-table-drop]')
+    const onTable = area && tabletop.get(area)
+    const table = onTable && !node?.closest('.table-card,[data-transfer-slot]') && !onTable(p.x,p.y) ? null : area
     // A fingertip can finish below the felt while the raised card still covers
     // an attack. Outside the felt allow only an actual overlap, never a shortcut.
     const surface = table ?? (game.legal.take && node && !node.closest('button, input, dialog, [data-hand-card]')
@@ -140,11 +167,18 @@ export function useCardDrag(game: GameView, waiting: boolean, connected: boolean
     const slot = !!node?.closest('[data-transfer-slot]')
     // Measure live attack faces, not the wider pair containers. Derive the held
     // card from this event, even when the first movement arrives with pointerup.
+    const bounds = (el: Element) => {
+      const { left, top, width, height } = el.getBoundingClientRect()
+      return { left, top, width, height, face: projectedFace.get(el) }
+    }
+    const transferSlot = surface?.querySelector('[data-transfer-slot]')
     const drop = surface && node && game.legal.take ? defenseDrop(game.legal, p.slot.card.id, {
       held: { left: p.x - p.grabX, top: p.y - p.grabY, width: p.slot.rect.width, height: p.slot.rect.height },
       overlapOnly: !table,
+      world: !!tabletop.get(surface),
+      transferBox: transferSlot ? bounds(transferSlot) : undefined,
       attacks: Array.from(surface.querySelectorAll<HTMLButtonElement>('.table-card--attack:enabled'),
-        el => ({ id: el.dataset.played as CardId, rect: el.getBoundingClientRect() })),
+        el => ({ id: el.dataset.played as CardId, rect: bounds(el) })),
       direct: node.closest<HTMLElement>('.table-card--attack:enabled')?.dataset.played as CardId | undefined,
       pair: node.closest<HTMLElement>('[data-target]')?.dataset.target as CardId | undefined,
       chosen: chosenTarget, slot, freeTable: !node.closest('.table-card,.table-pile,.table-seat'),
@@ -152,7 +186,7 @@ export function useCardDrag(game: GameView, waiting: boolean, connected: boolean
     const target = drop === 'transfer' ? undefined : drop
     if (!releasing && (!ghost || ghost.target !== target)) setGhost({ pickup: p, landing: 'held', target })
     if (element.current) element.current.style.transform = transform(p)
-    return { node, table, slot, target, translate: drop === 'transfer' }
+    return { node, table, surface, slot, target, translate: drop === 'transfer' }
   }
 
   function end(event: PointerEvent<HTMLButtonElement>, cancel = false) {
@@ -161,6 +195,10 @@ export function useCardDrag(game: GameView, waiting: boolean, connected: boolean
     const hit = cancel ? undefined : follow(event, true)
     if (cancel) suppressClick.current = true
     drag.current = null
+    if(!p.held && !cancel && p.touch && prefs.yard && suppressClick.current) {
+      setFocus(p.slot.card.id)
+      return
+    }
     setFocus(null)
     if (!p.held) return
     const other = hit?.node?.closest<HTMLElement>('[data-hand-card]')?.dataset.handCard as CardId | undefined
@@ -170,8 +208,13 @@ export function useCardDrag(game: GameView, waiting: boolean, connected: boolean
       const legal = game.legal
       const { translate, target: cover, slot } = hit
       if (translate || cover || (!slot && (legal.attack.includes(card) || legal.throw.includes(card)))) {
+        if (hit.surface && tabletop.has(hit.surface)) {
+          releasePoint.set(hit.surface, { card, version:game.version, width: p.slot.rect.width,
+            x: p.x - p.grabX + p.slot.rect.width/2, y: p.y - p.grabY + p.slot.rect.height/2 })
+        }
         setGhost({ pickup: p, landing: 'pending' })
         void (translate ? transfer(card) : play([card], cover)).then(ok => setGhost(current => {
+          if (!ok && hit.surface) releasePoint.delete(hit.surface)
           if (current?.pickup !== p || current.landing !== 'pending') return current
           return ok ? current : { pickup: p, landing: 'return' }
         }))

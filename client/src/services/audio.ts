@@ -23,6 +23,28 @@ export function unlockAudio(): void {
   }
 }
 
+const paper = new Map<string, AudioBuffer>()
+export function yardEffect(sweep: boolean, pan: number, loudness=1) {
+  const {volume,effects,sound}=useSettings.getState()
+  const ctx=context
+  if(!sound||ctx?.state!=='running'||!volume||!effects)return
+  const path=import.meta.env.BASE_URL+'yard/'+(sweep?'sweep':'play')+'.mp3'
+  const play=(clip:AudioBuffer)=>{
+    const source=ctx.createBufferSource(), gain=ctx.createGain(), stereo=ctx.createStereoPanner()
+    source.buffer=clip
+    stereo.pan.value=Math.min(1,Math.max(-1,pan))
+    gain.gain.value=volume*effects/10000*(sweep?1.05:.6)*loudness
+    source.connect(gain).connect(stereo).connect(ctx.destination)
+    source.start()
+  }
+  const cached=paper.get(path)
+  if(cached)play(cached)
+  else void fetch(path).then(r=>r.arrayBuffer()).then(buf=>ctx.decodeAudioData(buf)).then(clip=>{
+    paper.set(path,clip)
+    play(clip)
+  }).catch(()=>{})
+}
+
 export function sound(cue: AudioCue, roomSound = true): void {
   const settings = useSettings.getState()
   if (!context || context.state !== 'running' || !roomSound || !settings.sound) return

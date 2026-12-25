@@ -1,3 +1,4 @@
+import { Portraits } from '../game/yard/Yard.js'
 import { makePortrait, uploadPortrait } from '../services/photo.js'
 import type { Preview } from '../services/photo.js'
 import { useEffect, useRef, useState } from 'react'
@@ -69,6 +70,7 @@ export function SettingsPanel({ done, phoneLayout }: { done: () => void; phoneLa
   const game = room?.game ?? room?.poker ?? room?.frontier ?? room?.club
   const signedIn = useLive(state => state.session?.mode === 'telegram' && Boolean(state.playerId))
   const [draft, setDraft] = useState<Preferences>(() => ({
+    yard:saved.yard, horizon:saved.horizon, ambience:saved.ambience, yardHints:saved.yardHints,
     profile: saved.profile, sound: saved.sound, volume: saved.volume, effects: saved.effects,
     oled: saved.oled, russianRanks: saved.russianRanks, animated: saved.animated, animationSpeed: saved.animationSpeed, hints: saved.hints,
     mobileTextHints: saved.mobileTextHints,
@@ -159,6 +161,17 @@ export function SettingsPanel({ done, phoneLayout }: { done: () => void; phoneLa
         onChange={event => put('effects', Number(event.target.value))} /><output>{draft.effects}%</output></label>
     </div>
     <div className="settings-group">
+      {(!room || room.settings.mode==='durak') && <>
+        <h3>Дурак</h3>
+        <Toggle label="3D-двор" checked={draft.yard} onChange={yard=>setDraft(d=>({...d,yard,oled:yard?false:d.oled}))}/>
+        {draft.yard && <>
+          <Portraits id={draft.profile.model} select={model=>put('profile',{...draft.profile,model})}/>
+          <Toggle label="Наклон горизонта" checked={draft.horizon} onChange={value=>put('horizon',value)}/>
+          {!phoneLayout&&<Toggle label="Текстовые подсказки во дворе" checked={draft.yardHints} onChange={value=>put('yardHints',value)}/>}
+          <label className="range"><span>Звуки двора</span><input type="range" min="0" max="100" value={draft.ambience}
+            onChange={e=>put('ambience',Number(e.target.value))}/><output>{draft.ambience}%</output></label>
+        </>}
+      </>}
       <h3>Игровой стол</h3>
       <div className="oled-mobile-setting">
         <Toggle label="Защита OLED дисплеев" checked={draft.oled} onChange={value => put('oled', value)} />

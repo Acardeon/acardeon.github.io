@@ -11,3 +11,4 @@ import './styles/frontier.css'
 import './styles/durak-phone.css'
 
 import './styles/club.css'
+import './styles/yard.css'

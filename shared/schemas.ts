@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { QUIZ_TOPICS, BOT_DELAYS, EMOTIONS, PROJECTILES, BOT_STYLES, BOT_LEVELS, AVATARS, PHOTO_PATTERN, ROOM_CODE_PATTERN } from './game.js'
+import { MODELS, QUIZ_TOPICS, BOT_DELAYS, EMOTIONS, PROJECTILES, BOT_STYLES, BOT_LEVELS, AVATARS, PHOTO_PATTERN, ROOM_CODE_PATTERN } from './game.js'
 import type { ClientCommands, Command } from './protocol.js'
 
 const containsControl = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u
@@ -7,8 +7,16 @@ const safeLabel = (min: number, max: number) =>
   z.string().trim().min(min).max(max).refine(value => !containsControl.test(value))
 
 export const profileSchema = z.strictObject({
+  model: z.enum(MODELS).optional(),
   name: safeLabel(2, 24),
   avatar: z.union([z.enum(AVATARS), z.string().regex(PHOTO_PATTERN).transform(s => s as `photo-${string}`)]),
+})
+
+export const poseSchema = z.strictObject({
+  seq: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  yaw: z.number().min(-105).max(105),
+  pitch: z.number().min(-65).max(40),
+  roll: z.number().min(-14).max(14),
 })
 
 const bot = z.strictObject({ level: z.enum(BOT_LEVELS), style: z.enum(['random', ...BOT_STYLES]) })

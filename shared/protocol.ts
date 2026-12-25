@@ -53,11 +53,14 @@ export interface SessionBootstrap {
 export type Command = keyof ClientCommands
 export type Reply = { ok: true; version?: number; duplicate?: boolean }
   | { ok: false; code: string; message: string }
-export type ClientEvents = {
+export interface HeadPose { seq: number; yaw: number; pitch: number; roll: number }
+export interface SeatPose extends HeadPose { sender: string; gameId: string }
+export type ClientEvents = { 'yard:pose': (pose: HeadPose) => void } & {
   [K in Command]: (payload: ClientCommands[K], acknowledge: (reply: Reply) => void) => void
 }
 
 export interface ServerEvents {
+  'yard:pose': (pose: SeatPose) => void
   'room:patch': (patch: import('./updates.js').RoomPatch) => void
   'session:ready': (data: { playerId: string }) => void
   'room:update': (state: RoomView | null) => void

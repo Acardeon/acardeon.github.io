@@ -1,3 +1,4 @@
+import { SwitchView } from '../game/yard/Yard.js'
 import { useState, useSyncExternalStore } from 'react'
 import { BookOpen, Check, Copy, Flag, LogOut, Menu, Settings } from 'lucide-react'
 import { SUIT_NAME, type GameView, type RoomView } from '../../../shared/game.js'
@@ -40,6 +41,7 @@ export function DurakBar({ room, game, self, home, show }: Props) {
   const profile = room.members.find(m => m.id === self)
   const report = useLive(s => s.report)
   const ping = useLive(s => s.latency)
+  const yard = useSettings(s=>s.yard)
   const showPing = useSettings(s => s.showPing)
   function select(action: () => void) {
     setMenu(false)
@@ -51,12 +53,13 @@ export function DurakBar({ room, game, self, home, show }: Props) {
       <span className={'trump--' + game.trump}>Козырь<b aria-label={SUIT_NAME[game.trump]}><SuitMark suit={game.trump} /></b></span>
     </div>
     <div className="phone-tools">
-      {room.settings.chat && <div className="phone-chat"><Chat messages={room.chat} closedInitially floating /></div>}
+      {room.settings.chat && !yard && <div className="phone-chat"><Chat messages={room.chat} closedInitially floating /></div>}
       <button type="button" className="phone-tool" aria-label="Меню партии" aria-expanded={menu} aria-haspopup="dialog"
         onClick={() => { setCopied(false); setMenu(true) }}><Menu size={21}/></button>
     </div>
     {menu && <Modal title="Меню партии" onClose={() => setMenu(false)}>
       <div className="durak-menu">
+        <div onClick={()=>setMenu(false)}><SwitchView compact /></div>
         {profile && <button type="button" onClick={() => select(() => show('settings'))}>
           <Avatar name={profile.avatar}/><strong>{profile.name}</strong><small>Профиль</small>
         </button>}

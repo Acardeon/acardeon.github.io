@@ -1,3 +1,5 @@
+import { SwitchView, YardCanvas } from '../game/yard/Yard.js'
+import { useSettings } from '../stores/settings.js'
 import { ArrowUpRight, Globe2, Layers3, LockKeyhole, Plus, Send, UsersRound } from 'lucide-react'
 import { beginLogin, split } from '../services/backend.js'
 import { useLive } from '../stores/live.js'
@@ -27,6 +29,7 @@ export function Home({ create, join, ready, login, mode, setMode }: {
   create: () => void; join: () => void; ready: boolean
   login?: { href: string; note?: string; redirect: boolean }
 }) {
+  const yard=useSettings(s=>s.yard) && mode==='durak'
   const quiz = mode === 'frontier'
   const poker = mode === 'holdem'
   const checkers=mode==='checkers', blackjack=mode==='blackjack'
@@ -43,6 +46,7 @@ export function Home({ create, join, ready, login, mode, setMode }: {
           'Играйте вдвоём или с ботом. Проводите серии взятий и превращайте шашки в дамки на дальней горизонтали.',
           'Сыграйте пять раздач против дилера. Делите пары, удваивайте ставки и собирайте 21 в одиночку или с друзьями.',
         ].map((text,index)=><p key={index} className="hero-description" aria-hidden={index!==(login?0:checkers?4:blackjack?5:quiz?1:poker?2:3)}>{text}</p>)}</div>
+        {mode==='durak'&&<SwitchView/>}
         <div className="home-actions">
           {login ? <a className="button primary" href={login.href} onClick={event => {
             if (login.redirect || !split) return
@@ -63,7 +67,7 @@ export function Home({ create, join, ready, login, mode, setMode }: {
           <span><LockKeyhole size={15} /> {login ? "Вход через Telegram" : "Закрытая комната"}</span>
         </div>
       </div>
-      {checkers?<CheckersArt/>:quiz ? <div className="hero-art atlas-hero" aria-hidden="true">
+      {yard ? <div className="yard-preview yard-home"><YardCanvas/><strong>Двор под липой</strong></div> : checkers?<CheckersArt/>:quiz ? <div className="hero-art atlas-hero" aria-hidden="true">
         <Atlas />
         <svg className="atlas-guard" viewBox="0 0 560 480">
           {[[0,108,257,-5.25],[2,452,257,5.25],[1,280,365,7.4]].map(([seat,x,y,scale]) =>

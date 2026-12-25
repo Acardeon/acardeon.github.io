@@ -23,7 +23,11 @@ export type AvatarIcon = (typeof AVATARS)[number]
 export type Photo = `photo-${string}`
 export type Avatar = AvatarIcon | Photo
 
+export const MODELS = ['M01', 'M02', 'M03', 'M04', 'M05', 'M06'] as const
+export type ModelId = typeof MODELS[number]
+
 export interface Profile {
+  model?: ModelId
   name: string
   avatar: Avatar
 }

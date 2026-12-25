@@ -1,10 +1,10 @@
 import { io } from 'socket.io-client'
 import type { Socket } from 'socket.io-client'
-import type { ActionMeta, ClientCommands, ClientEvents, Command, Reply, ServerEvents, SessionBootstrap } from '../../../shared/protocol.js'
+import type { HeadPose, SeatPose, ActionMeta, ClientCommands, ClientEvents, Command, Reply, ServerEvents, SessionBootstrap } from '../../../shared/protocol.js'
 import type { GameView } from '../../../shared/game.js'
 import { useLive } from '../stores/live.js'
 import { useSettings } from '../stores/settings.js'
-import { sound } from './audio.js'
+import { sound, yardEffect } from './audio.js'
 
 import { api, backend, loginProof, remember, site, socketAuth, split, tunnelHeaders } from './backend.js'
 import { mergeRoom } from '../../../shared/updates.js'
@@ -96,6 +96,7 @@ socket.on('connect', () => {
   useLive.setState({ connected: true, everConnected: true, unavailable: false, latency: null })
 })
 socket.on('disconnect', reason => {
+  poses.clear()
   useLive.setState({ connected: false, unavailable: true, latency: null, batch: null })
   if (reason === 'io server disconnect') scheduleConnect()
 })
@@ -173,7 +174,12 @@ function updateGame({ state, cues }: Parameters<ServerEvents['game:state']>[0], 
   }
   const audible = cues.find(cue => cue.kind === 'take' || cue.kind === 'discard')
     ?? cues.find(cue => ['attack', 'throw', 'transfer', 'challenge', 'defend', 'taking'].includes(cue.kind))
-  if (audible) sound(audible.kind, state.settings.sound)
+  const prefs=useSettings.getState()
+  if (audible && state.game && prefs.yard && !prefs.oled && state.settings.sound) {
+    const seats=state.game.players
+    const index=seats.findIndex(s=>s.id===audible.playerId)-seats.findIndex(s=>s.id===useLive.getState().playerId)
+    yardEffect(audible.kind==='discard'||audible.kind==='take',-Math.sin(index*2*Math.PI/seats.length))
+  } else if (audible) sound(audible.kind, state.settings.sound)
   if (key === 'role') sound('role', state.settings.sound)
 }
 socket.on('player:reconnect', () => sound('join', useLive.getState().room?.settings.sound))
@@ -184,6 +190,23 @@ function chatSound(message: ChatMessage) {
   else if (!message.senderId && message.text.includes('присоединился')) sound('join', live.room?.settings.sound)
 }
 socket.on('error', ({ message }) => useLive.getState().report(message))
+
+const poses = new Map<string, SeatPose>()
+let sequence = 0
+socket.on('yard:pose', pose => {
+  if (pose.gameId !== useLive.getState().room?.game?.id || pose.seq <= (poses.get(pose.sender)?.seq ?? -1)) return
+  poses.set(pose.sender, pose)
+})
+useLive.subscribe((state, last) => {
+  if (state.room?.game?.id !== last.room?.game?.id) poses.clear()
+  else if (state.room !== last.room) {
+    for (const id of poses.keys()) if (!state.room?.members.some(m => m.id === id && m.online)) poses.delete(id)
+  }
+})
+export function readPose(id: string) { return poses.get(id) }
+export function sendPose(angles: Omit<HeadPose,'seq'>) {
+  if (socket.connected) socket.emit('yard:pose', { ...angles, seq: ++sequence })
+}
 
 export function onReaction(handler: ServerEvents['game:reaction']) {
   socket.on('game:reaction', handler)

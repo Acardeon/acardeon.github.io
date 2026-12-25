@@ -1,3 +1,5 @@
+import { seenDeal } from './yard/hit.js'
+import { YardCanvas, SwitchView } from './yard/Yard.js'
 import { useEffect, useState } from 'react'
 import type { CSSProperties, MouseEvent } from 'react'
 import { TrumpProof } from './TrumpProof.js'
@@ -96,7 +98,7 @@ function CardPairView({ pair, highlight, selected, onTarget, challenge }: {
   pair: CardPair; highlight: boolean; selected: boolean; onTarget: (target: CardId) => void
 }) {
   return <motion.div className={`table-pair ${selected ? 'table-pair--selected' : ''}`}
-    layout="position" data-target={pair.attack.id}>
+    layout={useSettings(state=>state.yard)?false:'position'} data-target={pair.attack.id}>
     <button type="button" disabled={Boolean(pair.defense)} data-played={pair.attack.id}
       className={`table-card table-card--attack ${highlight ? 'table-card--available' : ''}`}
       onClick={() => onTarget(pair.attack.id)} aria-label={'Покрыть ' + cardName(pair.attack)}>
@@ -123,7 +125,7 @@ function Piles({ game }: { game: GameView }) {
           {game.deckCount > 1 ? <CardBack theme={back} /> : game.deckCount === 0 ? <SuitMark suit={game.trump} /> : null}
         </div>
       </div>
-      <span>Колода <b>{game.deckCount}</b></span>
+      <span><SuitMark suit={game.trump} className={"yard-suit trump--"+game.trump}/>Колода <b>{game.deckCount}</b></span>
     </div>
     <div className="table-pile table-pile--discard" aria-label={`Отбой: ${game.discardCount} карт`}>
       <div className={`stack-card ${game.discardCount ? '' : 'stack-card--empty'}`}>
@@ -161,6 +163,7 @@ export function Paused({ game, room, self, now }: { game: Pick<GameView, 'pause'
 
 export function Board({ room, game, self, phone = false }: { room: RoomView; game: GameView; self: string; phone?: boolean }) {
   const prefs = useSettings()
+  const yard = prefs.yard && !prefs.oled
   const connected = useLive(state => state.connected)
   const report = useLive(state => state.report)
   const now = useClock(game.pause?.deadline ?? game.deadline)
@@ -195,6 +198,9 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
 
   const reduced = useReducedMotion()
   const batch = useLive(state => state.batch)
+  useEffect(()=>{
+    if (batch && (!yard || reduced || !prefs.animated) && game.phase==='DEALING') seenDeal.add(batch)
+  }, [batch,yard,reduced,prefs.animated,game.phase])
 
   function moveCard(id: CardId, beforeOrAfter: CardId) {
     if (id === beforeOrAfter) return
@@ -302,7 +308,7 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
   const voters = game.players.filter(p => !p.out)
   const approved = voters.filter(p => p.passed).length
   const focusIndex = ordered.findIndex(c => c.id === drag.focus)
-  const showHints = !phone || prefs.mobileTextHints
+  const showHints = phone ? prefs.mobileTextHints : !yard || prefs.yardHints
   const selfHint = !showHints ? null : phone && localSeat
     ? connected ? mobileHint(game, localSeat, prefs.russianRanks) : 'Восстанавливаем соединение…'
     : game.phase === 'DEALING' ? 'Раздаём карты'
@@ -318,10 +324,15 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
         : canThrow ? 'Выберите карты, чтобы подкинуть'
           : 'Ожидайте хода других игроков'
 
-  return <main className="game-main durak-main" data-phase={game.phase} style={styles}>
+  const rows = yard ? Math.max(1, Math.ceil(visible / (phone ? 12 : 14))) : 1
+  const columns = Math.ceil(visible / rows)
+  const tableStyles = yard ? { ...styles, '--rows': rows, '--columns':columns } as CSSProperties : styles
+  return <main className={'game-main durak-main'+(yard?' yard':'')} data-phase={game.phase} style={tableStyles}>
+    {phone && yard && seconds!==null && <span className="yard-timer" role="timer">{seconds} с</span>}
     {!phone && <div className="game-toolbar">
       <div><h1>{room.settings.name}</h1><span className="status-chip code-chip">{room.code}</span></div>
       <div className="game-toolbar-right">
+        {!prefs.oled && <SwitchView compact/>}
         <span className="status-chip">Раунд {game.round} · {game.table.length}/{game.attackLimit}</span>
         <span className={`status-chip trump-indicator trump--${game.trump}`}><SuitMark suit={game.trump} /> Козырь · {SUIT_NAME[game.trump]}</span>
         {seconds !== null && <span className={`status-chip timer-chip ${seconds <= 5 ? 'timer-chip--low' : ''}`} role="timer" aria-label="Время на ход"><Clock3 size={15} /> {seconds} с</span>}
@@ -333,8 +344,8 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
     </div>}
     <div className="game-workspace">
         <div className="game-core">
-          <div className={`felt felt--${prefs.table}`} data-table-drop>
-            <div className="felt-ring" />
+          <div key={yard?"yard":"felt"} className={`felt felt--${prefs.table}`} data-table-drop>
+            {yard ? <YardCanvas room={room} self={self}/> : <div className="felt-ring" />}
             <div className="table-seats">
               {positionedSeats(game.players, self).map(({ player, position }) => player.id !== localSeat?.id &&
                 <PlayerSeat key={player.id} player={player} position={position} game={game}
@@ -360,7 +371,7 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
                 {showHints && <span>{canAttack ? 'Выберите карты одного достоинства' : `${game.players.find(player => player.id === game.attackerId)?.name ?? ''} начинает раунд`}</span>}
               </div>}
             </div>
-            <Flights self={self} paused={game.phase === 'PAUSED'} />
+            {!yard && <Flights self={self} paused={game.phase === 'PAUSED'} />}
             {game.phase === 'PAUSED' && <Paused game={game} room={room} self={self} now={now} />}
             {!connected && <div className="table-offline"><WifiOff size={18} /> Соединение потеряно. Выполняется переподключение…</div>}
           </div>
@@ -417,7 +428,9 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
                 <div className="hand-fan">
                   {ordered.map((card, index) => <button type="button" key={card.id}
                     data-hand-card={card.id} className={`hand-card ${drag.focus === card.id ? 'hand-card--focus' : ''} ${drag.id === card.id ? 'hand-card--gap' : ''} ${chosen.includes(card.id) ? 'hand-card--selected' : ''} ${prefs.hints ? covers.has(card.id) ? 'hand-card--legal hand-card--cover' : legal.has(card.id) ? 'hand-card--legal' : 'hand-card--dim' : ''}`}
-                    style={{ ...fanSlot(index, visible, focusIndex), '--angle': Math.max(-9, Math.min(9, (index - (visible - 1) / 2) * 3)) + 'deg' } as CSSProperties}
+                    style={{ ...fanSlot(index%columns, Math.min(columns,visible - Math.floor(index/columns)*columns),
+                      Math.floor(index/columns)===Math.floor(focusIndex/columns)?focusIndex%columns:-1),
+                      '--row': Math.floor(index/columns), '--angle': Math.max(-9, Math.min(9, (index - (visible - 1) / 2) * 3)) + 'deg' } as CSSProperties}
                     aria-pressed={chosen.includes(card.id)} aria-label={cardName(card)}
                     onContextMenu={e => e.preventDefault()} onPointerDown={event => drag.start(event, card)} onPointerMove={drag.follow}
                     onPointerUp={event => drag.end(event)} onPointerCancel={event => drag.end(event, true)}
@@ -430,11 +443,11 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
             </div>}
           </div>
         </div>
-      {!phone && room.settings.chat && <Chat messages={room.chat} closedInitially />}
+      {(!phone || yard) && room.settings.chat && <Chat messages={room.chat} closedInitially />}
     </div>
-    {showHints && game.players.length === 6 && <p className="orientation-hint"><RotateCcw size={14} /> Для шестерых удобнее развернуть экран.</p>}
-    <CardTransfers self={self} game={game} batch={batch} speed={prefs.animationSpeed}
-      enabled={connected && game.phase !== 'PAUSED' && prefs.animated && !reduced} />
+    {!yard && showHints && game.players.length === 6 && <p className="orientation-hint"><RotateCcw size={14} /> Для шестерых удобнее развернуть экран.</p>}
+    {!yard && <CardTransfers self={self} game={game} batch={batch} speed={prefs.animationSpeed}
+      enabled={connected && game.phase !== 'PAUSED' && prefs.animated && !reduced} />}
     {drag.preview}
     {localSeat?.passed && <span className="sr-only"><Check size={14} /> Вы подтвердили завершение раунда.</span>}
   </main>

@@ -1,3 +1,4 @@
+import { YardLobby } from '../game/yard/Yard.js'
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
@@ -54,6 +55,7 @@ export function Lobby({ room, self, settings, summary }: {
       </div>
       <button className="button ghost" onClick={() => void request('room:leave', {})}><ArrowLeft size={17} /> Выйти из комнаты</button>
     </div>
+    {room.settings.mode==='durak' && <YardLobby room={room} self={self}/>}
     <div className="lobby-grid">
       <section className="panel lobby-seats">
         <div className="panel-heading">

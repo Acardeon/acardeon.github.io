@@ -113,7 +113,7 @@ export function RoomForm({ room, done, mode = 'durak' }: { room?: RoomView; done
       ...settings, mode,
       name: Object.values(titles).includes(settings.name) ? titles[mode] : settings.name,
       ...(mode==='checkers'&&{maxPlayers:2}),
-      ...(mode!=='frontier' && ![0,15,30,60,120].includes(settings.turnSeconds) && {turnSeconds:0 as const}),
+      ...(mode!=='frontier' && mode!=='durak' && ![0,15,30,60,120].includes(settings.turnSeconds) && {turnSeconds:0 as const}),
       ...(mode === 'frontier' && { maxPlayers: 3, turnSeconds: settings.turnSeconds || 15 }),
       deckSize: mode === 'holdem' || mode==='blackjack' ? 52 : settings.deckSize,
     })} />
@@ -153,7 +153,7 @@ export function RoomForm({ room, done, mode = 'durak' }: { room?: RoomView; done
       </label>
       <label className="field"><span>{quiz ? 'Время на ответ' : 'Таймер хода'}</span><select value={settings.turnSeconds}
         onChange={event => change('turnSeconds', Number(event.target.value) as TurnTime)}>
-        {TURN_OPTIONS.filter(s => quiz ? s > 0 : ![5,10,20,45].includes(s)).map(seconds => <option key={seconds} value={seconds}>{seconds ? seconds + ' секунд' : 'Отключён'}</option>)}
+        {TURN_OPTIONS.filter(s => quiz ? s > 0 : settings.mode==='durak' || ![5,10,20,45].includes(s)).map(seconds => <option key={seconds} value={seconds}>{seconds ? seconds + ' секунд' : 'Отключён'}</option>)}
       </select></label>
     </div>
     <p className="room-form-summary"><LockKeyhole size={15} /> {checkers?'Поле 8 × 8 · Обязательное взятие · Летающие дамки':blackjack?'Пять раздач · Блэкджек 3:2 · Дилер стоит на 17':quiz ? 'Россия · 15 областей · 3 участника' : poker ? 'Безлимитный турнир · 52 карты · Блайнды 10/20' : settings.variant === 'transfer' ? 'До первой защиты можно перевести атаку картой того же достоинства' : 'По 6 карт на руки · Первый отбой до 5 карт'}</p>

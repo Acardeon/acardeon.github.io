@@ -66,6 +66,10 @@ export function App() {
   useEffect(() => {
     if (!finishing || !game) return
     let current = true
+    if(preferences.yard && !preferences.oled) {
+      const timer=window.setTimeout(()=>setShownResult(game.id),420/preferences.animationSpeed)
+      return ()=>window.clearTimeout(timer)
+    }
     const animations = document.querySelector('.card-motion-layer')?.getAnimations({ subtree: true }) ?? []
     void Promise.allSettled(animations.map(a => a.finished)).then(() => {
       if (current) setShownResult(game.id)
