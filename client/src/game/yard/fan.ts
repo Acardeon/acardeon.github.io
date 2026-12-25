@@ -240,7 +240,7 @@ export function firstPersonHand(
   }
   // The hand is re-rendered by React when a move is confirmed. Hold the
   // current pose until the selected sheets have cleared the remaining fan.
-  function collect(ids: CardId[]): Packet | undefined {
+  function collect(ids: CardId[], freeze = true): Packet | undefined {
     if (!grip.visible || !ids.length || ids.some((id) => !posed.has(id))) return
     const tilt = grip.quaternion.clone()
     const center = packetTop([...posed.values()], tilt, anchor)
@@ -248,7 +248,7 @@ export function firstPersonHand(
       const pose = posed.get(id)!
       return { ...pose, id, depth: sheets.get(id)!.mesh.scale.z / pose.size }
     })
-    frozen = true
+    if (freeze) frozen = true
     return { cards: packet, center, tilt }
   }
   function thaw() {

@@ -2,7 +2,7 @@ import type { CardId } from '../../../../shared/game.js'
 import { Quaternion, Vector3 } from 'three'
 import { clamp } from './mesh.js'
 import { thickness } from './paper.js'
-import { landed, pinchPose, step, type Landing } from './throw.js'
+import { landed, pinchPose, showTrump, step, type Landing } from './throw.js'
 
 export interface OpponentPlay {
   start: number
@@ -48,6 +48,13 @@ export function fanSlot(grip: Vector3, fan: Quaternion, index: number, count: nu
   const rotation = fan.clone().multiply(new Quaternion().setFromAxisAngle(forward, -d))
   const depth = Math.min(1, (0.68 * pitch) / (thickness * width))
   return { position, rotation, size: width, depth, z }
+}
+
+export function opponentTrump(grip: Vector3, fan: Quaternion, count: number, t: number) {
+  const source = fanSlot(grip, fan, 0, count)
+  source.rotation.multiply(turnOver)
+  const top = new Vector3(0, 0.097, 0).applyQuaternion(fan).add(grip)
+  return showTrump(source, fan.clone().multiply(turnOver), top, t, false)
 }
 
 export function opponentThrow(grip: Vector3, fan: Quaternion, count: number, targets: Landing[], t: number) {

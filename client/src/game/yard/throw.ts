@@ -35,6 +35,41 @@ export interface Landing {
   rotation: Quaternion
   size: number
 }
+
+// The same pinch travels out and back along the same path. Lift in the
+// plane of the fan before rolling the wrist over the short edge of the card.
+export function showTrump(source: HandPose & { depth: number }, plane: Quaternion, top: Vector3, t: number, local: boolean) {
+  const u = Math.min(t, 1 - t)
+  const gather = step(0.024, 0.125, u)
+  const lift = step(0.143, 0.221, u)
+  const flip = step(0.215, 0.36, u)
+  const sweep = step(0.33, 0.67, t) - 0.5
+  const w = source.size
+  const normal = new Vector3(0, 0, 1).applyQuaternion(plane)
+  const along = new Vector3(1, 0, 0).applyQuaternion(plane)
+  const delta = source.position.clone().sub(top)
+  const pickup = top.clone()
+    .addScaledVector(normal, delta.dot(normal))
+    .addScaledVector(along, delta.dot(along) * (1 - lift) + lift * w * 0.6)
+    .addScaledVector(up.clone().applyQuaternion(plane), w * (0.03 + 0.86 * lift))
+  const target = local
+    ? new Vector3(0.018 - 0.023 * sweep, -0.003, -0.326)
+    : new Vector3(-0.09 + 0.048 * sweep, 1.058, 0.479)
+  const held = pickup.lerp(target, flip)
+  const size = w + ((local ? 0.078 : 0.094) - w) * flip
+  const rotation = plane.clone().slerp(new Quaternion().setFromAxisAngle(up, local ? 0 : Math.PI), flip)
+    .multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), (local ? -2.52 : -2.93) * flip))
+    .premultiply(new Quaternion().setFromAxisAngle(up, sweep * flip * 0.68))
+  const wrist = pinchPose(held, rotation, size, size * source.depth * thickness,
+    0.3 * clamp(u / 0.145, 0, 1), w * 1.35 * (1 - step(0.08, 0.132, u)), 0)
+  const card = {
+    position: source.position.clone().lerp(held, gather),
+    rotation: source.rotation.clone().slerp(rotation, gather),
+    size, depth: source.depth,
+  }
+  return { card, wrist }
+}
+
 // All positions in the fan and the release are measured in the same frame.
 // Until extraction, only the in-plane coordinates and roll can change.
 export function throwMotion(packet: Packet, targets: Landing[], t: number) {

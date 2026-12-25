@@ -376,7 +376,7 @@ export function Board({ room, game, self, phone = false, results = false }: { ro
             </div>
             <Piles game={game} />
             <div className={`table-center ${game.table.length ? 'table-center--cards' : ''}`}>
-              {game.phase === 'DEALING' ? game.proof && <TrumpProof proof={game.proof} playerId={game.attackerId} self={self} />
+              {game.phase === 'DEALING' ? game.proof && (!yard || reduced || !prefs.animated) && <TrumpProof proof={game.proof} playerId={game.attackerId} self={self} />
               : game.table.length ? <div className={`table-pairs pairs--${game.table.length + Number(canTransfer)}`} aria-label="Карты на столе">
                 {game.table.map(pair => <CardPairView key={pair.attack.id} pair={pair} selected={(drag.target ?? keys.active ?? activeTarget) === pair.attack.id}
                   challenge={game.legal.challenge && !busy && connected ? id => void special('game:challenge', id) : undefined}

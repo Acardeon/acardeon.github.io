@@ -6,8 +6,8 @@ import { seenDeal } from './hit.js'
 import { firstPersonHand, type HandPose } from './fan.js'
 import { cardKit } from './stock.js'
 import { thickness, projectFace, edgeMaterial, edgePlane } from './paper.js'
-import { step, landed, playMs, throwMotion, type Packet, type WristPose } from './throw.js'
-import { fanSlot, opponentThrow, queuePlay, type OpponentPlay } from './opponent.js'
+import { step, landed, playMs, showTrump, throwMotion, type Packet, type WristPose } from './throw.js'
+import { fanSlot, opponentThrow, opponentTrump, queuePlay, type OpponentPlay } from './opponent.js'
 import type { man } from './men.js'
 import { clamp, rad } from './mesh.js'
 
@@ -306,6 +306,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     }
     for (const id of next) kit.ink(id, labels.get(id))
     if (game.trumpCard) kit.ink(game.trumpCard.id, layer.querySelector('[data-yard-trump]'))
+    if (game.proof) kit.ink(game.proof.card.id, layer.querySelector('[data-yard-proof]'))
     layoutDirty = true
     const prevSlots = new Map(handSlots)
     const changed = batch && lastBatch !== batch.id
@@ -494,14 +495,30 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       }
     }
   }
-  function render(now: number, game: GameView, looking: boolean, proof: boolean, animated: boolean) {
+  function render(now: number, game: GameView, looking: boolean, proof: number | undefined, animated: boolean) {
     if (play && now - play.start >= play.duration * 0.438) fan?.thaw()
     if (play && now - play.start >= play.duration * 0.7 && layer.dataset.throwing) delete layer.dataset.throwing
-    fan?.frame(now, animated, proof && game.attackerId === self ? game.proof?.card.id : undefined)
+    const shown = proof !== undefined ? game.proof?.card.id : undefined
+    // On a slow connection the server's show window can catch up with the
+    // tail of the deal. Finish those flights before extracting a single card.
+    if (shown && flying.length) clear()
+    fan?.frame(now, animated, game.attackerId === self ? shown : undefined)
     drawn = shaded = marked = 0
     if (looking || layoutDirty) targets(game)
     const pending = new Set<CardId>()
-    const wrist = animatePlay(now, pending)
+    let wrist = animatePlay(now, pending)
+    if (shown && proof !== undefined && game.attackerId === self && fan) {
+      const packet = fan.collect([shown], false)
+      if (packet) {
+        const motion = showTrump(packet.cards[0], packet.tilt, packet.center, proof, true)
+        const card = motion.card
+        place([kit.ink(shown), back], card.position.applyMatrix4(camera.matrixWorld),
+          card.rotation.premultiply(camera.quaternion), card.size, false, card.depth)
+        wrist = motion.wrist
+        wrist.position.applyMatrix4(camera.matrixWorld)
+        wrist.rotation.premultiply(camera.quaternion)
+      }
+    }
     for (const [id, queue] of throws) {
       while (queue.length && now >= queue[0].start + queue[0].duration) queue.shift()
       const move = queue[0]
@@ -593,11 +610,18 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       const move = throws.get(player.id)?.[0]
       const count = move
         ? move.count - move.ids.length
-        : player.cards - (missing.get(player.id) ?? 0) - Number(proof && player.id === game.attackerId)
+        : player.cards - (missing.get(player.id) ?? 0)
       const actor = actors.get(player.id)!
       const facing = actor.root.quaternion.clone().multiply(actor.fan.quaternion)
+      const presenting = shown && proof !== undefined && player.id === game.attackerId
+      if (presenting) {
+        const { card, wrist } = opponentTrump(actor.grip, actor.fan.quaternion, count, proof)
+        actor.play(wrist)
+        place([kit.ink(shown), back], card.position.applyQuaternion(actor.root.quaternion).add(actor.root.position),
+          card.rotation.premultiply(actor.root.quaternion), card.size, false, card.depth)
+      }
       const settle = move ? step(0.45, 0.62, (now - move.start) / move.duration) : 1
-      for (let i = 0; i < count; i++) {
+      for (let i = presenting ? 1 : 0; i < count; i++) {
         const card = fanSlot(grip, facing, i, count)
         if (move && settle < 1) {
           const old = fanSlot(grip, facing, i + move.ids.length, move.count)

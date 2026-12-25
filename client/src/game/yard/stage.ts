@@ -10,6 +10,7 @@ import { botGaze, follow } from './interpolate.js'
 import { controls } from './look.js'
 import { eyeHeight, forearm, restingRightArm, seatedBody, man, neutral, segment } from './men.js'
 import { clamp, rad } from './mesh.js'
+import { step } from './throw.js'
 import { seatPlan } from './seats.js'
 import { tabletop } from './hit.js'
 import { buildYard } from './world.js'
@@ -150,8 +151,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     last = 0,
     dirty = true,
     disposed = false,
-    prevLook = '',
-    proof = false
+    prevLook = ''
   let width = 1,
     height = 1
   function resize() {
@@ -302,19 +302,33 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     breath = seated ? 0.005 * Math.sin(now * 0.00134) : 0
     const roomTime = Date.now() + useLive.getState().clockOffset
     const enabled = !!game && state.connected && state.animate && game.phase !== 'FINISHED' && game.phase !== 'PAUSED'
+    const until = (game?.proof?.until ?? 0) - roomTime
+    const proof = enabled && game.phase === 'DEALING' && until > 0 && until <= PROOF_MS ? 1 - until / PROOF_MS : undefined
     const personal = readGesture(self)
     local = actionFrame(personal, roomTime, seated && enabled)
     if (!ending) viewpoint(now)
     if (game && look && cards) {
+      // Frame the opener from across the table, including for a neighbour
+      // sitting on the same bench. Free look resumes at the original angles.
+      const opener = proof !== undefined ? cards.actors.get(game.attackerId) : undefined
+      const shot = proof === undefined ? '' : opener ? 'remote' : 'self'
+      if (layer.dataset.proof !== shot) layer.dataset.proof = shot
+      if (opener && proof !== undefined) {
+        const root = opener.root
+        const push = Math.sin(proof * Math.PI) ** 2
+        camera.position.set(-0.075, 1.126, 1.19 - 0.097 * push).applyQuaternion(root.quaternion).add(root.position)
+        camera.lookAt(new Vector3(-0.045, 1.028, 0.15).applyQuaternion(root.quaternion).add(root.position))
+        camera.updateMatrixWorld()
+      }
       const { yaw, pitch, roll } = look.facing
       const angle = yaw + ',' + pitch + ',' + roll
-      const view = angle + (local.kind ?? '')
+      const view = angle + (local.kind ?? '') + shot
       const changed = prevLook !== view || dirty || !!local.kind
       prevLook = view
       if (canvas.dataset.gesture !== (local.kind ?? '')) canvas.dataset.gesture = local.kind ?? ''
       if (changed) {
         canvas.dataset.angles = angle
-        if (Math.abs(yaw) > 43 || pitch > 10) main.dataset.away = 'true'
+        if (!shot && (Math.abs(yaw) > 43 || pitch > 10)) main.dataset.away = 'true'
         else delete main.dataset.away
       }
       if (state.connected && !spectator && game.phase !== 'PAUSED' && game.phase !== 'FINISHED') look.transmit(now)
@@ -334,10 +348,15 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
                 roll: head.roll * (1 - center) + 5 * f.lean,
               }
             : head
+          const present = actor === opener && proof !== undefined ? step(0, 0.12, Math.min(proof, 1 - proof)) : 0
           actor.pose(
-            tilt,
+            present ? {
+              yaw: tilt.yaw * (1 - present),
+              pitch: tilt.pitch * (1 - present) - 9 * present,
+              roll: tilt.roll * (1 - present),
+            } : tilt,
             gaze,
-            shoulder * (1 - center),
+            shoulder * (1 - center) * (1 - present),
             t,
             f.kind ? 0 : reach,
             game.players[i].out && !cards.throws.has(id),
@@ -363,8 +382,9 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
         if (cards.fan) cards.fan.root.visible = false
         cards.group.visible = false
       } else {
-        const until = (game.proof?.until ?? 0) - Date.now() - useLive.getState().clockOffset
-        proof = until > 0 && until <= PROOF_MS
+        if (body) body.root.visible = !opener
+        if (right) right.root.visible = !opener
+        if (cards.fan) cards.fan.root.visible = !opener
         cards.fan?.shift(local.show)
         const motion = cards.render(now, game, changed || seated, proof, seated || (spectator && state.animate))
         if (right) {
@@ -375,7 +395,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
         let elbow: Vector3 | undefined
         if (left && cards.fan) {
           const { grip, wrist } = cards.fan
-          left.visible = grip.visible
+          left.visible = grip.visible && !opener
           if (left.visible) {
             elbow = wrist.clone().add(new Vector3(-0.216, -0.157, -0.043))
             segment(left, elbow, wrist)

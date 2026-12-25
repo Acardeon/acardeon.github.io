@@ -15,12 +15,12 @@ import {
   Sun,
 } from 'lucide-react'
 import { useReducedMotion } from 'framer-motion'
-import { MODEL_NAMES, MODELS, type ModelId, type RoomView, type YardAction } from '../../../../shared/game.js'
+import { MODEL_NAMES, MODELS, RANK_TEXT, RU_RANK_TEXT, type ModelId, type RoomView, type YardAction } from '../../../../shared/game.js'
 import { useLive } from '../../stores/live.js'
 import { useSettings, type YardLocation } from '../../stores/settings.js'
 import { request } from '../../services/realtime.js'
 import type { stage, StageState } from './stage.js'
-import { CardBack, CardFace } from '../CardFace.js'
+import { CardBack, CardFace, SuitMark } from '../CardFace.js'
 import { yardInputBlocked } from './keys.js'
 import { cast } from './seats.js'
 
@@ -367,6 +367,7 @@ export function YardCanvas({
                 </g>
               </svg>
             </div>
+            {game.proof && <div data-yard-proof={game.proof.card.id}><CardFace card={game.proof.card} /></div>}
             {game.result?.epaulettes?.cards.map((card) => (
               <div key={card.id} data-yard-six={card.id}>
                 <CardFace card={card} />
@@ -378,6 +379,15 @@ export function YardCanvas({
               </div>
             )}
           </div>
+          {game.proof && (
+            <div className="yard-opener" role="status">
+              <span>Первый ход · {game.players.find(p => p.id === game.attackerId)?.name}</span>
+              <b className={`trump--${game.proof.card.suit}`}>
+                {(prefs.russianRanks ? RU_RANK_TEXT : RANK_TEXT)[game.proof.card.rank]}
+                <SuitMark suit={game.proof.card.suit} />
+              </b>
+            </div>
+          )}
           {pair && (
             <div className="yard-lens" aria-label="Увеличенные карты">
               <CardFace card={pair.attack} />

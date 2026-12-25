@@ -389,6 +389,43 @@
   width: min(14vw, 17dvh);
   z-index: 6;
 }
+.yard-opener {
+  display: none;
+  position: absolute;
+  bottom: 11%;
+  left: 50%;
+  translate: -50% 0;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  border: 1px solid #ffcf8877;
+  border-radius: 14px;
+  background: #101f22eb;
+  color: #fff3da;
+  font: 600 clamp(13px, 2dvh, 18px) var(--sans);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 6;
+}
+.yard .felt:is([data-proof="self"], [data-proof="remote"]) .yard-opener {
+  display: flex;
+}
+.yard .felt[data-proof="self"] .yard-opener {
+  bottom: 72%;
+}
+.yard-opener b {
+  display: inline-flex;
+  align-items: center;
+  font-size: 1.24em;
+  color: #ffcf88;
+}
+.yard-opener b:is(.trump--hearts, .trump--diamonds) {
+  color: #ff9284;
+}
+.yard .felt:is([data-proof="self"], [data-proof="remote"]) :is(.table-seats, .table-pile, .yard-key-guide),
+.yard .felt:is([data-proof="self"], [data-proof="remote"]) ~ :is(.round-controls, .hand-tray) {
+  visibility: hidden;
+}
 .yard .game-core .round-controls {
   position: absolute;
   margin: 0;

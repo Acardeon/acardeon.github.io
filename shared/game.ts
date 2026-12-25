@@ -27,7 +27,7 @@ export const MODELS = ['M01', 'M02', 'M03', 'M04', 'M05', 'M06'] as const
 export type ModelId = typeof MODELS[number]
 export const MODEL_NAMES: Record<ModelId, string> = {
   M01: 'Вова Адидас', M02: 'Вован', M03: 'Кащей',
-  M04: 'Комментатор', M05: 'Свидетель', M06: 'Скуфьин',
+  M04: 'Беляков', M05: 'Свидетель', M06: 'Скуфьин',
 }
 
 export function assignModels(players: Pick<Profile, 'model'>[]): ModelId[] {
@@ -71,7 +71,7 @@ export type Variant = 'throwIn' | 'transfer'
 
 export const BOT_DELAYS = [650, 1500, 2500, 4000, 6000] as const
 export const DEFAULT_BOT_DELAY = 2500
-export const PROOF_MS = 1650
+export const PROOF_MS = 2600
 
 export const QUIZ_TOPICS = ['Литература', 'Математика', 'История', 'Кино', 'Музыка', 'Игры', 'География', 'Химия', 'Спорт', 'Астрономия', 'Россия', 'Советское кино', 'Наука', 'Природа', 'Русский язык', 'Разное'] as const
 export type QuizTopic = typeof QUIZ_TOPICS[number]
