@@ -24,7 +24,10 @@ import { Blocks, clamp, rad } from './mesh.js'
 import { step, type WristPose } from './throw.js'
 
 const up = new Vector3(0, 1, 0)
-const filterGrip = new Vector3(-0.047, 0.04, -0.056)
+// Index and middle fingers straddle the tube along the wrist's X axis.
+// The mouth end sits just past the pads, with the palm facing the chin.
+const filterGrip = new Vector3(-0.066, 0.04, -0.076)
+const acrossFingers = new Quaternion().setFromAxisAngle(up, -Math.PI / 2)
 const neckGrip = new Vector3(-0.054, 0.16, -0.053)
 const halfTurn = new Quaternion().setFromAxisAngle(up, Math.PI)
 const ease = (t: number, a: number, b: number, c: number, d: number) => step(a, b, t) - step(c, d, t)
@@ -91,7 +94,7 @@ function holding(
   reach: number,
   grip: number
 ): WristPose {
-  const wrist = rotation.clone().multiply(halfTurn)
+  const wrist = rotation.clone().multiply(kind === 'smoke' ? acrossFingers : halfTurn)
   const socket = kind === 'smoke' ? filterGrip : neckGrip
   return {
     position: position.clone().sub(socket.clone().applyQuaternion(wrist)),
@@ -345,7 +348,7 @@ export function seatProps(point: Bench, lite: boolean) {
   const bottle = glass()
   root.add(bottle)
   const home = new Vector3(0.009, 0.025, -0.052).applyQuaternion(stand.quaternion).add(tray)
-  const rest = rotate(0.028, stand.rotation.y - 0.17, 1.52)
+  const rest = rotate(0.028, stand.rotation.y - 0.17, -0.88)
   function pose(
     event: SeatGesture | undefined,
     frame: Frame,
@@ -360,31 +363,37 @@ export function seatProps(point: Bench, lite: boolean) {
     stick.quaternion.copy(rest)
     bottle.visible = false
     let wrist: WristPose | undefined
-    const lips = () =>
-      head ? root.worldToLocal(head.localToWorld(new Vector3(0, -0.066, 0.101))) : new Vector3(0, 1.123, 0.111)
+    const lips = () => {
+      if (!head) return new Vector3(0, 1.123, 0.111)
+      const mouth = head.getObjectByName('Lips')
+      return root.worldToLocal(mouth ? mouth.getWorldPosition(new Vector3()) : head.localToWorld(new Vector3(0, -0.066, 0.101)))
+    }
+    const relative = (part: Object3D) =>
+      root.getWorldQuaternion(new Quaternion()).invert().multiply(part.getWorldQuaternion(new Quaternion()))
     if (kind === 'smoke') {
       const lift = frame.smokeLift
       const arc = Math.sin(lift * Math.PI)
       const target = lips()
-      let direction = rotate(0.14, 0.36, -0.075)
+      let direction = rotate(0.02, 0.32, -0.67)
       if (camera) {
         // Keep the filter just inside the bottom of the view as the camera breathes.
         const depth = 0.15
         const height = depth * Math.tan(camera.fov * rad * 0.5)
-        target.set(Math.min(0.024, height * camera.aspect * 0.32), -height * 0.8, -depth)
+        target.set(Math.min(0.038, height * camera.aspect * 0.39), -height * 0.8, -depth)
         root.worldToLocal(camera.localToWorld(target))
-        direction = rotate(0.2, Math.min(0.83, camera.aspect * 1.15), -0.075)
+        // At the limits of free look the camera can be behind a shoulder.
+        // Leave the cigarette in front of the chest instead of pulling it through.
+        target.z = Math.max(0.025, target.z)
+        // The camera looks along -Z, the seated character along +Z.
+        const angle = new Euler().setFromQuaternion(relative(camera).multiply(halfTurn), 'YXZ')
+        direction = rotate(clamp(angle.x, -0.68, 0.85), clamp(angle.y, -0.95, 0.95), angle.z)
+          .multiply(rotate(-0.15, Math.min(0.86, camera.aspect * 1.15), 0.46))
       } else if (head) {
-        const mouth = head.getObjectByName('Lips')
-        if (mouth) root.worldToLocal(mouth.getWorldPosition(target))
-        const facing = root
-          .getWorldQuaternion(new Quaternion())
-          .invert()
-          .multiply(head.getWorldQuaternion(new Quaternion()))
-        direction.premultiply(facing)
+        direction.premultiply(relative(head))
       }
       stick.position.lerp(target, lift)
       stick.position.x -= 0.081 * arc
+      stick.position.z += 0.102 * arc
       stick.position.y += (camera ? 0.022 : 0.084) * arc
       stick.quaternion.slerp(direction, lift)
       wrist = holding(
@@ -406,13 +415,23 @@ export function seatProps(point: Bench, lite: boolean) {
       const release = new Vector3(-0.456, 1.169, 0.325)
       const position = start.clone().lerp(ready, draw)
       position.z -= 0.061 * Math.sin(draw * Math.PI)
-      position.lerp(lips(), step(0.333, 0.452, t)).lerp(release, out)
+      const drink = step(0.333, 0.452, t)
+      const mouth = lips()
+      // Only the drinking part follows the head. Pickup and release are
+      // fixed to the seat, so looking around cannot steer a thrown bottle.
+      const turn = head ? relative(head) : view ? rotate(-(view.pitch + 17) * rad, -view.yaw * rad) : new Quaternion()
+      if (camera) {
+        const eye = root.worldToLocal(camera.getWorldPosition(new Vector3()))
+        mouth.set(0, -0.067, 0.111).applyQuaternion(turn).add(eye)
+      }
+      position.lerp(mouth, drink).lerp(release, out)
       position.y += 0.041 * Math.sin(out * Math.PI)
       const rotation = rotate(
         -1.43 * step(0.32, 0.454, t) - 0.49 * sip + 0.91 * out,
         -0.18 * lift - 0.73 * out,
         -0.13 * lean + 0.53 * out
       )
+      rotation.premultiply(new Quaternion().slerp(turn, drink * (1 - out)))
       const reach = ease(t, 0, 0.173, 0.809, 0.991)
       wrist = holding(position, rotation, kind, reach, ease(t, 0.082, 0.193, 0.775, 0.829))
       // First move back from the edge. Then dip below the tabletop.

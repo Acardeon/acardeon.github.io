@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react'
 import type { CSSProperties, MouseEvent } from 'react'
 import { TrumpProof } from './TrumpProof.js'
 import { CardTransfers } from './CardTransfers.js'
+import { Landings } from './landings.js'
+import { tableImpact } from '../services/audio.js'
 import { Flights } from './Flights.js'
 import { useCardDrag } from './useCardDrag.js'
 import { fanSlot, highlightedCards, previewCovers, sortHand } from './hand.js'
@@ -173,6 +175,8 @@ export function Board({ room, game, self, phone = false, results = false }: { ro
   const [target, setTarget] = useState<CardId | null>(null)
   const [order, setOrder] = useState<CardId[]>([])
   const [busy, setBusy] = useState(false)
+  const [airborne, setAirborne] = useState<ReadonlySet<CardId>>(() => new Set())
+  const [landings] = useState(() => new Landings(setAirborne, tableImpact))
 
   useEffect(() => {
     if (connected && game.phase !== 'PAUSED') return
@@ -193,8 +197,12 @@ export function Board({ room, game, self, phone = false, results = false }: { ro
   const handOrder = [...order.filter(id => handById.has(id)), ...hand.filter(card => !order.includes(card.id)).map(card => card.id)]
   const ordered = sortHand(handOrder.map(id => handById.get(id)!), game.trump, prefs.sort)
   const legal = highlightedCards(game, activeTarget, chosen)
-  const covers = prefs.hints && game.defenderId === self && (game.phase === 'ATTACK' || game.phase === 'DEFENSE')
-    ? previewCovers(game, activeTarget) : new Set<CardId>()
+  const preview = prefs.hints && game.defenderId === self && (game.phase === 'ATTACK' || game.phase === 'DEFENSE')
+  const visibleTable = airborne.size ? game.table.filter(pair => !airborne.has(pair.attack.id)) : game.table
+  const covers = preview ? previewCovers({ ...game, table: visibleTable }, activeTarget) : new Set<CardId>()
+  // Keep the rules and input independent from hints. A bright legal card
+  // must not give away a new target before it has reached the tabletop.
+  const pendingAttack = preview && visibleTable.length !== game.table.length
   const defending = game.phase === 'DEFENSE' && game.defenderId === self
   const capacity = game.attackLimit - game.table.length
 
@@ -336,10 +344,7 @@ export function Board({ room, game, self, phone = false, results = false }: { ro
         : canThrow ? 'Выберите карты, чтобы подкинуть'
           : 'Ожидайте хода других игроков'
 
-  const rows = yard ? Math.max(1, Math.ceil(visible / (phone ? 12 : 14))) : 1
-  const columns = Math.ceil(visible / rows)
-  const tableStyles = yard ? { ...styles, '--rows': rows, '--columns':columns } as CSSProperties : styles
-  return <main className={'game-main durak-main'+(yard?' yard':'')} data-phase={game.phase} data-keyboard={keyboard || undefined} inert={yard && game.phase === 'FINISHED'} style={tableStyles}>
+  return <main className={'game-main durak-main'+(yard?' yard':'')} data-phase={game.phase} data-keyboard={keyboard || undefined} inert={yard && game.phase === 'FINISHED'} style={styles}>
     {phone && yard && seconds!==null && <span className="yard-timer" role="timer">{seconds} с</span>}
     {!phone && <div className="game-toolbar">
       <div><h1>{room.settings.name}</h1><span className="status-chip code-chip">{room.code}</span></div>
@@ -357,7 +362,7 @@ export function Board({ room, game, self, phone = false, results = false }: { ro
     <div className="game-workspace">
         <div className="game-core">
           <div key={yard?"yard":"felt"} className={`felt felt--${prefs.table}`} data-table-drop>
-            {yard ? <YardCanvas room={room} self={self} results={results}/> : <div className="felt-ring" />}
+            {yard ? <YardCanvas room={room} self={self} results={results} landings={landings}/> : <div className="felt-ring" />}
             {keyboard && prefs.yardHints && <aside className="yard-key-guide" aria-label="Управление картами">
               <strong>{canAttack ? 'Ваш ход' : game.legal.take ? 'Защита' : canThrow ? 'Подкинуть' : 'Управление'}</strong>
               <span>Сменить карту <kbd>A</kbd><kbd>D</kbd></span>
@@ -454,10 +459,9 @@ export function Board({ room, game, self, phone = false, results = false }: { ro
               <div className="hand-scroll">
                 <div className="hand-fan">
                   {ordered.map((card, index) => <button type="button" key={card.id}
-                    data-hand-card={card.id} data-browse={keys.focus === card.id || undefined} className={`hand-card ${focus === card.id ? 'hand-card--focus' : ''} ${drag.id === card.id ? 'hand-card--gap' : ''} ${chosen.includes(card.id) ? 'hand-card--selected' : ''} ${prefs.hints ? covers.has(card.id) ? 'hand-card--legal hand-card--cover' : legal.has(card.id) ? 'hand-card--legal' : 'hand-card--dim' : ''}`}
-                    style={{ ...fanSlot(index%columns, Math.min(columns,visible - Math.floor(index/columns)*columns),
-                      Math.floor(index/columns)===Math.floor(focusIndex/columns)?focusIndex%columns:-1),
-                      '--row': Math.floor(index/columns), '--angle': Math.max(-9, Math.min(9, (index - (visible - 1) / 2) * 3)) + 'deg' } as CSSProperties}
+                    data-hand-card={card.id} data-browse={keys.focus === card.id || undefined} className={`hand-card ${focus === card.id ? 'hand-card--focus' : ''} ${drag.id === card.id ? 'hand-card--gap' : ''} ${chosen.includes(card.id) ? 'hand-card--selected' : ''} ${prefs.hints ? covers.has(card.id) ? 'hand-card--legal hand-card--cover' : !pendingAttack && legal.has(card.id) ? 'hand-card--legal' : 'hand-card--dim' : ''}`}
+                    style={{ ...fanSlot(index, visible, focusIndex),
+                      '--angle': Math.max(-9, Math.min(9, (index - (visible - 1) / 2) * 3)) + 'deg' } as CSSProperties}
                     aria-pressed={chosen.includes(card.id)} aria-label={cardName(card)}
                     onContextMenu={e => e.preventDefault()} onPointerDown={event => drag.start(event, card)} onPointerMove={drag.follow}
                     onPointerUp={event => drag.end(event)} onPointerCancel={event => drag.end(event, true)}
@@ -473,7 +477,7 @@ export function Board({ room, game, self, phone = false, results = false }: { ro
       {(!phone || yard) && room.settings.chat && <Chat messages={room.chat} closedInitially />}
     </div>
     {!yard && showHints && game.players.length === 6 && <p className="orientation-hint"><RotateCcw size={14} /> Для шестерых удобнее развернуть экран.</p>}
-    {!yard && <CardTransfers self={self} game={game} batch={batch} speed={prefs.animationSpeed}
+    {!yard && <CardTransfers self={self} game={game} batch={batch} speed={prefs.animationSpeed} landings={landings}
       enabled={connected && game.phase !== 'PAUSED' && prefs.animated && !reduced} />}
     {drag.preview}
     {localSeat?.passed && <span className="sr-only"><Check size={14} /> Вы подтвердили завершение раунда.</span>}

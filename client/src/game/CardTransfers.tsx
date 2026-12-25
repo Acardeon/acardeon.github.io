@@ -3,8 +3,10 @@ import type { CardId, CardPair, GameCue, GameView } from '../../../shared/game.j
 import { CARD_PLAY_MS } from '../../../shared/game.js'
 import { animateTransfer, measure } from './cardMotion.js'
 import type { Face } from './cardMotion.js'
+import { isPlacement, type Landings } from './landings.js'
 
 interface Props {
+  landings: Landings
   game: GameView
   self: string
   batch: { id: number; cues: GameCue[] } | null
@@ -26,7 +28,7 @@ function capture(main: Element, previous: GameView, next: GameView, cues: GameCu
     const svg = main.querySelector<SVGSVGElement>(selector + ' .card-art')
     if (svg) sources.set(key, measure(svg))
   }
-  const action = cues.find(c => c.kind === 'transfer' || c.kind === 'attack' || c.kind === 'throw' || c.kind === 'defend')
+  const action = cues.find(isPlacement)
   const resolving = cues.some(c => c.kind === 'take' || c.kind === 'discard')
   const table = cards(next.table)
   const old = new Set(cards(previous.table).map(c => c.id))
@@ -45,7 +47,7 @@ function capture(main: Element, previous: GameView, next: GameView, cues: GameCu
     remember(deck, deck)
     if (!next.deckCount) remember(trump, trump)
   }
-  return { sources, added, old, resolving, cues }
+  return { sources, added, old, resolving, cues, action }
 }
 
 type Snapshot = ReturnType<typeof capture>
@@ -127,6 +129,15 @@ export class CardTransfers extends Component<Props, object, Snapshot> {
   private stop = () => {
     for (const cancel of this.running.keys()) cancel()
     this.running.clear()
+    this.props.landings.clear()
+  }
+  private settle() {
+    const pending = new Set<CardId>()
+    for (const move of this.running.values()) {
+      const id = move.kind === 'play' && move.target?.getAttribute('data-played')
+      if (id) pending.add(id as CardId)
+    }
+    this.props.landings.settle(pending)
   }
   componentDidMount() {
     window.addEventListener('resize', this.stop)
@@ -160,10 +171,15 @@ export class CardTransfers extends Component<Props, object, Snapshot> {
         this.running.delete(cancel)
       }
     }
+    if (snapshot.action) this.props.landings.start(snapshot.added.map(c => c.id), snapshot.action)
     for (const move of moves) {
-      const cancel = animateTransfer(layer, move, speed, () => this.running.delete(cancel))
+      const cancel = animateTransfer(layer, move, speed, () => {
+        this.running.delete(cancel)
+        if (move.kind === 'play') this.settle()
+      })
       this.running.set(cancel, move)
     }
+    this.settle()
   }
   render() {
     return <div ref={this.layer} className="card-motion-layer" aria-hidden="true" />

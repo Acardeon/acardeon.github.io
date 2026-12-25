@@ -5,7 +5,8 @@ import type { HeadPose, SeatPose, ActionMeta, ClientCommands, ClientEvents, Comm
 import type { GameView } from '../../../shared/game.js'
 import { useLive } from '../stores/live.js'
 import { useSettings } from '../stores/settings.js'
-import { sound, yardEffect } from './audio.js'
+import { sound, tableImpact } from './audio.js'
+import { isPlacement } from '../game/landings.js'
 
 import { api, backend, loginProof, remember, site, socketAuth, split, tunnelHeaders } from './backend.js'
 import { mergeRoom } from '../../../shared/updates.js'
@@ -176,12 +177,11 @@ function updateGame({ state, cues }: Parameters<ServerEvents['game:state']>[0], 
   }
   const audible = cues.find(cue => cue.kind === 'take' || cue.kind === 'discard')
     ?? cues.find(cue => ['attack', 'throw', 'transfer', 'challenge', 'defend', 'taking'].includes(cue.kind))
-  const prefs=useSettings.getState()
-  if (audible && state.game && prefs.yard && !prefs.oled && state.settings.sound) {
-    const seats=state.game.players
-    const index=seats.findIndex(s=>s.id===audible.playerId)-seats.findIndex(s=>s.id===useLive.getState().playerId)
-    yardEffect(audible.kind==='discard'||audible.kind==='take',-Math.sin(index*2*Math.PI/seats.length))
-  } else if (audible) sound(audible.kind, state.settings.sound)
+  if (audible && state.game && isPlacement(audible)) {
+    // Animated plays are sounded by the renderer at contact, not on receipt.
+    if (!useSettings.getState().animated || matchMedia('(prefers-reduced-motion: reduce)').matches) tableImpact(audible)
+  } else if (audible && state.game && (audible.kind === 'take' || audible.kind === 'discard')) tableImpact(audible)
+  else if (audible) sound(audible.kind, state.settings.sound)
   if (key === 'role') sound('role', state.settings.sound)
 }
 socket.on('player:reconnect', () => sound('join', useLive.getState().room?.settings.sound))

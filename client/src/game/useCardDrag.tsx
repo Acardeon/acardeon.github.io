@@ -6,7 +6,7 @@ import { useSettings } from '../stores/settings.js'
 import { CardFace } from './CardFace.js'
 import { projectedFace, tabletop, type Point2 } from './yard/hit.js'
 import { defenseDrop } from './defenseDrop.js'
-import { touchIntent, touchRow } from './hand.js'
+import { attackDrop, touchIntent, touchRow } from './hand.js'
 
 type Slot = { card: Card; rect: DOMRect; row?: number; face?: Point2[] }
 interface Pickup {
@@ -20,6 +20,8 @@ interface Pickup {
   grabY: number
   touch?: { row: Slot[]; middle: number; lowestY: number; started: number }
   held: boolean
+  hand?: DOMRect[]
+  lifted?: boolean
 }
 type Landing = 'held' | 'pending' | 'return'
 interface Ghost { pickup: Pickup; landing: Landing; target?: CardId }
@@ -102,7 +104,8 @@ export function useCardDrag(game: GameView, waiting: boolean, connected: boolean
     // neighbour must not switch the focus back and forth under a stationary finger.
     const projected = event.currentTarget.closest('.yard') ? projectedFace.get(event.currentTarget) : undefined
     const row = projected ? Number(event.currentTarget.style.getPropertyValue('--row')) : undefined
-    const slots = touch ? Array.from(event.currentTarget.parentElement!.querySelectorAll<HTMLElement>('[data-hand-card]'),
+    const buttons = event.currentTarget.parentElement!.querySelectorAll<HTMLElement>('[data-hand-card]')
+    const slots = touch ? Array.from(buttons,
       el => ({
         card: game.hand.find(c => c.id === el.dataset.handCard)!, rect: el.getBoundingClientRect(),
         row: projected ? Number(el.style.getPropertyValue('--row')) : undefined,
@@ -112,6 +115,7 @@ export function useCardDrag(game: GameView, waiting: boolean, connected: boolean
     const p: Pickup = {
       pointer: event.pointerId, slot: { card, rect, face: projected }, x, y, downX: x, downY: y,
       grabX: x - rect.left, grabY: y - rect.top, held: false,
+      hand: event.pointerType === 'mouse' ? Array.from(buttons, el => el.getBoundingClientRect()) : undefined,
       touch: touch ? { ...touchRow(slots, rect, row), lowestY: y, started: event.timeStamp } : undefined,
     }
     drag.current = p
@@ -156,6 +160,7 @@ export function useCardDrag(game: GameView, waiting: boolean, connected: boolean
       p.held = true
       suppressClick.current = true
     }
+    if (p.hand && p.downY - p.y > Math.max(16, p.slot.rect.height * .25)) p.lifted = true
     const node = !waiting && (releasing || game.legal.take) ? document.elementFromPoint(p.x, p.y) : null
     const area = node?.closest('[data-table-drop]')
     const onTable = area && tabletop.get(area)
@@ -174,7 +179,7 @@ export function useCardDrag(game: GameView, waiting: boolean, connected: boolean
     const transferSlot = surface?.querySelector('[data-transfer-slot]')
     const drop = surface && node && game.legal.take ? defenseDrop(game.legal, p.slot.card.id, {
       held: { left: p.x - p.grabX, top: p.y - p.grabY, width: p.slot.rect.width, height: p.slot.rect.height },
-      overlapOnly: !table,
+      overlapOnly: !table || !!p.hand,
       world: !!tabletop.get(surface),
       transferBox: transferSlot ? bounds(transferSlot) : undefined,
       attacks: Array.from(surface.querySelectorAll<HTMLButtonElement>('.table-card--attack:enabled'),
@@ -203,11 +208,15 @@ export function useCardDrag(game: GameView, waiting: boolean, connected: boolean
     if (!p.held) return
     const other = hit?.node?.closest<HTMLElement>('[data-hand-card]')?.dataset.handCard as CardId | undefined
     const card = p.slot.card.id
-    if (other) move(card, other)
-    if (hit?.table || hit?.target) {
+    // Keep a deliberate sideways reorder, but returning from a throw must
+    // not silently change the sort mode or the position in the hand.
+    if (other && !p.lifted) move(card, other)
+    if (hit && hit.node && !other) {
       const legal = game.legal
       const { translate, target: cover, slot } = hit
-      if (translate || cover || (!slot && (legal.attack.includes(card) || legal.throw.includes(card)))) {
+      const attack = !slot && (legal.attack.includes(card) || legal.throw.includes(card)) &&
+        (p.hand ? attackDrop(p.x, p.y, p.downY, window.innerHeight, p.hand) : !!hit.table)
+      if (translate || cover || attack) {
         setGhost({ pickup: p, landing: 'pending' })
         void (translate ? transfer(card) : play([card], cover)).then(ok => setGhost(current => {
           if (current?.pickup !== p || current.landing !== 'pending') return current

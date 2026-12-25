@@ -1,6 +1,7 @@
 import { Euler, Group, Mesh, MeshBasicMaterial, Quaternion, Vector3, type PerspectiveCamera } from 'three'
 import { CARD_PLAY_MS, type CardId, type GameCue, type GameView, type ModelId } from '../../../../shared/game.js'
 import { useSettings } from '../../stores/settings.js'
+import { isPlacement, type Landings } from '../landings.js'
 import { piles } from './seats.js'
 import { seenDeal } from './hit.js'
 import { firstPersonHand, type HandPose } from './fan.js'
@@ -29,7 +30,7 @@ type Flight = {
 const yAxis = new Vector3(0, 1, 0)
 const tableCards = (g: GameView) =>
   g.table.flatMap((pair) => (pair.defense ? [pair.attack.id, pair.defense.id] : [pair.attack.id]))
-export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: string, yaw: number, model?: ModelId) {
+export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: string, yaw: number, model?: ModelId, landings?: Landings) {
   const kit = cardKit()
   const fan = model ? firstPersonHand(layer.closest('main')!, camera, model, kit) : null
   const back = kit.ink('back', layer.querySelector('[data-yard-back]'))
@@ -264,6 +265,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     return wrist
   }
   function clear() {
+    landings?.clear()
     throws.clear()
     stopPlay()
     flying.length = 0
@@ -310,7 +312,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     layoutDirty = true
     const prevSlots = new Map(handSlots)
     const changed = batch && lastBatch !== batch.id
-    const played = batch?.cues.find((c) => ['attack', 'throw', 'defend', 'transfer'].includes(c.kind))
+    const played = batch?.cues.find(isPlacement)
     const added = next.filter((c) => !old.has(c))
     const { animationSpeed: speed } = useSettings.getState()
     let collected = false
@@ -397,6 +399,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       return
     }
     if (!before) return
+    if (played) landings?.start(added, played)
     let draws = 0
     if (played?.playerId && !collected) {
       const id = played.playerId
@@ -546,6 +549,12 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
           )
         })
     }
+    // Measure the actual set still in the air. Queued opponent moves can
+    // be retimed, and a collection may already be waiting for this packet.
+    for (const f of flying) {
+      if (f.target && !f.owner && now < f.start + f.duration && poses.has(f.target)) pending.add(f.target)
+    }
+    landings?.settle(pending)
     const missing = new Map<string, number>()
     for (let i = flying.length - 1; i >= 0; i--) {
       const f = flying[i],

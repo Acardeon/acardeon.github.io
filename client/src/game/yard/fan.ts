@@ -8,6 +8,23 @@ import { clamp, rad } from './mesh.js'
 import { thickness, projectFace, edgeMaterial, edgePlane } from './paper.js'
 
 const pickupDepth = 0.189
+// Grow one continuous fan up to the side controls. For very long hands
+// preserve a readable card size and compress the step between neighbours.
+export function fanDimensions(total: number, width: number, height: number, scale: number, away: boolean) {
+  const portrait = width / height < 1.08
+  const factor = away ? 0.5 : 1
+  const margin = portrait ? Math.min(54, width * .14) : Math.min(216, width * .18, height * .32)
+  const room = (width - 2 * margin) * factor
+  const normal = Math.min(
+    (portrait ? Math.min(width * .226, height * .135) : height * .161) * scale,
+    height * (portrait ? .15 : .17)
+  ) * factor
+  const run = (portrait ? .3 : .245) * Math.max(0, total - 1)
+  const pixels = Math.min(normal, Math.max(normal * (portrait ? .56 : .66), room / (1.54 + run)))
+  const span = Math.min(pixels * run, Math.max(0, room - pixels * 1.54))
+  const slack = Math.max(0, (width - span - pixels * 1.54) / 2 - margin * .8)
+  return { pixels, span, slack, factor, portrait }
+}
 export interface HandPose {
   position: Vector3
   rotation: Quaternion
@@ -82,46 +99,33 @@ export function firstPersonHand(
   const unit = (distance: number) => 2 * distance * Math.tan((camera.fov * rad) / 2)
   function layout(dt: number, animated: boolean) {
     const total = cards.length
-    const rows = Math.max(1, Number(cards.at(-1)?.node.style.getPropertyValue('--row') || 0) + 1)
-    const cols = Math.ceil(total / rows)
     const { width, height } = rect
-    const portrait = width / height < 1.08
+    const { pixels, span, slack, factor, portrait } = fanDimensions(total, width, height, scale, away)
     const small = width < 620 || height < 550
-    const multi = rows > 1
-    const step = rows > 2 ? 0.49 : 0.58
-    const factor = away ? 0.5 : 1
-    const pixels =
-      Math.min(
-        (portrait ? Math.min(width * 0.226, height * 0.135) : height * 0.161) * scale,
-        height * (portrait ? 0.15 : 0.174),
-        (height * (portrait && height >= 640 ? 0.28 : 0.248)) / (1.46 + step * (rows - 1))
-      ) * factor
     const size = (pixels * unit(depth)) / height
-    const maxSpan = portrait ? width - 78 : Math.min(width * 0.56, height * 1.11)
-    const span = Math.min(
-      pixels * Math.min(2.42, (portrait ? 0.3 : 0.23) * (cols - 1)),
-      Math.max(0, maxSpan * factor - pixels * 1.13)
-    )
-    const turn = Math.min(portrait ? 0.19 : 0.355, (span / pixels) * 0.24)
-    const base = portrait || multi ? 0 : -0.093
+    const long = total > 12
+    const dense = total > 1 && span / (total - 1) < pixels * 0.215
+    const turn = Math.min(portrait ? 0.19 : long ? 0.27 : 0.355, (span / pixels) * 0.24)
+    const base = portrait || long ? 0 : -0.093
     const sway = animated ? Math.sin(lastTime * 0.00134 - 0.48) : 0
     const drift = animated ? Math.sin(lastTime * 0.00164 + 0.7) : 0
     const tilt = new Quaternion().setFromEuler(
-      new Euler((portrait ? -0.085 : -0.156) + 0.002 * sway, portrait ? 0 : -0.045, 0.0036 * drift, 'YXZ')
+      new Euler((portrait ? -0.085 : -0.156) + 0.002 * sway, portrait || long ? 0 : -0.045, 0.0036 * drift, 'YXZ')
     )
     const down = away ? 0 : clamp((-gaze / rad - 46) / 40, 0, 1)
     const shift = away ? 0 : aside
     const liftView = away || portrait ? 0 : clamp((-gaze / rad - 25.5) * 0.0085, 0, 0.137)
     const offset =
       0.5 -
-      (away ? 0.036 : portrait ? 0.047 : 0.051) -
-      (pixels / height) * (0.73 + (rows - 1) * step) -
+      (away ? 0.036 : portrait ? 0.047 : long ? 0.085 : 0.051) -
+      (pixels / height) * 0.73 -
       liftView -
       down * (portrait ? 0.34 : 0.27)
     main.style.setProperty('--packet-height', Math.round(height * (0.5 - offset) + pixels * 0.94 + 8) + 'px')
+    main.toggleAttribute('data-wide-hand', !away && span + pixels * 1.54 > width * 0.47)
     const x = away ? 0 : portrait ? -0.026 - 0.06 * down : -0.085 - 0.16 * down
     anchor.set(
-      (x - shift * (portrait ? 0.062 : 0.14)) * unit(depth) + 0.00036 * drift,
+      Math.max(-slack / height, x - shift * (portrait ? 0.062 : 0.14)) * unit(depth) + 0.00036 * drift,
       -(offset + shift * 0.105) * unit(depth) + 0.00055 * sway,
       -depth
     )
@@ -132,10 +136,12 @@ export function firstPersonHand(
     const spacing = Math.min(0.021, 0.2 / Math.max(1, total - 1))
     const top = (spacing * (total - 1)) / 2
     const pinchX = -0.204,
-      pinchY = -0.438 - (rows - 1) * step
+      pinchY = -0.438
     const handScale = clamp((height * 0.18 * factor) / pixels, 1.15, 1.5)
     const raised = cards.some((c) => c.node.classList.contains('hand-card--focus'))
-    pinch(top, top + (raised ? 0.09 : 0))
+    const hover = dense && !away && !raised && !ghost && !main.dataset.keyboard && matchMedia('(hover: hover)').matches
+      ? cards.find(c => c.node.matches(':hover')) : undefined
+    pinch(top, top + (raised || hover ? 0.09 : 0))
     grip.position.copy(point(pinchX, pinchY, 0))
     grip.quaternion.copy(tilt)
     grip.scale.set(size * handScale, size * handScale, size)
@@ -148,36 +154,33 @@ export function firstPersonHand(
       if (mesh.parent !== parent) parent.add(mesh)
       const id = node.dataset.handCard!
       const lane = Number(node.style.getPropertyValue('--lane')) - 0.5
-      const row = Number(node.style.getPropertyValue('--row'))
       const reflow = Number(node.style.getPropertyValue('--reflow'))
       const focus = node.classList.contains('hand-card--focus')
+      const inspect = !away && dense && (focus || sheet === hover)
       const chosen = node.classList.contains('hand-card--selected') || node.matches(':focus-visible')
       const canCover = node.classList.contains('hand-card--cover')
-      const goal = away
-        ? 0
-        : ghost?.dataset.pickup === id
-          ? 0.19
-          : focus
-            ? node.dataset.browse && chosen
-              ? 0.32
-              : 0.27
-            : chosen
-              ? 0.19
-              : canCover
-                ? 0.052
-                : 0
+      let goal = canCover ? 0.052 : 0
+      if (chosen) goal = 0.19
+      if (focus) goal = node.dataset.browse && chosen ? 0.32 : 0.27
+      if (inspect) goal = 0.38
+      if (ghost?.dataset.pickup === id) goal = 0.19
+      if (away) goal = 0
       sheet.lift = animated ? goal + (sheet.lift - goal) * Math.exp(-dt / 45) : goal
       if (Math.abs(sheet.lift - goal) > 0.002) dirty = true
       else sheet.lift = goal
       const angle = base - lane * turn * 2
-      const z = focus && !node.dataset.browse ? top + 0.09 : i * spacing - top
+      const z = inspect || (focus && !node.dataset.browse) ? top + 0.09 : i * spacing - top
       const dx = (span / pixels) * lane + reflow * (small ? 0.19 : 0.33)
-      const dy = -step * row - 0.38 * (angle * angle) - 0.04 * lane
+      const dy = -0.38 * (angle * angle) - 0.04 * lane
       const pos = point(dx - sheet.lift * Math.sin(angle), dy + sheet.lift * Math.cos(angle), z)
       const rotation = tilt.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), angle))
-      const w = size * (focus ? (node.dataset.browse ? 1.05 : 1.13) : 1)
+      const w = size * (inspect ? 1.15 : focus ? (node.dataset.browse ? 1.05 : 1.13) : 1)
       const sheetDepth = Math.min(1, spacing / (thickness + 0.005))
-      projectFace(node, rect, camera, pos, rotation, w, true, sheetDepth)
+      // Hover must not move its own hit target out from under the pointer.
+      if (dense && !focus && !ghost && !away) {
+        const rest = point(dx, dy, i * spacing - top)
+        projectFace(node, rect, camera, rest, rotation, size, true, sheetDepth)
+      } else projectFace(node, rect, camera, pos, rotation, w, true, sheetDepth)
       mesh.position.copy(pos)
       mesh.quaternion.copy(rotation)
       mesh.scale.set(w, w, w * sheetDepth)
@@ -191,8 +194,9 @@ export function firstPersonHand(
   function frame(now: number, animated: boolean, proof?: CardId) {
     const dt = clamp(now - lastTime, 0, 100)
     lastTime = now
-    if (gaze !== camera.rotation.x) {
-      gaze = camera.rotation.x
+    const pitch = root.parent!.rotation.x
+    if (gaze !== pitch) {
+      gaze = pitch
       dirty = true
     }
     if (away !== !!main.dataset.away) {
@@ -202,6 +206,7 @@ export function firstPersonHand(
     preview.visible = false
     if (!frozen) grip.visible = !away && !!cards.length
     if (!cards.length) {
+      main.removeAttribute('data-wide-hand')
       if (!frozen) posed.clear()
       return
     }
@@ -272,14 +277,15 @@ export function firstPersonHand(
     const pose = posed.get(id)
     if (!pose) return
     return {
-      position: pose.position.clone().applyMatrix4(camera.matrixWorld),
-      rotation: camera.quaternion.clone().multiply(pose.rotation),
+      position: pose.position.clone().applyMatrix4(root.matrixWorld),
+      rotation: root.parent!.quaternion.clone().multiply(pose.rotation),
       size: pose.size,
       inGrip: true,
     }
   }
   function dispose() {
-    camera.remove(root, mini)
+    root.removeFromParent()
+    mini.removeFromParent()
     preview.material.dispose()
     main.style.removeProperty('--packet-height')
     for (const { material } of sheets.values()) {

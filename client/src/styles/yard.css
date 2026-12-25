@@ -693,7 +693,7 @@
 @media (max-width: 850px), (max-height: 550px) {
   .app-shell .game-main.yard {
     --paper: clamp(46px, min(16vw, 11dvh), 78px);
-    --dock: calc(var(--paper) * var(--card-scale) * (1.24 + (var(--rows) - 1) * 0.69) + 8px);
+    --dock: calc(var(--paper) * var(--card-scale) * 1.24 + 8px);
   }
   .yard .game-core .round-controls {
     width: 96%;
@@ -1257,6 +1257,13 @@
   }
 }
 .yard .game-workspace:has(.yard-gesture-list) :is(.hand-options, .hand-hint, .chat, .round-controls) { visibility: hidden; }
+@media (min-aspect-ratio: 108/100) {
+  .game-main.yard[data-wide-hand] .game-workspace .game-core .round-controls,
+  .game-main.yard[data-wide-hand] .yard-view-tools {
+    top: auto;
+    bottom: var(--packet-height);
+  }
+}
 @media (max-width: 490px) {
   .game-main.yard .game-workspace:has(.yard-gestures) > .chat.chat--open {
     bottom: calc(var(--dial-bottom) + var(--dial) + 9px);

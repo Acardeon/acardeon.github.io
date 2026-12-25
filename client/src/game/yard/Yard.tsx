@@ -240,10 +240,12 @@ export function YardCanvas({
   room,
   self = '',
   results = false,
+  landings,
 }: {
   room?: RoomView
   self?: string
   results?: boolean
+  landings?: StageState['landings']
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const runtime = useRef<ReturnType<typeof stage> | null>(null)
@@ -260,6 +262,7 @@ export function YardCanvas({
       : ([prefs.profile.model ?? 'M03', prefs.profile.model === 'M01' ? 'M05' : 'M01'] as ModelId[])
   const data: StageState = {
     results,
+    landings,
     models,
     lobby,
     location: prefs.location,

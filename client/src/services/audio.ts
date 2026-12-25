@@ -1,4 +1,5 @@
-import type { CueKind } from '../../../shared/game.js'
+import type { CueKind, GameCue } from '../../../shared/game.js'
+import { useLive } from '../stores/live.js'
 import { useSettings } from '../stores/settings.js'
 
 const quizNotes = {
@@ -18,16 +19,36 @@ export function unlockAudio(): void {
     if (!Constructor) return
     context ??= new Constructor()
     if (context.state === 'suspended') void context.resume().catch(() => {})
+    if (useSettings.getState().yard) preloadTap(context)
   } catch {
     // Браузер может заблокировать звук до взаимодействия с сайтом.
   }
 }
 
 const paper = new Map<string, AudioBuffer>()
+let loadingTap = false
+function preloadTap(ctx: AudioContext) {
+  const path = import.meta.env.BASE_URL + 'yard/play.mp3'
+  if (loadingTap || paper.has(path)) return
+  loadingTap = true
+  void fetch(path).then(r => r.arrayBuffer()).then(buf => ctx.decodeAudioData(buf))
+    .then(clip => paper.set(path, clip)).catch(() => {}).finally(() => { loadingTap = false })
+}
+
+export function tableImpact(cue: GameCue) {
+  const { room, playerId } = useLive.getState()
+  if (!room?.settings.sound || !room.game || document.hidden) return
+  const prefs = useSettings.getState()
+  if (!prefs.yard || prefs.oled) return sound(cue.kind)
+  const seats = room.game.players
+  const index = seats.findIndex(s => s.id === cue.playerId) - seats.findIndex(s => s.id === playerId)
+  yardEffect(cue.kind === 'discard' || cue.kind === 'take', -Math.sin(index * 2 * Math.PI / seats.length))
+}
+
 export function yardEffect(sweep: boolean, pan: number, loudness=1) {
-  const {volume,effects,sound}=useSettings.getState()
+  const {volume,effects,sound:enabled}=useSettings.getState()
   const ctx=context
-  if(!sound||ctx?.state!=='running'||!volume||!effects)return
+  if(!enabled||ctx?.state!=='running'||!volume||!effects)return
   const path=import.meta.env.BASE_URL+'yard/'+(sweep?'sweep':'play')+'.mp3'
   const play=(clip:AudioBuffer)=>{
     const source=ctx.createBufferSource(), gain=ctx.createGain(), stereo=ctx.createStereoPanner()
@@ -35,11 +56,16 @@ export function yardEffect(sweep: boolean, pan: number, loudness=1) {
     stereo.pan.value=Math.min(1,Math.max(-1,pan))
     gain.gain.value=volume*effects/10000*(sweep?1.05:.6)*loudness
     source.connect(gain).connect(stereo).connect(ctx.destination)
-    source.start()
+    // Skip the quiet lead-in of the recorded tap.
+    source.start(0, sweep ? 0 : .016)
   }
   const cached=paper.get(path)
   if(cached)play(cached)
-  else void fetch(path).then(r=>r.arrayBuffer()).then(buf=>ctx.decodeAudioData(buf)).then(clip=>{
+  else if (!sweep) {
+    // Never replay a late tap when a slow download finally finishes.
+    preloadTap(ctx)
+    sound('attack')
+  } else void fetch(path).then(r=>r.arrayBuffer()).then(buf=>ctx.decodeAudioData(buf)).then(clip=>{
     paper.set(path,clip)
     play(clip)
   }).catch(()=>{})

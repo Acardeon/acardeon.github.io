@@ -1,9 +1,10 @@
-import { Mesh, Points, Sprite, PerspectiveCamera, Vector3, WebGLRenderer, type Object3D } from 'three'
+import { Group, Mesh, Points, Sprite, PerspectiveCamera, Vector3, WebGLRenderer, type Object3D } from 'three'
 import { PROOF_MS, type GameView, type ModelId, type YardAction } from '../../../../shared/game.js'
 import { useLive } from '../../stores/live.js'
 import { useSettings, type YardLocation } from '../../stores/settings.js'
 import { readPose, readGesture, sendGesture } from '../../services/realtime.js'
 import { deck3D, type Batch } from './cards.js'
+import type { Landings } from '../landings.js'
 import { actionFrame, seatProps } from './gestures.js'
 import { drawFinale, finale } from './finale.js'
 import { botGaze, follow } from './interpolate.js'
@@ -16,6 +17,7 @@ import { tabletop } from './hit.js'
 import { buildYard } from './world.js'
 
 export interface StageState {
+  landings?: Landings
   results: boolean
   location: YardLocation
   models: ModelId[]
@@ -51,7 +53,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
   const plan = seatPlan(players).map((point, i) => ({ ...point, height: eyeHeight(models[i]) }))
   const origin = plan[myIndex] ?? { yaw: 0.72, x: 0.846, z: 0.972 }
   const look = state.game ? controls(canvas) : null
-  const cards = state.game ? deck3D(layer, camera, self, origin.yaw, models[myIndex]) : null
+  const cards = state.game ? deck3D(layer, camera, self, origin.yaw, models[myIndex], state.landings) : null
   if (cards) scene.add(cards.group)
   const props = plan.map((point) => {
     const seat = seatProps(point, lite)
@@ -78,7 +80,12 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     const tracker = follow()
     return { actor, grip, tracker, label, id: player.id }
   })
-  scene.add(camera)
+  // Only the player's own view drives the forearm and fan. A cinematic
+  // camera can then leave the bench without taking these objects along.
+  const hands = new Group()
+  hands.rotation.order = 'YXZ'
+  scene.add(camera, hands)
+  if (cards?.fan) hands.add(cards.fan.root)
   const left = myIndex < 0 ? null : forearm(models[myIndex], 1, lite)
   const right = myIndex < 0 ? null : restingRightArm(models[myIndex], lite)
   const body = myIndex < 0 ? null : seatedBody(models[myIndex], lite, Math.hypot(origin.x, origin.z))
@@ -87,7 +94,8 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     scene.add(body.root)
   }
   let ending: ReturnType<typeof finale> | undefined
-  if (left) camera.add(left)
+  let replacement: ReturnType<typeof man> | undefined
+  if (left) hands.add(left)
   if (right) {
     right.root.rotation.y = origin.yaw
     scene.add(right.root)
@@ -207,9 +215,8 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       }
     } else {
       const { yaw, pitch, roll } = look.facing
-      const { lean, sip, toss, show, kind } = local
-      const center = kind === 'beer' || kind === 'smoke' ? show : 0
-      const down = spectator ? 0 : clamp((-pitch - 42) / 23, 0, 1) * (1 - center)
+      const { lean, sip, toss } = local
+      const down = spectator ? 0 : clamp((-pitch - 42) / 23, 0, 1)
       const rightShift = 0.148 * lean,
         forward = 0.086 * down + 0.074 * lean - 0.058 * local.smokeLift
       camera.position.set(
@@ -218,18 +225,20 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
         origin.z - forward * Math.cos(origin.yaw) - rightShift * Math.sin(origin.yaw)
       )
       camera.rotation.set(
-        (pitch * (1 - center) - 17 * center - (spectator ? 9 : 8.5 + down * 14 - (winter ? 1.8 * (1 - down) : 0))) *
-          rad -
-          0.555 * lean +
+        (pitch - (spectator ? 9 : 8.5 + down * 14 - (winter ? 1.8 * (1 - down) : 0))) * rad -
+          0.555 * lean * (1 - down) +
           0.35 * sip +
           0.091 * local.smokeLift +
           0.181 * toss,
-        origin.yaw - yaw * rad * (1 - center) - 1.03 * lean - 0.7 * toss,
+        origin.yaw - yaw * rad - 1.03 * lean - 0.7 * toss,
         (useSettings.getState().horizon ? (roll * rad * 3) / 14 : 0) - 0.16 * lean + 0.055 * toss,
         'YXZ'
       )
     }
     camera.updateMatrixWorld()
+    hands.position.copy(camera.position)
+    hands.quaternion.copy(camera.quaternion)
+    hands.updateMatrixWorld()
   }
   function update(next: StageState) {
     const resume =
@@ -245,16 +254,14 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       if (!ending && next.game.phase === 'FINISHED' && result) {
         look?.release()
         const speed = useSettings.getState().animationSpeed
+        const cast = () => actors.map((a, i) => a?.actor ?? (replacement ??= seatedActor(i)))
         if (result.reason === 'draw') {
-          const cast = actors.map((a, i) => a?.actor ?? seatedActor(i))
-          ending = drawFinale(camera, cast, myIndex, now, speed, winter)
+          ending = drawFinale(camera, cast(), myIndex, now, speed, winter)
         } else if (result.reason === 'fool' && result.foolId) {
           const i = players.findIndex((p) => p.id === result.foolId)
           if (i >= 0) {
-            const audience = cards.sixes.length
-              ? { actors: actors.map((a, j) => a?.actor ?? seatedActor(j)), viewer: myIndex, winter }
-              : undefined
-            const fool = audience?.actors[i] ?? actors[i]?.actor ?? seatedActor(i)
+            const audience = cards.sixes.length ? { actors: cast(), viewer: myIndex, winter } : undefined
+            const fool = audience?.actors[i] ?? actors[i]?.actor ?? (replacement ??= seatedActor(i))
             ending = finale(camera, fool, i === myIndex, now, speed, cards.sixes, audience)
           }
         }
@@ -353,9 +360,9 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
           const center = f.kind === 'smoke' || f.kind === 'beer' ? f.show : 0
           const tilt = center
             ? {
-                yaw: head.yaw * (1 - center) + 49 * f.lean + 36 * f.toss,
-                pitch: head.pitch * (1 - center) - 32 * f.lean + 19 * f.sip - 4 * f.drag,
-                roll: head.roll * (1 - center) + 5 * f.lean,
+                yaw: clamp(head.yaw + 49 * f.lean + 36 * f.toss, -105, 105),
+                pitch: clamp(head.pitch - 32 * f.lean + 19 * f.sip + 5 * f.smokeLift, -65, 60),
+                roll: head.roll + 5 * f.lean,
               }
             : head
           const present = actor === opener ? focus : 0
@@ -366,13 +373,14 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
               roll: tilt.roll * (1 - present),
             } : tilt,
             gaze,
-            shoulder * (1 - center) * (1 - focus),
+            shoulder * (1 - focus),
             t,
             f.kind ? 0 : reach,
             game.players[i].out && !cards.throws.has(id),
             sweep,
             f.lean,
-            f.show
+            f.show,
+            f.smokeLift
           )
           const wrist = props[i].pose(event, f, roomTime / 1000, enabled, actor.head, remote ? head : undefined)
           if (wrist) actor.play(wrist)
@@ -384,17 +392,15 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
             label.dataset.angles = [remote.yaw, remote.pitch, remote.roll].join(',')
           }
         }
-      const closing = ending && ending.frame(now, state.results || !state.animate) > 0.1
-      if (closing) {
-        if (left) left.visible = false
-        if (right) right.root.visible = false
-        if (body) body.root.visible = false
-        if (cards.fan) cards.fan.root.visible = false
-        cards.group.visible = false
-      } else {
-        if (body) body.root.visible = !opener
-        if (right) right.root.visible = !opener
-        if (cards.fan) cards.fan.root.visible = !opener
+      const closing = !!ending && ending.frame(now, state.results || !state.animate) > 0.1
+      // The full model stays hidden until the camera is clear of its head.
+      // Hand over both arms in the exact frame that this model takes over.
+      // A close-up of a different player has no replacement at our seat.
+      hands.visible = !replacement?.root.visible
+      if (body) body.root.visible = hands.visible
+      if (right) right.root.visible = hands.visible
+      cards.group.visible = !closing
+      if (!closing) {
         cards.fan?.shift(local.show)
         const motion = cards.render(now, game, changed || seated, proof, seated || (spectator && state.animate))
         if (right) {
@@ -405,11 +411,11 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
         let elbow: Vector3 | undefined
         if (left && cards.fan) {
           const { grip, wrist } = cards.fan
-          left.visible = grip.visible && !opener
+          left.visible = grip.visible
           if (left.visible) {
             elbow = wrist.clone().add(new Vector3(-0.216, -0.157, -0.043))
             segment(left, elbow, wrist)
-            elbow.applyMatrix4(camera.matrixWorld).applyAxisAngle(new Vector3(0, 1, 0), -origin.yaw)
+            elbow.applyMatrix4(hands.matrixWorld).applyAxisAngle(new Vector3(0, 1, 0), -origin.yaw)
             left.scale.x = left.scale.z = grip.scale.x * 6.8
           }
         }
@@ -417,7 +423,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       }
     }
     renderer.render(scene, camera)
-    const overlay = cards?.fan?.overlay
+    const overlay = hands.visible && !ending && !layer.dataset.proof && cards?.fan?.overlay
     if (overlay) {
       // Discard only the world's depth. Each card still occludes the ones behind it.
       renderer.autoClear = false

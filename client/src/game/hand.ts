@@ -4,6 +4,14 @@ import type { SortMode } from '../stores/settings.js'
 
 type Bounds = Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right'>
 
+// Use the original fan, including the space left by the lifted card. Its
+// projected shape changes slightly while the player breathes or looks down.
+export function attackDrop(x: number, y: number, downY: number, height: number, hand: Bounds[]) {
+  const gap = Math.min(42, Math.max(16, height * .04))
+  if (downY - y < gap || y >= height * .82) return false
+  return !hand.some(r => x >= r.left - gap && x <= r.right + gap && y >= r.top - gap && y <= r.bottom + gap)
+}
+
 // Use the original rectangles. The enlarged card and its neighbours move while
 // browsing, and a second row may cover the lower part of the row behind it.
 export function touchRow<T extends { rect: Bounds; row?: number }>(slots: T[], start: Bounds, lane?: number) {
