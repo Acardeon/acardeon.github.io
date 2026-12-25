@@ -509,15 +509,35 @@ function armElbow(shoulder: Vector3, hand: Vector3, side: number, frame: Quatern
   const forward = step(0, 0.26, delta.z)
   const across = step(0, 0.16, -side * delta.x) * forward
   const pole = new Vector3(side * (0.36 + 0.68 * forward), -0.85, -0.95 + 0.84 * forward + 0.84 * across)
-  const elbow = delta.clone().multiplyScalar(0.515)
+  const elbow = delta.clone().multiplyScalar(0.5)
   delta.normalize()
   pole.addScaledVector(delta, -pole.dot(delta)).normalize()
   elbow.addScaledVector(pole, Math.sqrt(Math.max(0.0025, 0.302 ** 2 - (distance / 2) ** 2)))
   return elbow.applyQuaternion(frame).add(shoulder)
 }
 
+// Free gestures can follow a distant look target only within the reach of
+// the arm. Keep the elbow slightly bent and bring the wrist back in line
+// with the forearm. Held objects use their own fixed contact points instead.
+function guideHand(wrist: Object3D, shoulder: Vector3, frame: Quaternion) {
+  const offset = wrist.position.clone().sub(shoulder).clampLength(0, 0.578)
+  wrist.position.copy(shoulder).add(offset)
+  const elbow = armElbow(shoulder, wrist.position, -1, frame)
+  const forearm = offset.subVectors(wrist.position, elbow).normalize()
+  const hand = new Vector3(0, 0, -1).applyQuaternion(wrist.quaternion)
+  const bend = hand.angleTo(forearm)
+  const limit = 62 * rad
+  if (bend > limit) {
+    const align = new Quaternion().setFromUnitVectors(hand, forearm)
+    wrist.quaternion.premultiply(new Quaternion().slerp(align, 1 - limit / bend))
+  }
+}
+
 function localShoulder(width: number, distance: number, lean: number) {
-  return new Vector3(width + 0.122 * lean, 0.94 - 0.16 * lean, distance + 0.146 - 0.042 * lean)
+  // The right shoulder reaches towards the table. The left stays back
+  // against the bench so the cards can be held close to the chest.
+  const back = width > 0 ? 0.081 : 0.146
+  return new Vector3(width + 0.122 * lean, 0.94 - 0.16 * lean, distance + back - 0.042 * lean)
 }
 
 export interface Angles {
@@ -597,14 +617,14 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
       a = motion.reach
     wrist.position.lerp(motion.position, a)
     wrist.position.y += 0.072 * Math.sin(a * Math.PI)
-    if (motion.gesture === 'like' || motion.gesture === 'middle') wrist.position.z += 0.125 * Math.sin(a * Math.PI)
+    if (motion.gesture === 'like' || motion.gesture === 'middle') wrist.position.z += 0.121 * Math.sin(a * Math.PI)
     orientWrist(wrist.quaternion, motion.rotation, motion)
     wrist.scale.setScalar(1 + (motion.scale - 1) * a)
     right.bend(motion)
     articulated = true
     const shoulder = new Vector3(-p.shoulder, 0.94, 0).applyQuaternion(chest.quaternion).add(chest.position)
+    if (motion.gesture === 'like' || motion.gesture === 'middle') guideHand(wrist, shoulder, chest.quaternion)
     const end = cuff()
-    if (motion.gesture === 'smoke') end.y -= 0.018 * a
     connect(arms[0], shoulder, end, -1)
   }
   function pose(
@@ -886,14 +906,17 @@ function rightHand(id: ModelId) {
           end = new Vector3(-0.044, y, -0.036 + i * 0.002)
         }
         joint.lerp(knuckle, amount)
-        const straightEnd = joint.clone().add(new Vector3(thumb ? -0.008 : 0, -0.007, -reach))
-        const final = straightEnd.lerp(end, amount).sub(joint)
+        // Rotate the finger through its bend. Interpolating two opposite
+        // endpoints would collapse the phalanx midway through a fist.
+        const final = end.sub(knuckle)
         tip.position.copy(joint)
-        tip.scale.z = final.length()
-        tip.quaternion.setFromUnitVectors(forward, final.normalize())
+        tip.position.y -= 0.007 * (1 - amount)
+        tip.scale.z = reach + (final.length() - reach) * amount
+        tip.quaternion.setFromAxisAngle(up, thumb ? 0.28 : 0)
+          .slerp(new Quaternion().setFromUnitVectors(forward, final.normalize()), amount)
         if (kind === 'middle') {
           // Keep the two blocks joined as the fingertip folds back.
-          tip.position.addScaledVector(final, -0.003 * amount)
+          tip.position.addScaledVector(final.copy(forward).applyQuaternion(tip.quaternion), -0.003 * amount)
           tip.scale.z += 0.003 * amount
         }
       }
@@ -949,13 +972,14 @@ export function restingRightArm(id: ModelId, lite: boolean, distance = 0.9, rest
     }
     bend(motion)
     shadow.visible = a < 0.01
+    const shoulder = localShoulder(width, distance, lean)
+    if (motion?.gesture === 'like' || motion?.gesture === 'middle') guideHand(wrist, shoulder, initial)
     const cuff = new Vector3(0, 0.038, 0.033)
       .multiplyScalar(wrist.scale.x)
       .applyQuaternion(wrist.quaternion)
       .add(wrist.position)
     // Match the shoulder used by seatedBody, including the lean on pickup.
     // First person looks down -Z, so turn into the same frame as the actor.
-    const shoulder = localShoulder(width, distance, lean)
     elbow.copy(armElbow(shoulder, cuff, -1, initial))
     segment(sleeve, elbow, cuff)
     sleeve.scale.x = sleeve.scale.z = 0.82 * wrist.scale.x
@@ -990,15 +1014,19 @@ export function seatedBody(id: ModelId, lite: boolean, distance: number) {
   segment(left.lower, relaxed, left.wrist.position)
   root.add(left.upper, left.lower, left.wrist, right)
   chest.rotation.x = -0.19
+  function leftElbow(wrist: Vector3, lean: number) {
+    return armElbow(localShoulder(-p.shoulder, distance, lean), wrist, 1, initial)
+  }
   function pose(breath: number, l: Vector3 | undefined, r: Vector3, lean = 0) {
     chest.position.set(0.106 * lean, breath + 0.028 - 0.124 * lean, 0.123 - lean * 0.052)
     chest.rotation.z = 0.245 * lean
     const shoulder = localShoulder(p.shoulder, distance, lean)
     shoulder.y += breath
     segment(right, shoulder, r)
-    shoulder.x = -p.shoulder + 0.122 * lean
+    const other = localShoulder(-p.shoulder, distance, lean)
+    other.y += breath
     left.lower.visible = left.wrist.visible = !l
-    segment(left.upper, shoulder, l ?? relaxed)
+    segment(left.upper, other, l ?? relaxed)
   }
-  return { root, pose }
+  return { root, pose, leftElbow }
 }

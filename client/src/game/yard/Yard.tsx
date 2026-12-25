@@ -15,7 +15,7 @@ import {
   Sun,
 } from 'lucide-react'
 import { useReducedMotion } from 'framer-motion'
-import { MODEL_NAMES, MODELS, RANK_TEXT, RU_RANK_TEXT, type ModelId, type RoomView, type YardAction } from '../../../../shared/game.js'
+import { YARD_LOCATIONS, MODEL_NAMES, MODELS, RANK_TEXT, RU_RANK_TEXT, type ModelId, type RoomView, type YardAction } from '../../../../shared/game.js'
 import { useLive } from '../../stores/live.js'
 import { useSettings, type YardLocation } from '../../stores/settings.js'
 import { request } from '../../services/realtime.js'
@@ -25,23 +25,22 @@ import { yardInputBlocked } from './keys.js'
 import { cast } from './seats.js'
 
 const yards = { summer: 'Двор под липой', winter: 'Зимний двор', train: 'Купе' }
-const locations = ['summer', 'winter', 'train'] as const
 const icons = { summer: Sun, winter: Snowflake, train: TrainFront }
 
-export function tableLocation(value: YardLocation, count?: number) {
-  return value === 'train' && count !== undefined && count !== 4 ? 'winter' : value
-}
-export function LocationChoice({ value, onChange }: { value: YardLocation; onChange: (value: YardLocation) => void }) {
-  const count = useLive(s => s.room?.game?.players.length ?? s.room?.members.filter(m => m.seat === 'player').length)
-  const current = tableLocation(value, count)
+function LocationChoice({ value, onChange, count, busy }: {
+  value: YardLocation
+  onChange: (value: YardLocation) => void
+  count?: number
+  busy?: boolean
+}) {
   return (
-    <div className="yard-choice yard-location" role="group" aria-label="Локация">
-      {locations.map(key => {
+    <div className="yard-choice yard-location" role="group" aria-label={count === undefined ? "Предпросмотр локации" : "Локация комнаты"}>
+      {YARD_LOCATIONS.map(key => {
         const Icon = icons[key]
         return <button type="button" key={key} data-location={key}
-          disabled={key !== tableLocation(key, count)}
-          title={key === 'train' ? 'Купе доступно только для четырёх игроков, включая ботов' : yards[key]}
-          aria-pressed={key === current} onClick={() => onChange(key)}>
+          disabled={busy || (key === 'train' && (count ?? 0) > 4)}
+          title={key === 'train' ? 'В купе четыре места, включая ботов' : yards[key]}
+          aria-pressed={key === value} onClick={() => onChange(key)}>
           <Icon size={16} />{yards[key]}{key === 'train' && <small>×4</small>}
         </button>
       })}
@@ -53,7 +52,7 @@ export function CurrentLocation() {
   return <LocationChoice value={location} onChange={(value) => patch({ location: value })} />
 }
 export function LocationTitle() {
-  return <strong>{useSettings((s) => yards[s.location])}</strong>
+  return <strong><small>Предпросмотр</small>{useSettings((s) => yards[s.location])}</strong>
 }
 export function SwitchView({ compact = false }: { compact?: boolean }) {
   const { yard, patch } = useSettings()
@@ -278,7 +277,7 @@ export function YardCanvas({
     : members.length
       ? skins
       : ([prefs.profile.model ?? 'M03', prefs.profile.model === 'M01' ? 'M05' : 'M01'] as ModelId[])
-  const location = tableLocation(prefs.location, game?.players.length ?? lobby?.length)
+  const location = room ? room.location ?? 'summer' : prefs.location
   const train = location === 'train'
   const data: StageState = {
     results,
@@ -316,8 +315,6 @@ export function YardCanvas({
       runtime.current = null
     }
   }, [appearance, self, game?.id])
-  const next = location === 'summer' ? 'winter' : location === 'winter' && game?.players.length === 4 ? 'train' : 'summer'
-  const NextIcon = icons[next]
   const [help, setHelp] = useState(false)
   const [inspect, setInspect] = useState<string>()
   const pair = game?.table.find((pair) => pair.attack.id === inspect)
@@ -443,14 +440,6 @@ export function YardCanvas({
               />
             )}
           <div className="yard-view-tools">
-            <button
-              type="button"
-              aria-label={'Сменить локацию · ' + yards[next]}
-              title={yards[next]}
-              onClick={() => prefs.patch({ location: next })}
-            >
-              <NextIcon />
-            </button>
             <button type="button" aria-label="Управление обзором" aria-expanded={help} onClick={() => setHelp(!help)}>
               <HelpCircle />
             </button>
@@ -499,6 +488,18 @@ export function YardLobby({ room, self }: { room: RoomView; self: string }) {
   const [busy, setBusy] = useState(false)
   const players = room.members.filter((m) => m.seat === 'player')
   const me = players.findIndex((p) => p.id === self)
+  const location = room.location ?? 'summer'
+  const Icon = icons[location]
+  const canChoose = room.hostId === self && !room.game
+  async function changeLocation(next: YardLocation) {
+    if (busy || next === location || !canChoose) return
+    setBusy(true)
+    try {
+      await request('room:location', { location: next })
+    } finally {
+      setBusy(false)
+    }
+  }
   async function pick(model: ModelId) {
     if (busy || me < 0) return
     const { name, avatar } = players[me]
@@ -521,8 +522,17 @@ export function YardLobby({ room, self }: { room: RoomView; self: string }) {
       <div>
         <div className="yard-head">
           <SwitchView />
-          {prefs.yard && <CurrentLocation />}
+          {canChoose ? (
+            <LocationChoice value={location} onChange={changeLocation} count={players.length} busy={busy} />
+          ) : (
+            <span className="yard-room-location" aria-live="polite">
+              <Icon size={17} /> {yards[location]}{location === 'train' && ' ×4'}
+            </span>
+          )}
         </div>
+        {canChoose && players.length > 4 && (
+          <small className="muted">Чтобы выбрать купе, оставьте за столом не больше четырёх игроков.</small>
+        )}
         {prefs.yard && me >= 0 && <Portraits id={cast(players)[me]} select={pick} disabled={busy} />}
       </div>
     </section>

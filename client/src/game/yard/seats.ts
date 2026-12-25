@@ -40,8 +40,8 @@ export function compartmentSeats() {
 // original chairs (including gaps) so a fifth arrival restores the layout.
 type SeatPoint = ReturnType<typeof seats>[number] & { train?: boolean; restDepth?: number }
 export function seatPlan(players: { chair?: number }[], train = false): SeatPoint[] {
-  if (players.length === 4) {
-    const sides = yardSlots(players)
+  if (players.length === 4 || (train && players.length < 4)) {
+    const sides = yardSlots(players, train)
     const points = train ? compartmentSeats() : seats(4)
     return yardChairs(players).map((chair) => points[sides.indexOf(chair)])
   }

@@ -18,6 +18,7 @@ type Props = {
   players: RoomMember[]
   host: boolean
   plan?: boolean
+  train?: boolean
   busy?: boolean
   report: (message: string) => void
   children: ReactNode
@@ -61,7 +62,7 @@ function useSeatMotion(enabled: boolean) {
   return ref
 }
 
-export function SeatArea({ players, host, plan, report, busy, children }: Props) {
+export function SeatArea({ players, host, plan, train, report, busy, children }: Props) {
   const ref = useSeatMotion(!!plan)
   const drag = useRef<Drag | null>(null)
   const suppressClick = useRef(false)
@@ -134,11 +135,10 @@ export function SeatArea({ players, host, plan, report, busy, children }: Props)
       if (!reply.ok) report(reply.message)
     })
   }
-  const train = useSettings(s => s.yard && s.location === 'train')
   return (
     <div
       ref={ref}
-      className={plan ? 'chair-plan' + (players.length === 4 ? (train ? ' is-train' : ' is-four') : '') : 'seat-grid'}
+      className={plan ? 'chair-plan' + (train ? ' is-train' : players.length === 4 ? ' is-four' : '') : 'seat-grid'}
       role="group"
       aria-label={plan ? 'Вид на стол сверху' : 'Места игроков'}
       aria-busy={busy}

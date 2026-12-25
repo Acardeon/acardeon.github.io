@@ -45,6 +45,11 @@
   border-radius: 36px;
   box-shadow: 0 15px 64px #0006;
 }
+.yard-home strong small {
+  display: block;
+  font: 500 13px/1.5 var(--sans, sans-serif);
+  color: #fff1cf;
+}
 .yard-home strong {
   position: absolute;
   bottom: 0;
@@ -954,6 +959,11 @@
 }
 
 .yard-head { flex-wrap:wrap; }
+.yard-room-location {
+  display: inline-flex; gap: 7px; align-items: center;
+  font-size: 14px; font-weight: 650; color: var(--gold);
+}
+.yard-head + small { display: block; margin-top: 6px; }
 .yard-choice.yard-location { gap:2px; padding:3px; }
 .yard-choice.yard-location button { font-size:13px; padding:8px 10px; }
 .yard-location button[data-location='winter'][aria-pressed='true'] { color:#e4f3ff; background:#344c64; box-shadow:inset 0 0 0 1px #8fbbda55; }
