@@ -2,14 +2,14 @@ import { Quaternion, Vector3 } from 'three'
 import { clamp } from './mesh.js'
 import { aspect, thickness } from './paper.js'
 import type { HandPose } from './fan.js'
-import type { CardId } from '../../../../shared/game.js'
+import type { CardId, YardAction } from '../../../../shared/game.js'
 
 const up = new Vector3(0, 1, 0)
 // Card width in the wrist rig's local units. A change of viewing scale
 // must preserve the distance between thumb and index in paper thicknesses.
 const gripWidth = 0.108
 const pinch = new Quaternion().setFromAxisAngle(up, Math.PI / 2)
-const step = (a: number, b: number, t: number) => {
+export const step = (a: number, b: number, t: number) => {
   const x = clamp((t - a) / (b - a), 0, 1)
   return x * x * (3 - 2 * x)
 }
@@ -22,6 +22,8 @@ export interface WristPose {
   reach: number
   curl: number
   opening: number
+  gesture?: YardAction
+  grip?: number
 }
 export interface Packet {
   tilt: Quaternion
@@ -41,7 +43,6 @@ export function throwMotion(packet: Packet, targets: Landing[], t: number) {
   const gather = step(0.073, 0.241, t)
   const lift = step(0.29, 0.445, t)
   const flick = step(0.425, 0.61, t)
-  const release = step(0.565, 0.656, t)
   const flight = clamp((t - 0.642) / (landed - 0.642), 0, 1)
   const normal = new Vector3(0, 0, 1).applyQuaternion(tilt)
   const depth = (card: HandPose) => card.position.clone().sub(center).dot(normal)
@@ -66,21 +67,16 @@ export function throwMotion(packet: Packet, targets: Landing[], t: number) {
   castPoint.addScaledVector(forward, Math.min(0.165 / Math.max(0.001, forward.length()), 0.31) * flick)
   castPoint.add(new Vector3(0.052 * flick, 0.035 * flick, 0).applyQuaternion(tilt))
   const separate = step(0.59, 0.685, t)
-  const scale = castSize / gripWidth
-  const wrist: WristPose = {
-    position: new Vector3(
-      0.34 * castSize + 0.12 * scale + (1 - step(0.16, 0.27, t)) * w * 1.35 + 0.124 * separate,
-      0.46 * castSize - 0.022 * scale + (1 - step(0.16, 0.27, t)) * w * 0.24,
-      -0.018 * scale
-    )
-      .applyQuaternion(castRotation)
-      .add(castPoint),
-    rotation: castRotation.clone().multiply(pinch),
-    scale,
-    reach: step(0, 0.185, t) * (1 - step(0.68, 1, t)),
-    curl: step(0.025, 0.16, t) * (1 - step(0.71, 0.95, t)),
-    opening: ((near - far) * gripWidth) / (2 * w) + 0.00045 + 0.014 * (1 - step(0.235, 0.292, t) + release),
-  }
+  const wrist = pinchPose(
+    castPoint,
+    castRotation,
+    castSize,
+    ((near - far) * castSize) / w,
+    t,
+    (1 - step(0.16, 0.27, t)) * w * 1.35,
+    // Clear the trailing sheet even when the player looks down across the fan.
+    0.155 * separate
+  )
   const moving = cards.map((card, i) => {
     const dest = targets[i]
     const carry = castPoint
@@ -109,4 +105,31 @@ export function packetTop(poses: HandPose[], tilt: Quaternion, origin: Vector3) 
     height = Math.max(height, y + ((dx + dy * aspect) * pose.size) / 2)
   }
   return origin.clone().addScaledVector(vertical, height)
+}
+
+export function pinchPose(
+  castPoint: Vector3,
+  castRotation: Quaternion,
+  castSize: number,
+  packetDepth: number,
+  t: number,
+  approach: number,
+  exit: number
+): WristPose {
+  const release = step(0.565, 0.656, t)
+  const scale = castSize / gripWidth
+  return {
+    position: new Vector3(
+      0.34 * castSize + 0.12 * scale + approach + exit,
+      0.46 * castSize - 0.022 * scale + approach * 0.178,
+      -0.018 * scale
+    )
+      .applyQuaternion(castRotation)
+      .add(castPoint),
+    rotation: castRotation.clone().multiply(pinch),
+    scale,
+    reach: step(0, 0.185, t) * (1 - step(0.68, 1, t)),
+    curl: step(0.025, 0.16, t) * (1 - step(0.71, 0.95, t)),
+    opening: (packetDepth * gripWidth) / (2 * castSize) + 0.00045 + 0.014 * (1 - step(0.235, 0.292, t) + release),
+  }
 }

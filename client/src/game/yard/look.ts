@@ -1,3 +1,5 @@
+import { useSettings } from '../../stores/settings.js'
+import { yardInputBlocked } from './keys.js'
 import { clamp } from './mesh.js'
 import { neutral } from './men.js'
 import { sendPose } from '../../services/realtime.js'
@@ -15,10 +17,18 @@ export function controls(canvas: HTMLCanvasElement) {
     dirty = true,
     free = false,
     locked = false
+  const keyboard = () => useSettings.getState().yardControls === 'free'
   const blocked = () =>
     main.dataset.phase === 'FINISHED' ||
-    !!document.querySelector('dialog[open], .reaction-panel, .chat--open') ||
-    !!document.activeElement?.matches('input,textarea,select,[contenteditable=true]')
+    main.dataset.phase === 'PAUSED' ||
+    yardInputBlocked() ||
+    !!main.querySelector('.yard-gesture-list')
+  const unsubscribe = useSettings.subscribe((next, prev) => {
+    if (next.yardControls === prev.yardControls) return
+    release()
+    delete main.dataset.cursor
+    center()
+  })
   function change(dx: number, dy: number) {
     facing.yaw = clamp(facing.yaw + dx, -105, 105)
     facing.pitch = clamp(facing.pitch - dy, -65, 40)
@@ -51,14 +61,24 @@ export function controls(canvas: HTMLCanvasElement) {
     'keydown',
     (e) => {
       if (blocked() || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
+      if (keyboard() && main.dataset.away && (e.code === 'Space' || e.code === 'KeyE')) center()
       switch (e.code) {
+        case 'KeyA':
+        case 'KeyD':
+        case 'KeyZ':
+        case 'KeyC':
+          if (keyboard() && main.dataset.away) center()
+          return
         case 'KeyQ':
           tilt(1)
           break
         case 'KeyE':
+        case 'KeyR':
+          if (keyboard() !== (e.code === 'KeyR')) return
           tilt(-1)
           break
         case 'KeyV':
+          delete main.dataset.cursor
           if (free) release()
           else {
             free = true
@@ -67,9 +87,15 @@ export function controls(canvas: HTMLCanvasElement) {
           }
           break
         case 'Space':
+        case 'KeyF':
+          if (keyboard() !== (e.code === 'KeyF')) return
           center()
           break
         case 'Escape':
+          if (keyboard()) {
+            if (main.dataset.cursor) delete main.dataset.cursor
+            else main.dataset.cursor = 'true'
+          }
           release()
           break
         default:
@@ -82,7 +108,7 @@ export function controls(canvas: HTMLCanvasElement) {
   window.addEventListener(
     'keyup',
     (e) => {
-      if (e.code === 'KeyQ' || e.code === 'KeyE') tilt(0)
+      if (e.code === 'KeyQ' || e.code === (keyboard() ? 'KeyR' : 'KeyE')) tilt(0)
     },
     opts
   )
@@ -117,6 +143,7 @@ export function controls(canvas: HTMLCanvasElement) {
       }
       if (!e.isPrimary || pointer !== -1) return
       const target = e.target as HTMLElement
+      if (target === canvas && keyboard() && !blocked()) delete main.dataset.cursor
       if (target.closest('[data-center]')) {
         center()
         return
@@ -159,7 +186,15 @@ export function controls(canvas: HTMLCanvasElement) {
     (e) => {
       if (blocked()) return
       if (free) change(e.movementX * 0.21, e.movementY * 0.19)
-      else if (e.pointerId === pointer) {
+      else if (keyboard() && e.pointerType === 'mouse' && !e.buttons && !main.dataset.cursor) {
+        const node = e.target as Element
+        if (
+          !main.contains(node) ||
+          node.closest('.yard-view-tools,.yard-gestures,.game-toolbar,.chat,.round-controls,.hand-options')
+        )
+          return
+        change(e.movementX * 0.215, e.movementY * 0.195)
+      } else if (e.pointerId === pointer) {
         const sensitivity = e.pointerType === 'touch' ? 0.285 : 0.205
         change((e.clientX - x) * sensitivity, (e.clientY - y) * sensitivity)
         x = e.clientX
@@ -184,7 +219,9 @@ export function controls(canvas: HTMLCanvasElement) {
       dirty = true
     },
     dispose: () => {
+      unsubscribe()
       signal.abort()
+      delete main.dataset.cursor
       release()
       sendPose({ ...neutral })
       delete main.dataset.away

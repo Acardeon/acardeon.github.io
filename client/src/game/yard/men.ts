@@ -233,7 +233,7 @@ function sculpture(m: number, p: Person, lite: boolean) {
     pupil.box(x, 0, 0.1, 0.015, old ? 0.011 : 0.016, 0.006, p.eye)
     pupil.box(x, 0, 0.104, 0.008, 0.013, 0.004, 0x211c23)
     if (!lite) pupil.box(x - 0.003, 0.004, 0.106, 0.004, 0.004, 0.002, 0xfffce0)
-    const rise = old || cap || messy ? -0.004 : 0.006
+    const rise = cap ? 0.001 : old || messy ? -0.004 : 0.006
     box(x - s * 0.01, 0.021, 0.097, 0.03, 0.01, 0.012, p.brow)
     box(x + s * 0.014, 0.021 + rise, 0.095, 0.021, 0.008, 0.012, p.brow)
     box(x + s * 0.026, 0.018 + rise, 0.09, 0.009, 0.007, 0.01, p.brow)
@@ -256,10 +256,17 @@ function sculpture(m: number, p: Person, lite: boolean) {
     box(0.013 * s, -0.043, 0.11, 0.008, 0.005, 0.009, 0x844732)
   }
   const mouth = m === 4 ? 0.021 : old ? 0.033 : 0.027
-  box(0, -0.066, 0.093, mouth * 2, cap || messy ? 0.018 : 0.007, 0.01, 0x642e29)
-  box(0, -0.074, 0.095, mouth * 1.52, 0.007, 0.009, 0xb06956)
-  if (cap) box(0, -0.062, 0.099, 0.042, 0.008, 0.008, 0xffe8c1)
-  if (old || cap) for (const s of leftRight) box(s * mouth, -0.061, 0.096, 0.011, 0.008, 0.006, 0x783c31)
+  if (cap) {
+    // Closed lips, with a thin seam that continues into the corners.
+    box(0, -0.062, 0.094, 0.047, 0.006, 0.009, 0x985948)
+    box(0, -0.07, 0.094, 0.04, 0.006, 0.01, 0xbb7762)
+    box(0, -0.066, 0.098, 0.052, 0.003, 0.006, 0x66332e)
+    for (const s of leftRight) box(s * 0.028, -0.0665, 0.095, 0.006, 0.003, 0.006, 0x774339)
+  } else {
+    box(0, -0.066, 0.093, mouth * 2, messy ? 0.018 : 0.007, 0.01, 0x642e29)
+    box(0, -0.074, 0.095, mouth * 1.52, 0.007, 0.009, 0xb06956)
+    if (old) for (const s of leftRight) box(s * mouth, -0.061, 0.096, 0.011, 0.008, 0.006, 0x783c31)
+  }
   if (m === 0 || messy) {
     for (const s of leftRight) {
       box(0.014 * s, -0.055, 0.099, 0.028, messy ? 0.014 : 0.009, 0.009, messy ? 0x856042 : p.low)
@@ -495,8 +502,12 @@ export function man(id: ModelId, lite = false) {
   head.position.set(0, 0.096, 0.006)
   pelvis.add(lower(m, p, lite))
   chest.add(torso(m, p, lite))
+  const right = rightHand(id)
   const arms = leftRight.map((side) => {
-    const arm = armParts(id, side, lite)
+    const arm =
+      side === 1
+        ? armParts(id, side, lite)
+        : { upper: sleeve(id, side, true, lite), lower: forearm(id, side, lite), ...right }
     const g = group(side === 1 ? 'Left' : 'Right', root)
     g.add(arm.upper, arm.lower, arm.wrist)
     return arm
@@ -505,7 +516,7 @@ export function man(id: ModelId, lite = false) {
   const holdingWrist = group('LeftWrist', root)
   const fan = group('FanGrip', holdingWrist)
   fan.position.set(-0.037, 0.048, 0.106)
-  group('FreeGrip', arms[0].wrist).position.set(0, 0.016, 0.084)
+  group('FreeGrip', arms[0].wrist).position.set(0, 0.022, -0.12)
   // Seen from across the table, the curled fingers are on the backs of
   // the cards. The thumb and palm stay on the player's side. The packet
   // occupies only |z| < 6 mm, with its lowest corner above y = -59 mm.
@@ -525,11 +536,57 @@ export function man(id: ModelId, lite = false) {
   fan.add(holding.mesh('Curled fingers'))
   fan.rotation.set(0.095, -0.16, -0.115, 'YXZ')
   const grip = new Vector3()
-  function pose(a: Angles, look: Angles, bodyYaw: number, t: number, reach = 0, rest = false, sweep = 0) {
+  let articulated = false
+  function connect(arm: (typeof arms)[number], shoulder: Vector3, hand: Vector3, side: number) {
+    // Two bone IK, pole on the outside of the ribcage, anchored pelvis and grip.
+    const dir = hand.clone().sub(shoulder),
+      d = dir.length()
+    dir.normalize()
+    const pole = new Vector3(side * 0.43, -1, -0.28)
+    pole.addScaledVector(dir, -pole.dot(dir)).normalize()
+    const elbow = shoulder
+      .clone()
+      .lerp(hand, 0.52)
+      .addScaledVector(pole, Math.sqrt(Math.max(0.001, 0.295 ** 2 - (d / 2) ** 2)))
+    elbow.y = Math.max(0.65, elbow.y)
+    segment(arm.upper, shoulder, elbow)
+    segment(arm.lower, elbow, hand)
+  }
+  function cuff() {
+    const { wrist } = right
+    return new Vector3(0, 0.031, 0.026)
+      .multiplyScalar(wrist.scale.x)
+      .applyQuaternion(wrist.quaternion)
+      .add(wrist.position)
+  }
+  function play(motion: WristPose) {
+    const { wrist } = right,
+      a = motion.reach
+    wrist.position.lerp(motion.position, a)
+    wrist.position.y += 0.072 * Math.sin(a * Math.PI)
+    wrist.quaternion.slerp(motion.rotation, a)
+    wrist.scale.setScalar(1 + (motion.scale - 1) * a)
+    right.bend(motion)
+    articulated = true
+    const shoulder = new Vector3(-p.shoulder, 0.94, 0).applyQuaternion(chest.quaternion).add(chest.position)
+    connect(arms[0], shoulder, cuff(), -1)
+  }
+  function pose(
+    a: Angles,
+    look: Angles,
+    bodyYaw: number,
+    t: number,
+    reach = 0,
+    rest = false,
+    sweep = 0,
+    lean = 0,
+    aside = 0
+  ) {
     const y = (clamp(Math.abs(bodyYaw) - 30, 0, 75) / 3) * Math.sign(bodyYaw)
     const breath = Math.sin(t * 1.62 + m) * 0.003
-    chest.position.y = breath
-    chest.rotation.y = -y * rad
+    // Pivot around the seated waist. Neck and shoulders share the same transform.
+    chest.rotation.set(0.1 * lean, -y * rad, 0.245 * lean, 'YXZ')
+    chest.position.set(0.106 * lean, breath - 0.124 * lean, -0.052 * lean)
     const turn = a.yaw - y
     neck.rotation.set(-a.pitch * rad * 0.28, -turn * rad * 0.31, 0, 'YXZ')
     head.rotation.set(-a.pitch * rad * 0.72, -turn * rad * 0.69, a.roll * rad, 'YXZ')
@@ -546,25 +603,24 @@ export function man(id: ModelId, lite = false) {
       const shoulder = new Vector3(side * p.shoulder, 0.94, 0).applyQuaternion(chest.quaternion).add(chest.position)
       const hand = arm.wrist.position
       hand.set(
-        side * (j ? 0.088 : 0.185) + sweep * move,
+        side * (j ? 0.088 : 0.302) + sweep * move,
         (j ? 0.889 : 0.805) + move * 0.095 + (rest ? -0.093 : breath),
-        (rest ? 0.173 : j ? 0.251 : 0.293) + move * 0.258
+        (rest ? 0.173 : j ? 0.251 : 0.218) + move * 0.258
       )
-      // Two bone IK, pole on the outside of the ribcage, anchored pelvis and grip.
-      const dir = hand.clone().sub(shoulder),
-        d = dir.length()
-      dir.normalize()
-      const pole = new Vector3(side * 0.43, -1, -0.28)
-      pole.addScaledVector(dir, -pole.dot(dir)).normalize()
-      const elbow = shoulder
-        .clone()
-        .lerp(hand, 0.52)
-        .addScaledVector(pole, Math.sqrt(Math.max(0.001, 0.295 ** 2 - (d / 2) ** 2)))
-      elbow.y = Math.max(0.65, elbow.y)
-      segment(arm.upper, shoulder, elbow)
-      segment(arm.lower, elbow, hand)
-      arm.wrist.rotation.set(j ? -0.53 : 0.15, -side * (j ? 0.56 : 0.19), j ? -0.72 : 0.16)
-      arm.fingers.rotation.x = 0.14 + (j ? 0.62 : 0.35) + Math.sin(t * 2.35 + j) * 0.04 - move * 0.52
+      if (j) {
+        hand.x += 0.094 * aside
+        hand.y -= 0.088 * aside
+        arm.wrist.rotation.set(-0.53, -side * 0.56, -0.72)
+        arm.fingers.rotation.x = 0.76 + Math.sin(t * 2.35 + j) * 0.04
+        connect(arm, shoulder, hand, side)
+      } else {
+        arm.wrist.rotation.set(move * 0.18, Math.PI + 0.19, 0)
+        arm.wrist.scale.setScalar(1)
+        if (!rest) hand.y = 0.758 + move * 0.12
+        if (articulated) right.bend()
+        articulated = false
+        connect(arm, shoulder, cuff(), side)
+      }
     }
     fan.visible = !rest
     arms[1].wrist.visible = rest
@@ -572,7 +628,7 @@ export function man(id: ModelId, lite = false) {
     grip.copy(fan.position).add(holdingWrist.position)
   }
   pose(neutral, neutral, 0, 0)
-  return { root, head, eyes, fan, pose, grip, height: p.height }
+  return { root, head, eyes, fan, pose, play, grip, height: p.height }
 }
 
 // Left hand viewed from the player's eyes. The palm and fingers run behind
@@ -636,15 +692,11 @@ export function cardGrip(id: ModelId) {
   return { grip, thumb, pinch }
 }
 
-// A separate wrist joint in bench coordinates. The palm, relaxed thumb and
-// fingertips share the tabletop as their contact plane (local y = 0).
-export function restingRightArm(id: ModelId, lite: boolean) {
+// Both views use the same articulated digits and pinch dimensions.
+function rightHand(id: ModelId) {
   const p = people[MODELS.indexOf(id)]
-  const root = group('Right arm at table')
-  const wrist = group('RightWrist', root)
+  const wrist = group('RightWrist')
   const fingers = group('Fingers', wrist)
-  const sleeve = forearm(id, -1, lite)
-  root.add(sleeve)
   const palm = new Blocks()
   palm.box(0, 0.019, -0.034, 0.083, 0.038, 0.077, p.skin)
   palm.box(0, 0.019, 0.003, 0.071, 0.036, 0.057, p.skin)
@@ -674,7 +726,7 @@ export function restingRightArm(id: ModelId, lite: boolean) {
     const start = thumb ? new Vector3(-0.031, 0.017, -0.024) : new Vector3(x, 0.017, -0.057)
     const straight = thumb ? new Vector3(-0.062, 0.017, -0.059) : new Vector3(x + (i - 2.5) * 0.005, 0.017, -0.102)
     const reach = [0.037, 0.033, 0.039, 0.03, 0.019][i]
-    return (curl: number, gap: number) => {
+    return (curl: number, gap: number, motion?: WristPose) => {
       const pinch = i < 2
       const side = -0.018 + (thumb ? -1 : 1) * (gap + radius)
       const joint = new Vector3(pinch ? side : x + 0.012, pinch ? 0.022 : 0.02, -(pinch ? 0.088 : 0.078))
@@ -683,18 +735,61 @@ export function restingRightArm(id: ModelId, lite: boolean) {
       // remaining square to the face and back of the card.
       const base = start.clone()
       base.y -= 0.022
-      base.applyAxisAngle(forward, -0.78 * curl)
+      base.applyAxisAngle(forward, -hand.rotation.z)
       base.y += 0.022
+      const amount = motion?.grip ?? 0
+      const kind = motion?.gesture
+      if (kind && amount > 0) {
+        // Joint targets in the wrist frame. The index and middle pads straddle
+        // the paper tube, while the other poses wrap around a glass or a fist.
+        const y = 0.051 - (i - 1) * 0.021
+        let knuckle: Vector3, end: Vector3
+        if (kind === 'smoke' && (i === 1 || i === 2)) {
+          const top = i === 1
+          knuckle = new Vector3(-0.027, top ? 0.058 : 0.022, -0.079)
+          end = new Vector3(-0.064, top ? 0.055 : 0.025, -0.075)
+        } else if (thumb) {
+          knuckle = kind === 'like' ? new Vector3(-0.019, 0.079, -0.032) : new Vector3(-0.046, 0.044, -0.014)
+          end = kind === 'like' ? new Vector3(-0.014, 0.115, -0.033) : new Vector3(-0.072, 0.026, -0.025)
+        } else if (kind === 'beer') {
+          knuckle = new Vector3(-0.029, y, -0.098)
+          end = new Vector3(-0.077, y + 0.002, -0.089)
+        } else {
+          knuckle = new Vector3(-0.039, y, -0.077 + i * 0.003)
+          end = new Vector3(-0.044, y, -0.036 + i * 0.002)
+        }
+        joint.lerp(knuckle, amount)
+        const straightEnd = joint.clone().add(new Vector3(thumb ? -0.008 : 0, -0.007, -reach))
+        const final = straightEnd.lerp(end, amount).sub(joint)
+        tip.position.copy(joint)
+        tip.scale.z = final.length()
+        tip.quaternion.setFromUnitVectors(forward, final.normalize())
+      }
       const to = joint.clone().sub(base)
       proximal.position.copy(base)
       proximal.scale.z = to.length()
       proximal.quaternion.setFromUnitVectors(forward, to.normalize())
+      if (kind && amount > 0) return
       tip.position.copy(joint)
       tip.position.y -= 0.007 * (1 - curl)
       tip.rotation.set(pinch ? 0 : -curl * 1.35, thumb ? 0.28 * (1 - curl) : 0, 0)
       tip.scale.z = reach + (pinch ? 0.014 : 0) * curl
     }
   })
+  function bend(motion?: WristPose) {
+    hand.rotation.z = 0.78 * (motion?.curl ?? 0) - ((motion?.grip ?? 0) * Math.PI) / 2
+    hand.position.set(0.022 * Math.sin(hand.rotation.z), 0.022 * (1 - Math.cos(hand.rotation.z)), 0)
+    for (const digit of digits) digit(motion?.curl ?? 0, motion?.opening ?? 0, motion)
+  }
+  bend()
+  return { wrist, fingers, bend }
+}
+
+export function restingRightArm(id: ModelId, lite: boolean) {
+  const root = group('Right arm at table')
+  const { wrist, fingers, bend } = rightHand(id)
+  const sleeve = forearm(id, -1, lite)
+  root.add(wrist, sleeve)
   const contact = new Blocks()
   contact.box(0, 0, -0.038, 0.095, 0.0004, 0.115, 0x1e3b51)
   for (let i = 0; i < 4; i++) contact.box((i - 1.5) * 0.025, 0, -0.105, 0.024, 0.0004, 0.058, 0x1e3b51)
@@ -718,9 +813,7 @@ export function restingRightArm(id: ModelId, lite: boolean) {
       wrist.quaternion.slerp(inv.multiply(motion.rotation), a)
       wrist.scale.setScalar(1 + (motion.scale - 1) * a)
     }
-    hand.rotation.z = 0.78 * (motion?.curl ?? 0)
-    hand.position.set(0.022 * Math.sin(hand.rotation.z), 0.022 * (1 - Math.cos(hand.rotation.z)), 0)
-    for (const digit of digits) digit(motion?.curl ?? 0, motion?.opening ?? 0)
+    bend(motion)
     shadow.visible = a < 0.01
     const cuff = new Vector3(0, 0.038, 0.033)
       .multiplyScalar(wrist.scale.x)
@@ -731,13 +824,21 @@ export function restingRightArm(id: ModelId, lite: boolean) {
     // the wrist. Otherwise the sleeve can sweep through a wide second row.
     if (a > 0) {
       const outside = new Vector3(-0.081, -0.033, 0.193).applyQuaternion(wrist.quaternion).add(cuff)
+      if (motion?.gesture === 'like') {
+        // Keep the cuff below the knuckles even when looking across the left shoulder.
+        const axis = new Vector3(0, 0, 1).applyQuaternion(wrist.quaternion)
+        outside
+          .set(0.156, -0.18, 0.086)
+          .applyAxisAngle(up, Math.atan2(axis.x, axis.z) - 0.35)
+          .add(cuff)
+      } else if (motion?.gesture) outside.copy(cuff).add(new Vector3(0.115, -0.144, 0.16))
       elbow.lerp(outside, a * 0.8)
     }
     segment(sleeve, elbow, cuff)
     sleeve.scale.x = sleeve.scale.z = 0.82 * wrist.scale.x
   }
   function rest(aspect: number) {
-    home.set(clamp(aspect * 0.433, 0.125, 0.342), 0.758, 0.544)
+    home.set(clamp(aspect * 0.433, 0.293, 0.342), 0.758, 0.544)
     shadow.position.copy(home).add(new Vector3(0.004, 0.00055, 0))
     shadow.quaternion.copy(relaxed)
     active = true
@@ -766,11 +867,12 @@ export function seatedBody(id: ModelId, lite: boolean, distance: number) {
   root.add(left.upper, left.lower, left.wrist, right)
   chest.rotation.x = -0.19
   const shoulder = new Vector3()
-  function pose(breath: number, l: Vector3 | undefined, r: Vector3) {
-    chest.position.set(0, breath + 0.028, 0.123)
-    shoulder.set(p.shoulder, 0.94 + breath, body.position.z)
+  function pose(breath: number, l: Vector3 | undefined, r: Vector3, lean = 0) {
+    chest.position.set(0.106 * lean, breath + 0.028 - 0.124 * lean, 0.123 - lean * 0.052)
+    chest.rotation.z = 0.245 * lean
+    shoulder.set(p.shoulder + 0.122 * lean, 0.94 + breath - 0.16 * lean, body.position.z - 0.042 * lean)
     segment(right, shoulder, r)
-    shoulder.x = -p.shoulder
+    shoulder.x = -p.shoulder + 0.122 * lean
     left.lower.visible = left.wrist.visible = !l
     segment(left.upper, shoulder, l ?? relaxed)
   }

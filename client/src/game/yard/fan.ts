@@ -1,114 +1,12 @@
-import {
-  CanvasTexture,
-  Euler,
-  ExtrudeGeometry,
-  Float32BufferAttribute,
-  Group,
-  Mesh,
-  MeshBasicMaterial,
-  PlaneGeometry,
-  Quaternion,
-  Shape,
-  SRGBColorSpace,
-  Vector3,
-  type PerspectiveCamera,
-} from 'three'
+import { Euler, Group, Mesh, MeshBasicMaterial, Quaternion, Vector3, type PerspectiveCamera } from 'three'
 import type { CardId, ModelId } from '../../../../shared/game.js'
 import { useSettings } from '../../stores/settings.js'
 import { packetTop, type Packet } from './throw.js'
+import { cardKit } from './stock.js'
 import { cardGrip } from './men.js'
 import { clamp, rad } from './mesh.js'
-import { aspect, thickness, projectFace, edgeMaterial, edgePlane } from './paper.js'
+import { thickness, projectFace, edgeMaterial, edgePlane } from './paper.js'
 
-// A bevelled sheet with a darker cut edge. All cards in the hand share the die.
-function stock() {
-  const shape = new Shape()
-  const w = 0.496,
-    h = aspect / 2 - 0.004,
-    r = 0.046
-  shape.moveTo(-w + r, -h)
-  shape.lineTo(w - r, -h)
-  shape.quadraticCurveTo(w, -h, w, -h + r)
-  shape.lineTo(w, h - r)
-  shape.quadraticCurveTo(w, h, w - r, h)
-  shape.lineTo(-w + r, h)
-  shape.quadraticCurveTo(-w, h, -w, h - r)
-  shape.lineTo(-w, -h + r)
-  shape.quadraticCurveTo(-w, -h, -w + r, -h)
-  const g = new ExtrudeGeometry(shape, {
-    depth: thickness - 0.008,
-    bevelSegments: 1,
-    bevelSize: 0.004,
-    bevelThickness: 0.004,
-    curveSegments: 4,
-  })
-  g.translate(0, 0, -(thickness - 0.008) / 2)
-  const { position, uv, normal } = g.attributes
-  const colors = []
-  for (let i = 0; i < position.count; i++) {
-    const front = normal.getZ(i) > 0.99
-    const x = position.getX(i) + 0.5,
-      y = position.getY(i) / aspect + 0.5
-    uv.setXY(i, front ? x : 0.03, front ? y : 0.5)
-    const tone = front ? 0.76 + 0.24 * y : normal.getZ(i) > 0.1 ? 0.88 : 0.52
-    colors.push(tone, tone * 0.991, tone * 0.963)
-  }
-  g.setAttribute('color', new Float32BufferAttribute(colors, 3))
-  return g
-}
-
-// Reuse the game's own vector illustrations, rank language and suits. Rasterise
-// once per card at a fixed print resolution, independent of CSS and device DPR.
-function print(node: HTMLElement) {
-  const c = document.createElement('canvas')
-  c.width = 336
-  c.height = 480
-  const g = c.getContext('2d')!
-  const svg = node.querySelector('svg')!.cloneNode(true) as SVGSVGElement
-  svg.setAttribute('width', '336')
-  svg.setAttribute('height', '480')
-  svg.setAttribute('preserveAspectRatio', 'none')
-  svg.querySelectorAll('.card-index').forEach((el) => el.setAttribute('transform', 'translate(0 -2) scale(1.25 1.49)'))
-  svg.querySelectorAll('text').forEach((el) => el.setAttribute('font-family', 'Arial, sans-serif'))
-  svg.querySelector('.card-design')?.setAttribute('transform', 'translate(50 71) scale(.74 .9) translate(-50 -71)')
-  g.fillStyle = '#efe2c4'
-  g.fillRect(0, 0, c.width, c.height)
-  g.fillStyle = svg.querySelector('g')?.style.color || '#202a22'
-  g.font = 'bold 80px Arial'
-  g.fillText(svg.querySelector('text')?.textContent ?? '', 22, 98)
-  const map = new CanvasTexture(c)
-  map.colorSpace = SRGBColorSpace
-  map.anisotropy = 4
-  const image = new Image()
-  image.onload = () => {
-    g.fillStyle = '#f8eed8'
-    g.fillRect(0, 0, c.width, c.height)
-    g.drawImage(image, 0, 0)
-    const shade = g.createLinearGradient(0, 0, 115, 480)
-    shade.addColorStop(0, '#ffecaf14')
-    shade.addColorStop(0.4, '#edd39900')
-    shade.addColorStop(1, '#75492424')
-    g.fillStyle = shade
-    g.fillRect(0, 0, c.width, c.height)
-    map.needsUpdate = true
-  }
-  image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg))
-  return new MeshBasicMaterial({ map, vertexColors: true })
-}
-
-function contact() {
-  const c = document.createElement('canvas')
-  c.width = 112
-  c.height = 160
-  const g = c.getContext('2d')!
-  g.fillStyle = '#281a11'
-  g.shadowColor = '#291709'
-  g.shadowBlur = 6
-  g.beginPath()
-  g.roundRect(8, 8, 96, 144, 6)
-  g.fill()
-  return new MeshBasicMaterial({ map: new CanvasTexture(c), transparent: true, opacity: 0.43, depthWrite: false })
-}
 const pickupDepth = 0.189
 export interface HandPose {
   position: Vector3
@@ -116,32 +14,34 @@ export interface HandPose {
   size: number
   inGrip?: boolean
 }
-export function firstPersonHand(main: HTMLElement, camera: PerspectiveCamera, model: ModelId) {
+export function firstPersonHand(
+  main: HTMLElement,
+  camera: PerspectiveCamera,
+  model: ModelId,
+  shared?: ReturnType<typeof cardKit>
+) {
   const root = new Group()
   camera.add(root)
   const { grip, thumb, pinch } = cardGrip(model)
   root.add(grip)
   const wrist = new Vector3()
-  const paper = stock(),
-    shadow = new PlaneGeometry(1.15, aspect + 0.15),
-    shade = contact(),
-    gold = edgeMaterial('hand')
+  const kit = shared ?? cardKit()
+  const { paper } = kit
+  const gold = edgeMaterial('hand')
+  const cursor = edgeMaterial('cursor')
   const border = edgePlane(gold).geometry
   const depth = 0.258
   const scale = useSettings.getState().scale / 120
   const posed = new Map<string, HandPose>()
   function make(node: HTMLElement) {
-    const material = print(node)
+    const material = kit.ink(node.dataset.handCard!, node).clone()
     const mesh = new Mesh(paper, material)
     const edge = new Mesh(border, gold)
     edge.position.z = thickness / 2 + 0.001
     edge.renderOrder = 4
-    const occlusion = new Mesh(shadow, shade)
-    occlusion.position.set(-0.022, -0.012, -thickness / 2 - 0.001)
-    occlusion.renderOrder = 3
-    mesh.add(edge, occlusion)
+    mesh.add(edge)
     root.add(mesh)
-    return { mesh, material, edge, occlusion, node, lift: 0, lit: false }
+    return { mesh, material, edge, node, lift: 0, lit: false }
   }
   const preview = new Mesh(
     paper,
@@ -149,6 +49,7 @@ export function firstPersonHand(main: HTMLElement, camera: PerspectiveCamera, mo
   )
   preview.visible = false
   root.add(preview)
+  let aside = 0
   const anchor = new Vector3()
   let frozen = false
   const sheets = new Map<string, ReturnType<typeof make>>()
@@ -190,7 +91,7 @@ export function firstPersonHand(main: HTMLElement, camera: PerspectiveCamera, mo
       Math.min(
         (portrait ? Math.min(width * 0.226, height * 0.135) : height * 0.161) * scale,
         height * (portrait ? 0.15 : 0.174),
-        (height * (portrait ? 0.28 : 0.248)) / (1.46 + step * (rows - 1))
+        (height * (portrait && height >= 640 ? 0.28 : 0.248)) / (1.46 + step * (rows - 1))
       ) * factor
     const size = (pixels * unit(depth)) / height
     const maxSpan = portrait ? width - 78 : Math.min(width * 0.56, height * 1.11)
@@ -215,12 +116,16 @@ export function firstPersonHand(main: HTMLElement, camera: PerspectiveCamera, mo
       down * (portrait ? 0.34 : 0.27)
     main.style.setProperty('--packet-height', Math.round(height * (0.5 - offset) + pixels * 0.94 + 8) + 'px')
     const x = away ? 0 : portrait ? -0.026 - 0.06 * down : -0.085 - 0.16 * down
-    anchor.set(x * unit(depth) + 0.00036 * drift, -offset * unit(depth) + 0.00055 * sway, -depth)
+    anchor.set(
+      (x - aside * (portrait ? 0.062 : 0.14)) * unit(depth) + 0.00036 * drift,
+      -(offset + aside * 0.105) * unit(depth) + 0.00055 * sway,
+      -depth
+    )
     const point = (x: number, y: number, z: number) =>
       new Vector3(x, y, z).multiplyScalar(size).applyQuaternion(tilt).add(anchor)
     // The thumb is just in front of the top card. A common plane and ordered
     // depths prevent intersecting sheets as the fan opens.
-    const spacing = Math.min(0.017, 0.2 / Math.max(1, total - 1))
+    const spacing = Math.min(0.021, 0.2 / Math.max(1, total - 1))
     const top = (spacing * (total - 1)) / 2
     const pinchX = -0.204,
       pinchY = -0.438 - (rows - 1) * step
@@ -234,7 +139,7 @@ export function firstPersonHand(main: HTMLElement, camera: PerspectiveCamera, mo
     posed.clear()
     dirty = false
     for (const [i, sheet] of cards.entries()) {
-      const { node, mesh, material, occlusion } = sheet
+      const { node, mesh, material } = sheet
       const id = node.dataset.handCard!
       const lane = Number(node.style.getPropertyValue('--lane')) - 0.5
       const row = Number(node.style.getPropertyValue('--row'))
@@ -242,27 +147,39 @@ export function firstPersonHand(main: HTMLElement, camera: PerspectiveCamera, mo
       const focus = node.classList.contains('hand-card--focus')
       const chosen = node.classList.contains('hand-card--selected') || node.matches(':focus-visible')
       const canCover = node.classList.contains('hand-card--cover')
-      const goal = away ? 0 : ghost?.dataset.pickup === id ? 0.19 : focus ? 0.27 : chosen ? 0.19 : canCover ? 0.052 : 0
+      const goal = away
+        ? 0
+        : ghost?.dataset.pickup === id
+          ? 0.19
+          : focus
+            ? node.dataset.browse && chosen
+              ? 0.32
+              : 0.27
+            : chosen
+              ? 0.19
+              : canCover
+                ? 0.052
+                : 0
       sheet.lift = animated ? goal + (sheet.lift - goal) * Math.exp(-dt / 45) : goal
       if (Math.abs(sheet.lift - goal) > 0.002) dirty = true
       else sheet.lift = goal
       const angle = base - lane * turn * 2
-      const z = focus ? top + 0.09 : i * spacing - top
+      const z = focus && !node.dataset.browse ? top + 0.09 : i * spacing - top
       const dx = (span / pixels) * lane + reflow * (small ? 0.19 : 0.33)
       const dy = -step * row - 0.38 * (angle * angle) - 0.04 * lane
       const pos = point(dx - sheet.lift * Math.sin(angle), dy + sheet.lift * Math.cos(angle), z)
       const rotation = tilt.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), angle))
-      const w = size * (focus ? 1.13 : 1)
-      const sheetDepth = Math.min(1, spacing / (thickness + 0.001))
+      const w = size * (focus ? (node.dataset.browse ? 1.05 : 1.13) : 1)
+      const sheetDepth = Math.min(1, spacing / (thickness + 0.005))
       projectFace(node, rect, camera, pos, rotation, w, true, sheetDepth)
       mesh.position.copy(pos)
       mesh.quaternion.copy(rotation)
       mesh.scale.set(w, w, w * sheetDepth)
       posed.set(id, { position: pos, rotation, size: w })
+      sheet.edge.material = node.dataset.browse && !chosen ? cursor : gold
       sheet.lit = chosen || focus
-      occlusion.visible = i !== 0 || focus
       const dim = node.classList.contains('hand-card--dim')
-      material.color.setScalar(chosen || focus ? 1.07 : dim ? 0.73 : 1)
+      material.color.setScalar(chosen || focus ? 1.07 : dim ? 0.84 : 1)
     }
   }
   function frame(now: number, animated: boolean, proof?: CardId) {
@@ -309,7 +226,7 @@ export function firstPersonHand(main: HTMLElement, camera: PerspectiveCamera, mo
         edge.visible = true
         held = true
       } else {
-        edge.visible = lit || (!away && !ghost && node.matches(':hover,:focus-visible'))
+        edge.visible = lit || (!away && !ghost && !main.dataset.keyboard && node.matches(':hover,:focus-visible'))
       }
     }
     const target = held ? 0.14 : 0.37
@@ -335,14 +252,14 @@ export function firstPersonHand(main: HTMLElement, camera: PerspectiveCamera, mo
   function show(id: CardId, pose?: HandPose, depth = 1) {
     const sheet = sheets.get(id)
     if (!sheet) return
-    const { mesh, edge, occlusion, material } = sheet
+    const { mesh, edge, material } = sheet
     mesh.visible = !!pose
     if (!pose) return
     mesh.position.copy(pose.position)
     mesh.quaternion.copy(pose.rotation)
     mesh.scale.set(pose.size, pose.size, pose.size * depth)
     material.color.setScalar(1)
-    occlusion.visible = edge.visible = false
+    edge.visible = false
   }
   function worldPose(id: string) {
     const pose = posed.get(id)
@@ -359,14 +276,14 @@ export function firstPersonHand(main: HTMLElement, camera: PerspectiveCamera, mo
     preview.material.dispose()
     main.style.removeProperty('--packet-height')
     for (const { material } of sheets.values()) {
-      material.map?.dispose()
       material.dispose()
     }
-    for (const mesh of [paper, border, shadow]) mesh.dispose()
-    for (const mat of [gold, shade]) {
-      mat.map?.dispose()
-      mat.dispose()
-    }
+    if (!shared) kit.dispose()
+    border.dispose()
+    gold.map?.dispose()
+    gold.dispose()
+    cursor.map?.dispose()
+    cursor.dispose()
     grip.traverse((node) => {
       if (node instanceof Mesh) {
         node.geometry.dispose()
@@ -374,5 +291,20 @@ export function firstPersonHand(main: HTMLElement, camera: PerspectiveCamera, mo
       }
     })
   }
-  return { sync, frame, worldPose, grip, wrist, collect, thaw, show, root, dispose }
+  return {
+    shift(value: number) {
+      if (aside !== value) dirty = true
+      aside = value
+    },
+    sync,
+    frame,
+    worldPose,
+    grip,
+    wrist,
+    collect,
+    thaw,
+    show,
+    root,
+    dispose,
+  }
 }

@@ -11,10 +11,11 @@ import {
   Scene,
   SRGBColorSpace,
 } from 'three'
+import { winterCourt } from './winter.js'
 import { Blocks, random } from './mesh.js'
 
 // Fixed seed: the entrance, playground, laundry and garages are common landmarks.
-export function buildYard(lite: boolean) {
+export function buildYard(lite: boolean, winter = false) {
   const scene = new Scene()
   scene.background = new Color(0xffe6b6)
   scene.fog = new FogExp2(0xffedcf, 0.022)
@@ -23,7 +24,7 @@ export function buildYard(lite: boolean) {
   const sky = new HemisphereLight(0xfffaf5, 0xa9bad0, 1.84)
   const rim = new DirectionalLight(0xffe4bd, 1.47)
   rim.position.set(1, 2, -4)
-  scene.add(sun, sky, rim)
+  if (!winter) scene.add(sun, sky, rim)
   const rand = random(6802)
   const pick = (a: number[]) => a[Math.floor(rand() * a.length)]
   const geo = new Blocks(),
@@ -34,7 +35,7 @@ export function buildYard(lite: boolean) {
     enamel = 0x315e80,
     leaf = 0x97a43e
   const edge = [0x5786a0, 0x354854, 0x333f44, 0x4c7b9b, rust]
-  const wood = [0x946043, 0xba7545, 0xb27c53, 0xab653c]
+  const wood = winter ? [0x503f3c, 0x645457, 0x494656, 0x565263] : [0x946043, 0xba7545, 0xb27c53, 0xab653c]
   const grass = [0x688541, 0x526d3e, 0x495e32, 0x96a242, 0x81843b]
   // Pressed sheet, folded rim, welded cross, a single pipe and a concrete socket.
   box(0, 0.728, 0, 1.24, 0.059, 1.24, enamel)
@@ -113,12 +114,76 @@ export function buildYard(lite: boolean) {
   ctx.beginPath()
   ctx.arc(128, 848, 9, 0, Math.PI * 2)
   ctx.stroke()
+  if (winter) {
+    ctx.fillStyle = '#061d39a1'
+    ctx.fillRect(0, 0, 1024, 1024)
+    const light = ctx.createRadialGradient(690, -115, 0, 690, -115, 985)
+    light.addColorStop(0, '#ffb96a58')
+    light.addColorStop(0.6, '#93b7e409')
+    light.addColorStop(1, '#040f272e')
+    ctx.fillStyle = light
+    ctx.fillRect(0, 0, 1024, 1024)
+    for (let i = 0; i < 4; i++) {
+      ctx.translate(1024, 0)
+      ctx.rotate(Math.PI / 2)
+      geo.frame(0, 0, (i * Math.PI) / 2)
+      for (let j = 0; j < 320; j++) {
+        const x = rand() * 1024,
+          d = Math.abs(x - 512) / 512
+        ctx.fillStyle = rand() < 0.52 ? '#b4d7f379' : '#ecfaffaf'
+        ctx.fillRect(x, rand() ** 3 * (14 + 96 * d ** 9), 1 + rand() * 12, rand() * 5)
+      }
+      for (const side of [-1, 1]) {
+        for (let plank = 0; plank < 3; plank++) {
+          const z = 0.798 + 0.109 * plank
+          box(side * 0.579, 0.45, z, 0.203, 0.01, 0.095, 0x9fafc9)
+          for (let i = 0; i < 25; i++) {
+            const x = side * rand() * 0.67
+            box(
+              x,
+              0.449 + rand() * 0.002,
+              z + (rand() - 0.5) * 0.084,
+              rand() * 0.073 + 0.004,
+              0.004 + rand() * 0.006,
+              0.009,
+              rand() < 0.5 ? 0xabbad3 : 0x7787a7
+            )
+          }
+        }
+        for (let nr = 0; nr < 10; nr++) {
+          box(
+            side * (0.587 + rand() * 0.028),
+            0.761,
+            0.598 - rand() * 0.082,
+            0.026 + rand() * 0.034,
+            0.01 + rand() * 0.008,
+            0.032,
+            0xd3e2f6
+          )
+          box(
+            side * (0.61 + rand() * 0.049),
+            0.45,
+            0.778 + rand() * 0.27,
+            0.083,
+            0.012 + rand() * 0.034,
+            0.058,
+            0xc3d3ee
+          )
+        }
+      }
+    }
+  }
   const painted = new CanvasTexture(paint)
+  painted.anisotropy = 8
   painted.colorSpace = SRGBColorSpace
   const top = new Mesh(new PlaneGeometry(1.237, 1.237), new MeshBasicMaterial({ map: painted }))
   top.rotation.x = -Math.PI / 2
   top.position.y = 0.7579
   scene.add(top)
+  if (winter) {
+    scene.add(geo.mesh('Winter table'))
+    return winterCourt(scene, lite)
+  }
   const sunspots = document.createElement('canvas')
   sunspots.width = sunspots.height = 512
   const brush = sunspots.getContext('2d')!

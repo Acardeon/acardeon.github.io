@@ -1,5 +1,5 @@
 import type { PokerMove } from './poker.js'
-import type { Reaction, BotConfig, CardId, ChatMessage, GameCue, Profile, RoomSettings, RoomView } from './game.js'
+import type { GestureInput, SeatGesture, Reaction, BotConfig, CardId, ChatMessage, GameCue, Profile, RoomSettings, RoomView } from './game.js'
 
 export interface ActionMeta {
   id: string
@@ -55,11 +55,15 @@ export type Reply = { ok: true; version?: number; duplicate?: boolean }
   | { ok: false; code: string; message: string }
 export interface HeadPose { seq: number; yaw: number; pitch: number; roll: number }
 export interface SeatPose extends HeadPose { sender: string; gameId: string }
-export type ClientEvents = { 'yard:pose': (pose: HeadPose) => void } & {
+export type ClientEvents = {
+  'yard:gesture': (gesture: GestureInput) => void
+  'yard:pose': (pose: HeadPose) => void
+} & {
   [K in Command]: (payload: ClientCommands[K], acknowledge: (reply: Reply) => void) => void
 }
 
 export interface ServerEvents {
+  'yard:gesture': (gesture: SeatGesture) => void
   'yard:pose': (pose: SeatPose) => void
   'room:patch': (patch: import('./updates.js').RoomPatch) => void
   'session:ready': (data: { playerId: string }) => void

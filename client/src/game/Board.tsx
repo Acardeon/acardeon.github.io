@@ -1,3 +1,4 @@
+import { useHandKeys } from './yard/keys.js'
 import { seenDeal } from './yard/hit.js'
 import { YardCanvas, SwitchView } from './yard/Yard.js'
 import { useEffect, useState } from 'react'
@@ -99,7 +100,7 @@ function CardPairView({ pair, highlight, selected, onTarget, challenge }: {
 }) {
   return <motion.div className={`table-pair ${selected ? 'table-pair--selected' : ''}`}
     layout={useSettings(state=>state.yard)?false:'position'} data-target={pair.attack.id}>
-    <button type="button" disabled={Boolean(pair.defense)} data-played={pair.attack.id}
+    <button type="button" disabled={Boolean(pair.defense)} data-played={pair.attack.id} aria-pressed={selected}
       className={`table-card table-card--attack ${highlight ? 'table-card--available' : ''}`}
       onClick={() => onTarget(pair.attack.id)} aria-label={'Покрыть ' + cardName(pair.attack)}>
       <CardFace card={pair.attack} />
@@ -161,7 +162,7 @@ export function Paused({ game, room, self, now }: { game: Pick<GameView, 'pause'
   </div>
 }
 
-export function Board({ room, game, self, phone = false }: { room: RoomView; game: GameView; self: string; phone?: boolean }) {
+export function Board({ room, game, self, phone = false, results = false }: { room: RoomView; game: GameView; self: string; phone?: boolean; results?: boolean }) {
   const prefs = useSettings()
   const yard = prefs.yard && !prefs.oled
   const connected = useLive(state => state.connected)
@@ -234,13 +235,13 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
     }
   }
 
-  function select(card: Card, event: MouseEvent<HTMLButtonElement>) {
-    if (drag.suppressClick.current && event.detail !== 0) {
+  function select(card: Card, event?: MouseEvent<HTMLButtonElement>) {
+    if (event && drag.suppressClick.current && event.detail !== 0) {
       event.preventDefault()
       return
     }
     if (waiting) return
-    if (activeTarget && (game.legal.bluff || game.legal.defend[activeTarget]?.includes(card.id))) {
+    if (event && activeTarget && (game.legal.bluff || game.legal.defend[activeTarget]?.includes(card.id))) {
       void playCards([card.id], activeTarget)
       return
     }
@@ -284,15 +285,20 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
     } finally { setBusy(false) }
   }
 
-  async function confirmMove(kind: 'game:take' | 'game:pass') {
-    if (waiting) return
+  const passLabel = game.voting ? 'Отбой' : game.phase === 'TAKING' ? 'Пас' : 'Бито'
+  const roundMove = game.legal.take ? 'game:take' : game.legal.pass ? 'game:pass' : undefined
+  async function confirmMove() {
+    if (waiting || !roundMove) return
     setBusy(true)
-    const reply = await request(kind, actionMeta(game))
-    if (reply.ok) {
-      setSelected([])
-      setTarget(null)
+    try {
+      const reply = await request(roundMove, actionMeta(game))
+      if (reply.ok) {
+        setSelected([])
+        setTarget(null)
+      }
+    } finally {
+      setBusy(false)
     }
-    setBusy(false)
   }
 
   const visible = ordered.length
@@ -307,7 +313,12 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
   const toTransfer = drag.id ?? chosen[0]
   const voters = game.players.filter(p => !p.out)
   const approved = voters.filter(p => p.passed).length
-  const focusIndex = ordered.findIndex(c => c.id === drag.focus)
+  const keyboard = yard && prefs.yardControls === 'free' && !!localSeat && !localSeat.out
+  const roundShortcut = keyboard && !waiting && !drag.id && roundMove ? 'S' : undefined
+  const keys = useHandKeys({ enabled: keyboard, waiting: waiting || !!drag.id, game, ordered, chosen, legal,
+    target: activeTarget, select, play: playCards, transfer, confirmMove, report })
+  const focus = drag.focus ?? (drag.id ? undefined : keys.focus)
+  const focusIndex = ordered.findIndex(c => c.id === focus)
   const showHints = phone ? prefs.mobileTextHints : !yard || prefs.yardHints
   const selfHint = !showHints ? null : phone && localSeat
     ? connected ? mobileHint(game, localSeat, prefs.russianRanks) : 'Восстанавливаем соединение…'
@@ -327,7 +338,7 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
   const rows = yard ? Math.max(1, Math.ceil(visible / (phone ? 12 : 14))) : 1
   const columns = Math.ceil(visible / rows)
   const tableStyles = yard ? { ...styles, '--rows': rows, '--columns':columns } as CSSProperties : styles
-  return <main className={'game-main durak-main'+(yard?' yard':'')} data-phase={game.phase} style={tableStyles}>
+  return <main className={'game-main durak-main'+(yard?' yard':'')} data-phase={game.phase} data-keyboard={keyboard || undefined} inert={yard && game.phase === 'FINISHED'} style={tableStyles}>
     {phone && yard && seconds!==null && <span className="yard-timer" role="timer">{seconds} с</span>}
     {!phone && <div className="game-toolbar">
       <div><h1>{room.settings.name}</h1><span className="status-chip code-chip">{room.code}</span></div>
@@ -345,7 +356,18 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
     <div className="game-workspace">
         <div className="game-core">
           <div key={yard?"yard":"felt"} className={`felt felt--${prefs.table}`} data-table-drop>
-            {yard ? <YardCanvas room={room} self={self}/> : <div className="felt-ring" />}
+            {yard ? <YardCanvas room={room} self={self} results={results}/> : <div className="felt-ring" />}
+            {keyboard && prefs.yardHints && <aside className="yard-key-guide" aria-label="Управление картами">
+              <strong>{canAttack ? 'Ваш ход' : game.legal.take ? 'Защита' : canThrow ? 'Подкинуть' : 'Управление'}</strong>
+              <span>Сменить карту <kbd>A</kbd><kbd>D</kbd></span>
+              <span>{keys.focus && chosen.includes(keys.focus) ? 'Снять выбор' : 'Выбрать карту'} <kbd>Пробел</kbd></span>
+              <span className={keys.targets.length > 1 ? 'yard-target-keys' : ''}>Сменить цель <kbd>Z</kbd><kbd>C</kbd></span>
+              <span>{keys.active ? 'Побить карту' : 'Бросить карты'} <kbd>E</kbd></span>
+              <span className="yard-round-key" aria-disabled={!roundShortcut}>
+                {roundMove === 'game:take' ? 'Взять' : roundMove === 'game:pass' ? passLabel : 'Взять / Пас / Бито'} <kbd>S</kbd>
+              </span>
+              <span>Анимации <kbd>X</kbd></span>
+            </aside>}
             <div className="table-seats">
               {positionedSeats(game.players, self).map(({ player, position }) => player.id !== localSeat?.id &&
                 <PlayerSeat key={player.id} player={player} position={position} game={game}
@@ -355,9 +377,11 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
             <div className={`table-center ${game.table.length ? 'table-center--cards' : ''}`}>
               {game.phase === 'DEALING' ? game.proof && <TrumpProof proof={game.proof} playerId={game.attackerId} self={self} />
               : game.table.length ? <div className={`table-pairs pairs--${game.table.length + Number(canTransfer)}`} aria-label="Карты на столе">
-                {game.table.map(pair => <CardPairView key={pair.attack.id} pair={pair} selected={(drag.target ?? activeTarget) === pair.attack.id}
+                {game.table.map(pair => <CardPairView key={pair.attack.id} pair={pair} selected={(drag.target ?? keys.active ?? activeTarget) === pair.attack.id}
                   challenge={game.legal.challenge && !busy && connected ? id => void special('game:challenge', id) : undefined}
-                  highlight={drag.target === pair.attack.id || (prefs.hints && !drag.id && Boolean(chosen[0] && game.legal.defend[pair.attack.id]?.includes(chosen[0])))}
+                  highlight={drag.target === pair.attack.id || (prefs.hints && !drag.id && (keyboard
+                    ? keys.targets.includes(pair.attack.id)
+                    : Boolean(chosen[0] && game.legal.defend[pair.attack.id]?.includes(chosen[0]))))}
                   onTarget={chooseTarget} />)}
                 {canTransfer && <button type="button" data-transfer-slot aria-label="Перевод на следующего игрока"
                   className={`transfer-slot ${toTransfer && game.legal.transfer?.includes(toTransfer) ? 'transfer-slot--ready' : ''}`}
@@ -385,8 +409,10 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
             <PlayerSeat player={localSeat} position="self" game={game} myself seconds={seconds} phone={phone} />
             {defending && !game.voting && <button type="button" className="button primary take-button"
               title={game.legal.take ? undefined : 'Все карты уже побиты'}
-              disabled={waiting || !game.legal.take} onClick={() => void confirmMove('game:take')}><Hand size={19} /> Взять</button>}
+              aria-keyshortcuts={roundShortcut}
+              disabled={waiting || !game.legal.take} onClick={() => void confirmMove()}><Hand size={19} /> Взять</button>}
             {(game.legal.pass || (game.voting && !localSeat.out)) && <button type="button" className="button pass-button"
+              aria-keyshortcuts={roundShortcut}
               disabled={waiting || !game.legal.pass}
               onTouchEnd={event => {
                 // A just-mounted button can lose the synthesized click while the last card is landing.
@@ -394,10 +420,10 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
                 const finger = event.changedTouches[0]
                 if (!finger || !event.currentTarget.contains(document.elementFromPoint(finger.clientX, finger.clientY))) return
                 event.preventDefault()
-                void confirmMove('game:pass')
+                void confirmMove()
               }}
-              onClick={() => void confirmMove('game:pass')}>
-              {game.phase === 'TAKING' ? <X size={19} /> : <Shield size={19} />} {game.voting ? 'Отбой' : game.phase === 'TAKING' ? 'Пас' : 'Бито'}
+              onClick={() => void confirmMove()}>
+              {game.phase === 'TAKING' ? <X size={19} /> : <Shield size={19} />} {passLabel}
             </button>}
           </div>}
           <div className="hand-tray">
@@ -427,7 +453,7 @@ export function Board({ room, game, self, phone = false }: { room: RoomView; gam
               <div className="hand-scroll">
                 <div className="hand-fan">
                   {ordered.map((card, index) => <button type="button" key={card.id}
-                    data-hand-card={card.id} className={`hand-card ${drag.focus === card.id ? 'hand-card--focus' : ''} ${drag.id === card.id ? 'hand-card--gap' : ''} ${chosen.includes(card.id) ? 'hand-card--selected' : ''} ${prefs.hints ? covers.has(card.id) ? 'hand-card--legal hand-card--cover' : legal.has(card.id) ? 'hand-card--legal' : 'hand-card--dim' : ''}`}
+                    data-hand-card={card.id} data-browse={keys.focus === card.id || undefined} className={`hand-card ${focus === card.id ? 'hand-card--focus' : ''} ${drag.id === card.id ? 'hand-card--gap' : ''} ${chosen.includes(card.id) ? 'hand-card--selected' : ''} ${prefs.hints ? covers.has(card.id) ? 'hand-card--legal hand-card--cover' : legal.has(card.id) ? 'hand-card--legal' : 'hand-card--dim' : ''}`}
                     style={{ ...fanSlot(index%columns, Math.min(columns,visible - Math.floor(index/columns)*columns),
                       Math.floor(index/columns)===Math.floor(focusIndex/columns)?focusIndex%columns:-1),
                       '--row': Math.floor(index/columns), '--angle': Math.max(-9, Math.min(9, (index - (visible - 1) / 2) * 3)) + 'deg' } as CSSProperties}

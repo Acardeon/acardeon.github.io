@@ -10,7 +10,7 @@ const status: Record<PlayerResult['status'], string> = {
   out: 'Вышел', fool: 'Дурак', technical: 'Тех. поражение', unfinished: 'Партия прервана',
 }
 
-export function Results({ room, self, showLobby }: { room: RoomView; self: string; showLobby: () => void }) {
+export function Results({ room, self, showLobby, inYard }: { room: RoomView; self: string; showLobby: () => void; inYard?: boolean }) {
   const result = room.game?.result
   if (!result) return null
   const loser = result.players.find(player => player.id === result.foolId)
@@ -21,8 +21,10 @@ export function Results({ room, self, showLobby }: { room: RoomView; self: strin
   const minutes = Math.floor(result.durationMs / 60000)
   const seconds = Math.floor(result.durationMs / 1000) % 60
 
-  return <main className="results-main">
+  const Container = inYard ? 'aside' : 'main'
+  return <Container className={inYard ? 'results-main yard-results' : 'results-main'} aria-label="Итоги партии">
     <motion.section className="panel results-panel" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
+      {inYard && loser ? <h1><span>{loser.name}</span> <small>Дурак этой партии</small></h1> : <>
       {loser ? <div className="fool-portrait">
         <Avatar name={loser.avatar} />
         <JesterHat />
@@ -30,6 +32,7 @@ export function Results({ room, self, showLobby }: { room: RoomView; self: strin
       <h1>{loser ? loser.name : result.reason === 'draw' ? 'Ничья' : 'Партия завершена'}</h1>
       <p className="result-detail">{loser ? 'Дурак этой партии' : result.reason === 'technical'
         ? 'Зафиксировано техническое поражение' : result.reason === 'aborted' ? 'Партия завершена досрочно' : 'Оставшиеся игроки вышли в одном раунде'}</p>
+      </>}
       <div className="result-facts"><span><Clock3 size={17} /> {minutes} мин {seconds} с</span>
         <span><Shield size={17} /> Раундов: {result.rounds}</span>
         <span>Взято карт: {result.players.reduce((total, player) => total + player.takenCards, 0)}</span>
@@ -55,5 +58,5 @@ export function Results({ room, self, showLobby }: { room: RoomView; self: strin
         <button type="button" className="button secondary" onClick={showLobby}><ArrowLeft size={17} /> Вернуться в лобби</button>
       </div>
     </motion.section>
-  </main>
+  </Container>
 }

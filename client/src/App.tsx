@@ -63,8 +63,9 @@ export function App() {
   // batch and goes straight to the results, as do an abort and reduced motion.
   const [shownResult, setShownResult] = useState<string>()
   const reduced = useReducedMotion()
-  const closeUp = preferences.yard && !preferences.oled && room?.game?.result?.reason === 'fool' &&
-    !!room.game.result.foolId && batch?.cues.some(c => c.kind === 'finish')
+  const inYard = preferences.yard && !preferences.oled && room?.game?.result?.reason === 'fool' &&
+    !!room.game.result.foolId
+  const closeUp = inYard && batch?.cues.some(c => c.kind === 'finish')
   const finishing = room?.game?.phase === 'FINISHED' && room.game.id !== shownResult &&
     preferences.animated && !reduced && (closeUp || batch?.cues.some(c => c.kind === 'take' || c.kind === 'discard'))
   useEffect(() => {
@@ -176,10 +177,13 @@ export function App() {
         room.poker && (!finished || lobbyFor !== room.poker.id) ? <PokerBoard key={room.poker.id} self={playerId} room={room} game={room.poker} showLobby={() => {
           setLobbyFor(room.poker!.id)
           if (room.hostId === playerId) void request('room:lobby', {})
-        }} /> : finished && lobbyFor !== game.id ? <Results room={room} self={playerId} showLobby={() => {
-          setLobbyFor(game.id)
-          if (room.hostId === playerId) void request('room:lobby', {})
-        }} /> : room.game && !finished ? <Board phone={phone} key={room.game.id} room={room} game={room.game} self={playerId} />
+        }} /> : room.game && (!finished || lobbyFor !== room.game.id) ? <>
+          {(!finished || inYard) && <Board phone={phone} key={room.game.id} room={room} game={room.game} self={playerId} results={finished} />}
+          {finished && <Results room={room} self={playerId} inYard={inYard} showLobby={() => {
+            setLobbyFor(room.game!.id)
+            if (room.hostId === playerId) void request('room:lobby', {})
+          }} />}
+        </>
           : <Lobby key={room.code} room={room} self={playerId} settings={() => setModal('roomSettings')} summary={() => setLobbyFor(null)} />
       ) : <>
         <Home mode={mode} setMode={setMode} create={() => setModal('create')} join={() => setModal('join')} ready={connected} login={login} />

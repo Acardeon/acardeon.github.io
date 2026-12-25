@@ -1,0 +1,383 @@
+import {
+  AdditiveBlending,
+  Color,
+  CylinderGeometry,
+  DataTexture,
+  DoubleSide,
+  Euler,
+  Group,
+  LatheGeometry,
+  LinearFilter,
+  Mesh,
+  MeshBasicMaterial,
+  MeshPhongMaterial,
+  Quaternion,
+  Sprite,
+  SpriteMaterial,
+  Vector2,
+  Vector3,
+  type Object3D,
+} from 'three'
+import { GESTURE_MS, PUFFS_PER_CIGARETTE, type SeatGesture } from '../../../../shared/game.js'
+import { Blocks, clamp, rad } from './mesh.js'
+import { step, type WristPose } from './throw.js'
+
+const up = new Vector3(0, 1, 0)
+const filterGrip = new Vector3(-0.047, 0.04, -0.056)
+const neckGrip = new Vector3(-0.054, 0.16, -0.053)
+const halfTurn = new Quaternion().setFromAxisAngle(up, Math.PI)
+const ease = (t: number, a: number, b: number, c: number, d: number) => step(a, b, t) - step(c, d, t)
+const rotate = (pitch: number, yaw: number, roll = 0) =>
+  new Quaternion().setFromEuler(new Euler(pitch, yaw, roll, 'YXZ'))
+
+// Sample absolute time so a delayed packet, a newly opened 3D view and a
+// returning spectator all enter the same phase without replaying the action.
+export function actionFrame(event: SeatGesture | undefined, now: number, enabled: boolean) {
+  const t = !event || event.cancelled ? 1 : clamp((now - event.started) / GESTURE_MS[event.kind], 0, 1)
+  const kind = enabled && t < 1 ? event?.kind : undefined
+  const beer = kind === 'beer'
+  const puff = event?.kind === 'smoke' && !event.cancelled
+  const used = (event?.puffs ?? 0) - (puff ? 1 - step(0.39, 0.625, t) : 0)
+  return {
+    kind,
+    t,
+    used,
+    show: kind ? ease(t, 0, 0.19, 0.83, 1) : 0,
+    lean: beer ? ease(t, 0, 0.18, 0.23, 0.405) : 0,
+    sip: beer ? ease(t, 0.435, 0.54, 0.625, 0.735) : 0,
+    toss: beer ? ease(t, 0.717, 0.807, 0.843, 1) : 0,
+    smokeLift: kind === 'smoke' ? ease(t, 0.182, 0.394, 0.64, 0.839) : 0,
+    drag: kind === 'smoke' ? ease(t, 0.371, 0.431, 0.594, 0.668) : 0,
+  }
+}
+type Frame = ReturnType<typeof actionFrame>
+
+export function likePose(event: SeatGesture, t: number): WristPose {
+  const a = ease(t, 0, 0.235, 0.735, 1)
+  const yaw = -event.yaw * rad
+  const pitch = clamp((event.pitch - 8.5) * rad, -1.14, 0.57)
+  // Keep the thumb vertical and point the curled knuckles along the view.
+  // When reaching across the body lift the forearm clear of the left packet.
+  const forward = 0.353 * Math.cos(pitch)
+  const position = new Vector3(-0.083, 1.116 + 0.268 * Math.sin(pitch), forward).applyAxisAngle(up, yaw)
+  position.y += 0.077 * Math.sin(a * Math.PI) * step(0, 0.27, yaw)
+  position.x -= 0.219 * (1 - step(0.31, 0.93, a)) * step(0, 0.27, yaw)
+  position.y += 0.012 * Math.sin(t * Math.PI * 3)
+  if (yaw > 0) position.y += Math.max(0, 1.123 - position.y) * step(0.02, 0.39, yaw)
+  const rotation = rotate(-0.05, yaw + Math.PI + 0.35, -0.09)
+  return {
+    position,
+    rotation,
+    reach: a,
+    scale: 1,
+    curl: 0,
+    opening: 0,
+    gesture: 'like',
+    grip: ease(t, 0.04, 0.203, 0.8, 0.986),
+  }
+}
+
+// A fixed anchor on the object determines the wrist, not a second, drifting animation.
+function holding(
+  position: Vector3,
+  rotation: Quaternion,
+  kind: 'smoke' | 'beer',
+  reach: number,
+  grip: number
+): WristPose {
+  const wrist = rotation.clone().multiply(halfTurn)
+  const socket = kind === 'smoke' ? filterGrip : neckGrip
+  return {
+    position: position.clone().sub(socket.clone().applyQuaternion(wrist)),
+    rotation: wrist,
+    scale: 1,
+    reach,
+    grip,
+    gesture: kind,
+    curl: 0,
+    opening: 0,
+  }
+}
+
+function vessel(parent: Group, profile: number[][], color: number, shine = 25) {
+  const shape = new LatheGeometry(
+    profile.map(([r, y]) => new Vector2(r, y)),
+    16
+  )
+  const mesh = new Mesh(shape, new MeshPhongMaterial({ color, side: DoubleSide, shininess: shine, flatShading: true }))
+  parent.add(mesh)
+  return mesh
+}
+function tableThings(root: Group, tray: Vector3) {
+  const stand = new Group()
+  stand.position.copy(tray)
+  root.add(stand)
+  const metal = 0xb9c4c6
+  vessel(
+    stand,
+    [
+      [0, 0.001],
+      [0.051, 0.001],
+      [0.057, 0.006],
+      [0.057, 0.021],
+      [0.055, 0.024],
+      [0.049, 0.024],
+      [0.047, 0.021],
+      [0.045, 0.009],
+      [0, 0.009],
+    ],
+    metal,
+    67
+  )
+  const ash = new Blocks()
+  ash.box(0.006, 0.0095, 0.001, 0.025, 0.002, 0.013, 0x645d59)
+  for (let i = 0; i < 14; i++) {
+    const a = 2.4 * i,
+      r = 0.008 + 0.0024 * i
+    ash.box(Math.sin(a) * r, 0.01, Math.cos(a) * r, 0.006, 0.003, 0.006, i % 3 ? 0x595151 : 0x938a7b)
+  }
+  for (const s of [-1, 1]) ash.box(s * 0.052, 0.024, 0, 0.011, 0.002, 0.014, 0x72787e)
+  stand.add(ash.mesh('Ash'))
+  const pack = new Blocks()
+  const cream = 0xffeed0,
+    red = 0xb73329,
+    gold = 0xeaba66
+  pack.box(0, 0.014, 0, 0.062, 0.027, 0.093, cream)
+  pack.box(0, 0.014, 0.026, 0.0625, 0.0274, 0.041, red)
+  pack.box(0, 0.014, 0.021, 0.063, 0.028, 0.002, 0x732f27)
+  pack.box(0, 0.028, 0.004, 0.062, 0.001, 0.003, gold)
+  pack.box(0, 0.0285, -0.03, 0.049, 0.001, 0.002, 0x736855)
+  pack.box(0, 0.0285, -0.035, 0.037, 0.001, 0.002, 0x998968)
+  for (let i = -3; i <= 3; i++) pack.box(0.005 * i, 0.029, -0.006, 0.005, 0.0015, 0.029 - Math.abs(i) * 0.007, red)
+  pack.box(0, 0.03, -0.004, 0.012, 0.001, 0.012, gold)
+  const packet = pack.mesh('Cigarettes')
+  packet.position.set(0.113, 0, -0.008)
+  packet.rotation.y = Math.PI / 2 + 0.05
+  stand.add(packet)
+  const contact = new Mesh(
+    new CylinderGeometry(0.06, 0.06, 0.00035, 18),
+    new MeshBasicMaterial({ color: 0x101d29, transparent: true, opacity: 0.42 })
+  )
+  contact.position.y = 0.0006
+  stand.add(contact)
+  return stand
+}
+function glass() {
+  const bottle = new Group()
+  bottle.name = 'Amber bottle'
+  vessel(
+    bottle,
+    [
+      [0.008, -0.021],
+      [0.008, 0],
+      [0.014, 0],
+      [0.015, -0.007],
+      [0.012, -0.011],
+      [0.014, -0.055],
+      [0.018, -0.077],
+      [0.03, -0.097],
+      [0.033, -0.11],
+      [0.033, -0.224],
+      [0.03, -0.232],
+      [0, -0.232],
+    ],
+    0x663219,
+    70
+  )
+  vessel(
+    bottle,
+    [
+      [0.014, -0.023],
+      [0.017, -0.057],
+    ],
+    0xe3aa48
+  )
+  vessel(
+    bottle,
+    [
+      [0.0336, -0.119],
+      [0.0336, -0.201],
+    ],
+    0xf8db94
+  )
+  vessel(
+    bottle,
+    [
+      [0.0339, -0.124],
+      [0.0339, -0.196],
+    ],
+    0x185442
+  )
+  vessel(
+    bottle,
+    [
+      [0.0342, -0.137],
+      [0.0342, -0.182],
+    ],
+    0xffe6b2
+  )
+  const seal = new Blocks()
+  for (const z of [-0.034, 0.034]) {
+    for (let i = -3; i <= 3; i++) seal.box(0.004 * i, -0.16, z, 0.004, 0.035 - 0.008 * Math.abs(i), 0.003, 0xa63321)
+    seal.box(0, -0.16, z, 0.005, 0.017, 0.004, 0xf5c873)
+  }
+  bottle.add(seal.mesh('Brewery seal'))
+  return bottle
+}
+
+// A softly feathered alpha mask, shared by every wisp at a seat.
+function mist() {
+  const data = new Uint8Array(32 * 32 * 4)
+  for (let y = 0; y < 32; y++)
+    for (let x = 0; x < 32; x++) {
+      const d = Math.hypot(x - 15.5, y - 15.5) / 16
+      data.set([255, 255, 255, Math.round(255 * Math.max(0, 1 - d * d) ** 3)], (32 * y + x) * 4)
+    }
+  const map = new DataTexture(data, 32, 32)
+  map.magFilter = map.minFilter = LinearFilter
+  map.needsUpdate = true
+  return map
+}
+function cigarette(root: Group, lite: boolean) {
+  const stick = new Group()
+  stick.name = 'Cigarette'
+  root.add(stick)
+  const filter = new Blocks()
+  filter.box(0, 0, 0.011, 0.009, 0.009, 0.022, 0xdd9553)
+  filter.box(0, 0, 0.02, 0.0093, 0.0093, 0.0018, 0xffdb94)
+  stick.add(filter.mesh('Filter'))
+  const tube = new Mesh(new CylinderGeometry(0.0045, 0.0045, 1, 9), new MeshPhongMaterial({ color: 0xfff9e1 }))
+  tube.rotation.x = Math.PI / 2
+  const ember = new Mesh(new CylinderGeometry(0.00465, 0.00465, 0.005, 9), new MeshBasicMaterial())
+  ember.rotation.x = Math.PI / 2
+  const map = mist()
+  const glow = new Sprite(new SpriteMaterial({ map, color: 0xff3316, blending: AdditiveBlending, depthWrite: false }))
+  stick.add(tube, ember, glow)
+  const smoke = Array.from({ length: lite ? 10 : 17 }, () => {
+    const wisp = new Sprite(new SpriteMaterial({ map, color: 0xe5e8e9, transparent: true, depthWrite: false }))
+    root.add(wisp)
+    return wisp
+  })
+  const dark = new Color(0x413839),
+    hot = new Color(0xff2911)
+  function burn(frame: Frame, seconds: number, visible: boolean) {
+    const { used, drag } = frame
+    const length = 0.006 + 0.066 * (1 - used / PUFFS_PER_CIGARETTE)
+    tube.scale.y = length
+    tube.position.z = 0.022 + length * 0.5
+    ember.position.z = 0.022 + length + 0.002
+    ember.material.color.copy(dark).lerp(hot, drag)
+    glow.visible = drag > 0
+    glow.material.opacity = drag * 0.92
+    glow.position.copy(ember.position)
+    glow.scale.setScalar(0.024 + drag * 0.025)
+    const source = ember.position.clone().applyQuaternion(stick.quaternion).add(stick.position)
+    smoke.forEach((s, i) => {
+      s.visible = visible && (frame.kind === 'smoke' || (i < 5 && used > 0 && used < PUFFS_PER_CIGARETTE))
+      if (!s.visible) return
+      const u = (seconds * 0.73 + i / (frame.kind === 'smoke' ? smoke.length : 5)) % 1
+      const a = seconds * 3.1 - u * 5
+      s.position.copy(source)
+      s.position.x += u * (0.023 * Math.cos(a) - 0.036)
+      s.position.y += u * (0.163 + drag * 0.052)
+      s.position.z += u * (0.02 * Math.sin(a) + 0.045)
+      const width = 0.011 + 0.082 * u
+      s.scale.set(width, width * 1.52, 1)
+      s.material.opacity = (0.28 + 0.17 * drag) * (1 - u) ** 1.35
+    })
+  }
+  return { stick, burn }
+}
+
+export type Bench = { x: number; z: number; yaw: number; angle: number }
+export function trayPosition(point: Bench) {
+  // Align to the straight table edge, including the two seats on a shared bench.
+  const offset = point.x * Math.cos(point.angle) - point.z * Math.sin(point.angle)
+  const lateral = offset > 0.2 ? 0.394 : offset < -0.2 ? -0.109 : 0.161
+  const pos = new Vector3(lateral, 0.7577, 0.568).applyAxisAngle(up, point.angle)
+  return pos.sub(new Vector3(point.x, 0, point.z)).applyAxisAngle(up, -point.yaw - Math.PI)
+}
+export function seatProps(point: Bench, lite: boolean) {
+  const root = new Group()
+  root.name = 'Table things'
+  root.position.set(point.x, 0, point.z)
+  root.rotation.y = point.yaw + Math.PI
+  const tray = trayPosition(point)
+  const stand = tableThings(root, tray)
+  stand.scale.setScalar(0.82)
+  stand.rotation.y = point.angle - point.yaw
+  const { stick, burn } = cigarette(root, lite)
+  const bottle = glass()
+  root.add(bottle)
+  const home = new Vector3(0.009, 0.025, -0.052).applyQuaternion(stand.quaternion).add(tray)
+  const rest = rotate(0.028, stand.rotation.y - 0.17, 1.52)
+  function pose(event: SeatGesture | undefined, frame: Frame, time: number, animated: boolean, head?: Object3D) {
+    const { t, kind, lean, sip } = frame
+    stick.position.copy(home)
+    stick.quaternion.copy(rest)
+    bottle.visible = false
+    let wrist: WristPose | undefined
+    const lips = () =>
+      head ? root.worldToLocal(head.localToWorld(new Vector3(0, -0.066, 0.101))) : new Vector3(0, 1.123, 0.111)
+    if (kind === 'smoke') {
+      const lift = frame.smokeLift
+      const arc = Math.sin(lift * Math.PI)
+      stick.position.lerp(lips(), lift)
+      stick.position.x -= 0.081 * arc
+      stick.position.y += 0.084 * arc
+      stick.quaternion.slerp(rotate(0.045, 0.83, -0.075), lift)
+      wrist = holding(
+        stick.position,
+        stick.quaternion,
+        kind,
+        ease(t, 0, 0.163, 0.859, 1),
+        ease(t, 0.045, 0.18, 0.852, 0.98)
+      )
+    } else if (kind === 'like' && event) {
+      wrist = likePose(event, t)
+    } else if (kind === 'beer') {
+      const lift = step(0.207, 0.439, t)
+      const out = step(0.665, 0.794, t)
+      const draw = step(0.197, 0.331, t)
+      const start = new Vector3(-0.345, 0.705, 0.102)
+      const ready = new Vector3(-0.219, 1.162, 0.289)
+      const release = new Vector3(-0.456, 1.169, 0.325)
+      const position = start.clone().lerp(ready, draw)
+      position.z -= 0.061 * Math.sin(draw * Math.PI)
+      position.lerp(lips(), step(0.333, 0.452, t)).lerp(release, out)
+      position.y += 0.041 * Math.sin(out * Math.PI)
+      const rotation = rotate(
+        -1.43 * step(0.32, 0.454, t) - 0.49 * sip + 0.91 * out,
+        -0.18 * lift - 0.73 * out,
+        -0.13 * lean + 0.53 * out
+      )
+      const reach = ease(t, 0, 0.173, 0.809, 0.991)
+      wrist = holding(position, rotation, kind, reach, ease(t, 0.082, 0.193, 0.775, 0.829))
+      // First move back from the edge. Then dip below the tabletop.
+      if (t < 0.18) wrist.position.y += 0.233 * (1 - step(0.09, 0.174, t))
+      bottle.visible = t >= 0.065
+      bottle.position.copy(position)
+      bottle.quaternion.copy(rotation)
+      if (t > 0.794) {
+        const flight = ((t - 0.794) * GESTURE_MS.beer) / 1000
+        // Integrate the centre of mass, then recover the rotating lip of the bottle.
+        const center = new Vector3(0, -0.135, 0).applyQuaternion(rotation).add(release)
+        center.x -= 1.86 * flight
+        center.z += 0.28 * flight
+        center.y += 1.46 * flight - 4.905 * flight ** 2
+        bottle.rotateZ(flight * 9.3).rotateX(flight * 3.5)
+        bottle.position.set(0, 0.135, 0).applyQuaternion(bottle.quaternion).add(center)
+        bottle.visible = center.y > -0.12
+      }
+    }
+    burn(frame, time, animated)
+    return wrist
+  }
+  function world(wrist?: WristPose) {
+    if (!wrist) return
+    wrist.position.applyQuaternion(root.quaternion).add(root.position)
+    wrist.rotation.premultiply(root.quaternion)
+    return wrist
+  }
+  return { root, pose, world }
+}

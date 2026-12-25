@@ -113,6 +113,17 @@ export type Phase =
   | 'LOBBY' | 'DEALING' | 'ATTACK' | 'DEFENSE' | 'TAKING'
   | 'ROUND_RESOLUTION' | 'DRAWING' | 'PAUSED' | 'FINISHED'
 export type LivePhase = 'DEALING' | 'ATTACK' | 'DEFENSE' | 'TAKING' | 'ROUND_RESOLUTION'
+// Gestures run on the room clock, regardless of each viewer's card speed.
+export const GESTURE_MS = { smoke: 4600, like: 2400, beer: 5400 } as const
+export const PUFFS_PER_CIGARETTE = 6
+export type YardAction = keyof typeof GESTURE_MS
+export interface GestureInput { gameId: string; kind: YardAction; yaw: number; pitch: number }
+export interface SeatGesture extends GestureInput {
+  sender: string
+  started: number
+  puffs: number
+  cancelled?: true
+}
 export const CARD_PLAY_MS = 245
 export const MIN_ANIMATION_SPEED = 0.65
 export type CueKind = 'transfer' | 'challenge' | 'shuffle' | 'deal' | 'attack' | 'throw' | 'defend' | 'taking' | 'take'

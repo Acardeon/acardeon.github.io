@@ -910,3 +910,314 @@
     pointer-events: none;
   }
 }
+
+.yard-head { flex-wrap:wrap; }
+.yard-choice.yard-location { gap:2px; padding:3px; }
+.yard-choice.yard-location button { font-size:13px; padding:8px 10px; }
+.yard-location button:last-child[aria-pressed='true'] { color:#e4f3ff; background:#344c64; box-shadow:inset 0 0 0 1px #8fbbda55; }
+.hero-copy .yard-location { display:flex; margin-top:7px; width:fit-content; }
+@media (max-width: 430px){
+  .yard-choice.yard-location button { font-size:12px; padding:8px 6px; gap:4px; }
+}
+
+/* Same grid cell as the camera. The last part of the shot clears this area. */
+.app-shell .game-main.yard[data-phase="FINISHED"],
+.results-main.yard-results {
+  grid-area: 2 / 1;
+}
+.results-main.yard-results {
+  position: relative;
+  z-index: 3;
+  width: min(94%, 780px);
+  height: 40%;
+  align-self: end;
+  padding: 0 0 max(2dvh, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+.yard-results .results-panel {
+  pointer-events: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 10px 12px;
+  min-height: 0;
+  width: 100%;
+  padding: 14px 20px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #162628f7, #10191af2);
+  border: 1px solid #fff3da38;
+  box-shadow: 0 14px 40px #040b1355;
+  backdrop-filter: blur(12px);
+  --muted: #bcc7c6;
+  --gold: #ffd08c;
+}
+.yard-results h1 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font: 700 20px/1.2 var(--sans);
+  margin: 0;
+  text-align: left;
+}
+.yard-results h1 small { font: 500 13px var(--sans); color: var(--gold); white-space: nowrap; }
+.yard-results h1 span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.yard-results .result-facts { margin: 0; gap: 12px; font-size: 12px; }
+.yard-results .results-table, .yard-results .result-actions { grid-column: 1 / -1; margin: 0; }
+.yard-results .results-table { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.yard-results .results-table th { position: sticky; top: 0; z-index: 1; background: #243234; font-weight: 500; }
+.yard-results .results-table :is(th,td) { padding: 4px 8px; white-space: nowrap; }
+.yard-results .result-player .avatar { width: 21px; height: 21px; }
+.yard-results .result-actions { flex-wrap: nowrap; }
+.yard-results .result-actions button { min-width: 0; }
+@media (max-width: 710px) {
+  .yard-results .results-panel {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    padding: 12px; gap: 8px;
+  }
+  .yard-results h1 { justify-content:center; font-size: 17px; }
+  .yard-results .result-facts { font-size: 11px; gap: 8px; }
+  .yard-results .results-table :is(th,td) { padding: 5px 6px; }
+  .yard-results .result-actions button { padding: 6px 9px; gap: 4px; font-size: 12px; }
+}
+@media (max-height: 620px) {
+  .results-main.yard-results { padding-bottom: max(4px, env(safe-area-inset-bottom)); }
+  .yard-results .results-panel { padding: 6px 12px; gap: 5px 10px; border-radius: 14px; }
+  .yard-results h1 { font-size: 15px; }
+  .yard-results .results-table :is(th,td) { font-size: 11px; padding: 2px 6px; }
+  .yard-results .result-actions button { min-height: 33px; font-size: 12px; padding: 5px 10px; }
+  .yard-results .result-player .avatar { width: 15px; height: 15px; }
+}
+@media (max-width: 710px) and (max-height: 500px) {
+  .yard-results .results-panel { grid-template-rows: auto minmax(0, 1fr) auto; }
+  .yard-results .result-facts { display:none; }
+}
+
+/* Only the live actions at a 3D table. The other toolbars keep their size. */
+.game-main.yard .game-core .round-controls > .button {
+  min-height: clamp(58px, 7.1dvh, 76px);
+  min-width: clamp(138px, 10.4vw, 178px);
+  width: max-content;
+  padding: 12px clamp(18px, 1.65vw, 30px);
+  gap: 10px;
+  font-size: clamp(19px, 2.35dvh, 25px);
+  font-weight: 700;
+  border-radius: 16px;
+  box-shadow: 0 5px 16px #09111c52;
+}
+.game-main.yard .round-controls > .button svg { width: 1.2em; height: 1.2em; }
+@media (max-aspect-ratio: 108/100) {
+  .game-main.yard .game-core .round-controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    bottom: calc(var(--packet-height, 23dvh) - 12px);
+    height: auto;
+    gap: 7px;
+  }
+  .game-main.yard .game-core .round-controls > .button {
+    min-width: min(31vw, 134px);
+    min-height: clamp(52px, 6.6dvh, 65px);
+    font-size: clamp(16px, 4.5vw, 20px);
+    padding: 8px 14px;
+    gap: 6px;
+  }
+}
+@media (max-width: 580px) {
+  .game-main.yard .round-controls:has(> .button ~ .button) > .seat--self { display: none; }
+}
+@media (max-height: 550px) and (orientation: landscape) {
+  .game-main.yard .game-core .round-controls > .button {
+    min-width: min(21vw, 132px);
+    min-height: 49px;
+    font-size: 16px;
+    padding: 7px 12px;
+    gap: 6px;
+    border-radius: 13px;
+  }
+}
+@media (max-width: 355px) {
+  .game-main.yard .game-core .round-controls > .button { padding-inline: 8px; }
+}
+
+@media (max-width: 700px) and (orientation: portrait) {
+  .yard .yard-view-tools {
+    flex-direction: column;
+    top: max(86px, 13%);
+    padding: 2px;
+    gap: 0;
+  }
+  .yard .yard-view-tools button { padding: 6px; }
+  .yard:has(.game-toolbar) .game-core .hand-toolbar .hand-hint { top: 45px; max-width: 98%; }
+  .yard:has(.game-toolbar) .yard-view-tools { top: max(108px, 15%); }
+}
+
+.yard .game-core .felt:has(.yard-canvas[data-gesture]:not([data-gesture=""])) .table-pile > span {
+  opacity: 0;
+}
+@media (max-aspect-ratio: 108/100) {
+  .yard .game-core .felt:has(.yard-canvas[data-gesture]:not([data-gesture=""])) ~ .round-controls > :is(.seat--self, .button:disabled) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+.yard-input-choice {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.yard-input-choice .yard-choice { display: grid; grid-template-columns: 1fr 1.24fr; }
+.yard-input-choice .yard-choice button { padding-inline: 5px; white-space: normal; }
+.yard-input-choice small { font-size: 13px; line-height: 1.45; }
+.yard-key-guide,
+.yard-cursor-hint {
+  position: absolute;
+  pointer-events: none;
+  z-index: 4;
+  color: #fff4db;
+  background: var(--glass);
+  border: 1px solid #fff2;
+  border-radius: 14px;
+  box-shadow: 0 4px 14px #0001;
+}
+.yard-key-guide {
+  right: 15px;
+  top: 59px;
+  display: grid;
+  gap: 6px;
+  min-width: 186px;
+  padding: 11px 14px 13px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.yard-key-guide strong {
+  text-align: right;
+  font-size: 16px;
+  padding-bottom: 7px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid #ffdc9838;
+  color: var(--gold);
+}
+.yard-key-guide span { display: flex; align-items: center; gap: 4px; }
+.yard-key-guide span kbd:first-child { margin-left: auto; }
+.yard-key-guide kbd, .yard-gestures kbd {
+  display: inline-grid;
+  place-items: center;
+  font: 700 12px var(--sans);
+  color: #ffe3ae;
+  background: #394946;
+  border: 1px solid #ebcd91ad;
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  min-width: 23px;
+  height: 22px;
+  padding: 0 5px;
+}
+.yard-cursor-hint { display: none; }
+.yard[data-cursor] .yard-cursor-hint {
+  display: block;
+  top: 12px;
+  left: 50%;
+  translate: -50% 0;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.yard-gestures {
+  --dial: 48px;
+  --radius: 126px;
+  position: absolute;
+  z-index: 10;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: max(14px, env(safe-area-inset-left));
+  width: var(--dial);
+  height: var(--dial);
+  pointer-events: auto;
+}
+.yard-gestures button {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  padding: 0;
+  width: var(--dial);
+  height: var(--dial);
+  border: 1px solid #fbd994ac;
+  border-radius: 50%;
+  color: #ffda95;
+  background: #172729fa;
+  box-shadow: 0 3px 14px #00181d42;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+.yard-gestures button svg { width: 48%; height: 48%; }
+.yard-gestures button:is(:hover, :focus-visible), .yard-gestures .yard-gesture-toggle {
+  background: var(--gold);
+  color: #302619;
+}
+.yard-gestures .yard-gesture-toggle[aria-expanded=true] { background: #304542; color: white; }
+.yard-gestures kbd { position: absolute; right: -5px; top: -4px; background: #162a2c; }
+.yard-gesture-list { position: absolute; inset: 0; pointer-events: none; }
+.yard-gesture-list::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 50%;
+  width: var(--radius);
+  height: var(--radius);
+  border-top: 2px dashed #ffda90be;
+  border-right: 2px dashed #ffda90be;
+  border-top-right-radius: 100%;
+}
+.yard-gesture-list button { pointer-events: auto; }
+.yard-gesture-list button:nth-child(1) { bottom: var(--radius); }
+.yard-gesture-list button:nth-child(2) { bottom: calc(var(--radius) * .707); left: calc(var(--radius) * .707); }
+.yard-gesture-list button:nth-child(3) { left: var(--radius); bottom: 17px; }
+.yard-gesture-list span {
+  position: absolute;
+  top: calc(100% + 2px);
+  padding: 3px 7px;
+  white-space: nowrap;
+  font: 650 12px var(--sans);
+  border-radius: 7px;
+  color: #fff4d8;
+  background: #122125f2;
+}
+.yard .game-workspace:has(.yard-gestures) > .chat:not(.chat--open) { left: 73px; }
+.yard .game-workspace:has(.yard-gesture-list) > .chat:not(.chat--open),
+.yard .felt:has(.yard-gesture-list) .yard-view-tools { visibility: hidden; }
+@media (max-width: 940px), (max-height: 550px) {
+  .yard-key-guide { min-width: 152px; font-size: 11px; gap: 3px; padding: 8px; top: 54px; right: 7px; }
+  .yard-key-guide strong { font-size: 13px; padding: 0 0 3px; }
+  .yard-key-guide kbd { min-width: 19px; height: 18px; font-size: 10px; }
+  .yard-gestures { --dial: 42px; --radius: 111px; left: 8px; bottom: 10px; }
+  .yard .game-workspace:has(.yard-gestures) > .chat:not(.chat--open) { left: 58px; bottom: 10px; }
+}
+@media (max-width: 700px) and (orientation: portrait) {
+  .yard .game-workspace:has(.yard-gestures) > .chat:not(.chat--open) { left: 7px; bottom: 61px; }
+  .yard-key-guide { top: 6px; min-width: 130px; }
+  .yard-key-guide strong { display: none; }
+  .yard:has(.game-toolbar) .yard-key-guide { top: 55px; }
+}
+@media (max-height: 440px) {
+  .yard-key-guide { top: 7px; }
+  .yard:has(.game-toolbar) .yard-key-guide { top: 49px; }
+  .yard-key-guide strong { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .yard-gesture-list { animation: yard-open .16s ease-out; }
+  @keyframes yard-open { from { opacity: 0; transform: scale(.64); } }
+}
+.yard-key-guide .yard-target-keys { color: var(--gold); }
+.yard-key-guide .yard-target-keys kbd { background: var(--gold); color: #302619; }
+.yard-key-guide .yard-round-key[aria-disabled="true"] { opacity: .62; }
+.yard-key-guide .yard-round-key[aria-disabled="false"] kbd { background: var(--gold); color: #302619; }
+@media (max-width: 700px) {
+  .yard[data-keyboard] .hand-hint { display: none; }
+  .yard-key-guide { min-width: 116px; padding: 6px; gap: 2px; font-size: 10px; }
+  .yard-key-guide kbd { min-width: 16px; height: 16px; border-radius: 4px; padding-inline: 3px; }
+}

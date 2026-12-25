@@ -8,6 +8,9 @@ const ease = (a: number, b: number, t: number) => {
   return x * x * (3 - 2 * x)
 }
 
+const dropStart = 0.365
+const contact = 0.655
+
 export function jesterHat(fur: boolean) {
   const root = new Group()
   root.name = 'Jester hat'
@@ -56,11 +59,11 @@ export function jesterHat(fur: boolean) {
   })
   if (fur) root.scale.set(1.23, 1.03, 1.23)
   function pose(t: number) {
-    const fall = clamp((t - 0.45) / 0.192, 0, 1)
-    const impact = Math.max(0, t - 0.642)
-    const bounce = Math.exp(-impact * 20) * Math.sin(impact * 63)
+    const fall = clamp((t - dropStart) / (contact - dropStart), 0, 1)
+    const impact = Math.max(0, t - contact)
+    const bounce = Math.exp(-impact * 15) * Math.sin(impact * 55)
     root.visible = fall > 0
-    root.position.y = (fur ? 0.132 : 0.079) + 0.43 * (1 - fall * fall) + Math.abs(bounce) * 0.034
+    root.position.y = (fur ? 0.132 : 0.079) + 0.355 * (1 - fall * (0.5 + 0.5 * fall)) + Math.abs(bounce) * 0.034
     root.rotation.z = 0.36 * (1 - fall) - 0.108 * bounce
     root.rotation.y = -0.45 * (1 - fall)
     tails.forEach((tail, i) => (tail.rotation.z = bounce * (i === 0 ? -0.2 : 0.2)))
@@ -88,12 +91,15 @@ export function finale(
   const focus = actor.root.position.clone().addScaledVector(front, 0.053)
   focus.y = actor.height + (actor.root.name === 'M03' ? 0.073 : 0.052)
   const length = finaleTime(speed)
-  function frame(now: number) {
-    const t = clamp((now - start) / length, 0, 1)
+  function frame(now: number, settled = false) {
+    const t = settled ? 1 : clamp((now - start) / length, 0, 1)
     const travel = ease(0.1, 0.53, t)
     const turn = ease(self ? 0.19 : 0.1, 0.49, t)
     const approach = ease(0.43, 1, t)
-    const span = Math.max(0.65, 0.62 / camera.aspect)
+    // Leave the lower 40% of the very same viewport for the results.
+    // Reframe gradually after the bells have settled, even on a portrait screen.
+    const reframe = ease(0.76, 1, t)
+    const span = Math.max(0.65 + 0.405 * reframe, 0.62 / camera.aspect)
     const distance = span / (2 * Math.tan(21 * rad))
     const end = focus
       .clone()
@@ -105,16 +111,16 @@ export function finale(
     camera.position.y += lift * (self ? 0.45 : 0.185)
     const finalFov = (2 * Math.atan(span / (2 * Math.min(0.95, distance)))) / rad
     camera.fov = fov + (finalFov - fov) * travel
-    camera.updateProjectionMatrix()
+    camera.setViewOffset(camera.aspect, 1, 0, 0.175 * reframe, camera.aspect, 1)
     camera.lookAt(focus)
     camera.quaternion.slerp(orientation, 1 - turn)
     camera.updateMatrixWorld()
     actor.root.visible = !self || travel > 0.255
     if (t > 0.1) {
-      const nod = Math.max(0, t - 0.642)
+      const nod = Math.max(0, t - contact)
       const dip = Math.sin(nod * 40) * Math.exp(-nod * 13)
       const head = { ...neutral, pitch: -17 + 19 * ease(0.1, 0.45, t) - 12 * dip - 6 * approach, roll: 4 * approach }
-      actor.pose(head, head, 0, now / 1000, 0, true)
+      actor.pose(head, head, 0, settled ? 0 : now / 1000, 0, true)
       if (nod > 0 && nod < 0.041) actor.eyes.visible = false
     }
     hat.pose(t)

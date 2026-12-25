@@ -19,6 +19,13 @@ export const poseSchema = z.strictObject({
   roll: z.number().min(-14).max(14),
 })
 
+export const gestureSchema = z.strictObject({
+  gameId: z.string().min(1).max(100),
+  kind: z.enum(['smoke', 'like', 'beer']),
+  yaw: poseSchema.shape.yaw,
+  pitch: poseSchema.shape.pitch,
+})
+
 const bot = z.strictObject({ level: z.enum(BOT_LEVELS), style: z.enum(['random', ...BOT_STYLES]) })
 export const settingsSchema = z.strictObject({
   throwers: z.enum(['all','neighbors']).optional(),

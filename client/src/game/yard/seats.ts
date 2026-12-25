@@ -28,4 +28,12 @@ export function cast(players: Pick<Profile, 'model'>[]): ModelId[] {
 }
 
 // Give the close-up a short hold even at the fastest card speed.
-export const finaleTime = (speed: number) => 3300 / Math.max(0.88, Math.min(speed, 1.3))
+export const finaleTime = (speed: number) => 5500 / Math.max(0.88, Math.min(speed, 1.25))
+
+// x, z and rotation about the normal in the viewer's table coordinates.
+// Leave the outside rim for resting hands, including diagonal benches.
+export const piles = {
+  deck: [-0.444, 0.006, -3],
+  trump: [-0.436, -0.131, 3],
+  discard: [0.437, 0.033, 3],
+} as const

@@ -1,9 +1,10 @@
-import { Mesh, PerspectiveCamera, Vector3, WebGLRenderer, type Object3D } from 'three'
-import { PROOF_MS, type GameView, type ModelId } from '../../../../shared/game.js'
+import { Mesh, Points, Sprite, PerspectiveCamera, Vector3, WebGLRenderer, type Object3D } from 'three'
+import { PROOF_MS, type GameView, type ModelId, type YardAction } from '../../../../shared/game.js'
 import { useLive } from '../../stores/live.js'
-import { useSettings } from '../../stores/settings.js'
-import { readPose } from '../../services/realtime.js'
+import { useSettings, type YardLocation } from '../../stores/settings.js'
+import { readPose, readGesture, sendGesture } from '../../services/realtime.js'
 import { deck3D, type Batch } from './cards.js'
+import { actionFrame, seatProps } from './gestures.js'
 import { finale } from './finale.js'
 import { follow } from './interpolate.js'
 import { controls } from './look.js'
@@ -14,6 +15,8 @@ import { tabletop } from './hit.js'
 import { buildYard } from './world.js'
 
 export interface StageState {
+  results: boolean
+  location: YardLocation
   models: ModelId[]
   self: string
   game?: GameView
@@ -24,8 +27,8 @@ export interface StageState {
 
 function disposeTree(root: Object3D) {
   root.traverse((node) => {
-    if (node instanceof Mesh) {
-      node.geometry.dispose()
+    if (node instanceof Mesh || node instanceof Points || node instanceof Sprite) {
+      if (!(node instanceof Sprite)) node.geometry.dispose()
       node.material.map?.dispose()
       node.material.dispose()
     }
@@ -33,9 +36,10 @@ function disposeTree(root: Object3D) {
 }
 export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () => void) {
   const lite = matchMedia('(pointer:coarse)').matches || innerWidth < 700
-  const renderer = new WebGLRenderer({ canvas, antialias: !lite, alpha: false, powerPreference: 'high-performance' })
-  const { scene, wind } = buildYard(lite)
-  const camera = new PerspectiveCamera(60, 1, 0.025, 65)
+  const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' })
+  const winter = state.location === 'winter'
+  const { scene, wind } = buildYard(lite, winter)
+  const camera = new PerspectiveCamera(60, 1, 0.072, winter ? 80 : 52)
   const layer = canvas.parentElement!
   const main = canvas.closest('main')!
   const { self, models } = state
@@ -47,6 +51,11 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
   const look = state.game ? controls(canvas) : null
   const cards = state.game ? deck3D(layer, camera, self, origin.yaw, models[myIndex]) : null
   if (cards) scene.add(cards.group)
+  const props = plan.slice(0, players.length).map((point) => {
+    const seat = seatProps(point, lite)
+    scene.add(seat.root)
+    return seat
+  })
   const actors = players.map((player, i) => {
     const point = plan[i]
     if (i === myIndex) return null
@@ -57,7 +66,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     const label = layer.querySelector<HTMLElement>('[data-seat-id="' + player.id + '"]')!
     const grip = actor.grip.clone().applyQuaternion(actor.root.quaternion).add(actor.root.position)
     cards?.grips.set(player.id, grip)
-    cards?.orientations.set(player.id, actor.root.quaternion.clone().multiply(actor.fan.quaternion))
+    cards?.actors.set(player.id, actor)
     const tracker = follow()
     return { actor, grip, tracker, label, id: player.id }
   })
@@ -98,7 +107,15 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     width = rect.width || 1
     height = rect.height || 1
     camera.aspect = width / height
-    camera.fov = state.game ? (width / height < 0.92 ? 72 : 65) : clamp(87 / camera.aspect, 27, 48)
+    camera.fov = state.game
+      ? width / height < 0.92
+        ? 72
+        : winter
+          ? 69
+          : 65
+      : winter
+        ? clamp(84 / camera.aspect, 31, 61)
+        : clamp(87 / camera.aspect, 27, 48)
     camera.updateProjectionMatrix()
     renderer.setPixelRatio(
       Math.min(lite ? 1.45 : 1.75, devicePixelRatio, Math.sqrt((lite ? 1200000 : 3800000) / (width * height)))
@@ -119,23 +136,39 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       return Math.max(Math.abs(hit.x), Math.abs(hit.z)) < 0.645
     })
   let breath = 0
+  let local = actionFrame(undefined, 0, false)
   function viewpoint(now: number) {
     if (!look) {
       const t = state.animate ? Math.sin(now * 0.00032) * 0.12 : 0
-      camera.position.set(1.62 + t, 0.93, 2.57 - t * 0.5)
-      camera.lookAt(0, 0.716, 0)
+      if (winter) {
+        const wide = clamp((camera.aspect - 1.6) / 1.2, 0, 1)
+        camera.position.set(1.075 + t, 1.46, 3.54 + wide * 0.7)
+        camera.lookAt(1.075, 1.34 - 0.18 * wide, -6)
+      } else {
+        camera.position.set(1.62 + t, 0.93, 2.57 - t * 0.5)
+        camera.lookAt(0, 0.716, 0)
+      }
     } else {
       const { yaw, pitch, roll } = look.facing
-      const down = spectator ? 0 : clamp((-pitch - 42) / 23, 0, 1)
+      const { lean, sip, toss, show, kind } = local
+      const center = kind === 'beer' || kind === 'smoke' ? show : 0
+      const down = spectator ? 0 : clamp((-pitch - 42) / 23, 0, 1) * (1 - center)
+      const rightShift = 0.148 * lean,
+        forward = 0.086 * down + 0.074 * lean - 0.058 * local.smokeLift
       camera.position.set(
-        origin.x - 0.086 * down * Math.sin(origin.yaw),
-        spectator ? 1.54 : 1.19 + breath,
-        origin.z - 0.086 * down * Math.cos(origin.yaw)
+        origin.x - forward * Math.sin(origin.yaw) + rightShift * Math.cos(origin.yaw),
+        spectator ? 1.54 : 1.19 + breath - 0.151 * lean,
+        origin.z - forward * Math.cos(origin.yaw) - rightShift * Math.sin(origin.yaw)
       )
       camera.rotation.set(
-        (pitch - (spectator ? 9 : 8.5 + down * 14)) * rad,
-        origin.yaw - yaw * rad,
-        useSettings.getState().horizon ? (roll * rad * 3) / 14 : 0,
+        (pitch * (1 - center) - 17 * center - (spectator ? 9 : 8.5 + down * 14 - (winter ? 1.8 * (1 - down) : 0))) *
+          rad -
+          0.555 * lean +
+          0.35 * sip +
+          0.091 * local.smokeLift +
+          0.181 * toss,
+        origin.yaw - yaw * rad * (1 - center) - 1.03 * lean - 0.7 * toss,
+        (useSettings.getState().horizon ? (roll * rad * 3) / 14 : 0) - 0.16 * lean + 0.055 * toss,
         'YXZ'
       )
     }
@@ -151,14 +184,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       const now = performance.now()
       cards.update(next.game, next.batch, active, now)
       const result = next.game.result
-      if (
-        !ending &&
-        active &&
-        next.game.phase === 'FINISHED' &&
-        result?.reason === 'fool' &&
-        result.foolId &&
-        next.batch?.cues.some((c) => c.kind === 'finish')
-      ) {
+      if (!ending && next.game.phase === 'FINISHED' && result?.reason === 'fool' && result.foolId) {
         const i = players.findIndex((p) => p.id === result.foolId)
         if (i < 0) return
         const actor = actors[i]?.actor ?? man(models[i], lite)
@@ -173,6 +199,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     }
     dirty = true
   }
+  const toolbar = main.querySelector('.game-toolbar')
   function projectName(label: HTMLElement, root: Object3D) {
     const v = new Vector3(0, 1.464, 0).applyQuaternion(root.quaternion).add(root.position).project(camera)
     const x = ((v.x + 1) * width) / 2,
@@ -181,13 +208,16 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     const hidden = v.z > 1 || x < -margin || x > width + margin || y < -height * 0.52 || y > height
     label.style.visibility = hidden ? 'hidden' : ''
     if (!hidden) {
-      label.style.left = clamp(x, margin, width - margin) + 'px'
-      label.style.top = clamp(y, width < 630 || height < 540 ? 24 : 70, height - 36) + 'px'
+      const top = clamp(y, toolbar ? (width < 700 ? 93 : 70) : 24, height - 36)
+      const guide = layer.querySelector<HTMLElement>('.yard-key-guide')
+      const inset = guide && top < guide.offsetTop + guide.offsetHeight + 20 ? guide.offsetWidth + 18 : 0
+      label.style.left = clamp(x, margin, Math.max(margin, width - margin - inset)) + 'px'
+      label.style.top = top + 'px'
     }
   }
-  function gesture(id: string, now: number) {
+  function cardReach(id: string, now: number) {
     const info = cards?.action.get(id)
-    if (!info) return { reach: 0, sweep: 0 }
+    if (!info || cards?.throws.has(id)) return { reach: 0, sweep: 0 }
     const u = ((now - info.time) * useSettings.getState().animationSpeed) / 449
     const reach = u >= 1 ? 0 : Math.sin(Math.PI * clamp(u, 0, 1))
     return {
@@ -203,15 +233,21 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     last = now
     const game = state.game
     const t = state.animate ? now / 1000 : 0
-    if (state.animate && !lite) wind(t)
+    if (state.animate && (!lite || winter)) wind(t)
     const seated = !!game && !spectator && state.animate && state.connected && game.phase !== 'PAUSED' && !ending
-    breath = seated ? 0.003 * Math.sin(now * 0.00134) : 0
+    breath = seated ? 0.005 * Math.sin(now * 0.00134) : 0
+    const roomTime = Date.now() + useLive.getState().clockOffset
+    const enabled = !!game && state.connected && state.animate && game.phase !== 'FINISHED' && game.phase !== 'PAUSED'
+    const personal = readGesture(self)
+    local = actionFrame(personal, roomTime, seated && enabled)
     if (!ending) viewpoint(now)
     if (game && look && cards) {
       const { yaw, pitch, roll } = look.facing
       const angle = yaw + ',' + pitch + ',' + roll
-      const changed = prevLook !== angle || dirty
-      prevLook = angle
+      const view = angle + (local.kind ?? '')
+      const changed = prevLook !== view || dirty || !!local.kind
+      prevLook = view
+      if (canvas.dataset.gesture !== (local.kind ?? '')) canvas.dataset.gesture = local.kind ?? ''
       if (changed) {
         canvas.dataset.angles = angle
         if (Math.abs(yaw) > 43 || pitch > 10) main.dataset.away = 'true'
@@ -223,8 +259,31 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
           const { actor, id, grip, label } = a
           const remote = readPose(id)
           const { head, gaze, shoulder } = a.tracker(remote, now, dt, !state.animate)
-          const { reach, sweep } = gesture(id, now)
-          actor.pose(head, gaze, shoulder, t, reach, game.players[i].out, sweep)
+          const { reach, sweep } = cardReach(id, now)
+          const event = readGesture(id)
+          const f = actionFrame(event, roomTime, enabled && !cards.throws.has(id))
+          const center = f.kind === 'smoke' || f.kind === 'beer' ? f.show : 0
+          const tilt = center
+            ? {
+                yaw: head.yaw * (1 - center) + 49 * f.lean + 36 * f.toss,
+                pitch: head.pitch * (1 - center) - 32 * f.lean + 19 * f.sip,
+                roll: head.roll * (1 - center) + 5 * f.lean,
+              }
+            : head
+          actor.pose(
+            tilt,
+            gaze,
+            shoulder * (1 - center),
+            t,
+            f.kind ? 0 : reach,
+            game.players[i].out && !cards.throws.has(id),
+            sweep,
+            f.lean,
+            f.show
+          )
+          const wrist = props[i].pose(event, f, roomTime / 1000, enabled, actor.head)
+          if (wrist) actor.play(wrist)
+          if (label.dataset.gesture !== (f.kind ?? '')) label.dataset.gesture = f.kind ?? ''
           grip.copy(actor.grip).applyQuaternion(actor.root.quaternion).add(actor.root.position)
           if (changed) projectName(label, actor.root)
           if (remote && label.dataset.pose !== String(remote.seq)) {
@@ -232,7 +291,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
             label.dataset.angles = [remote.yaw, remote.pitch, remote.roll].join(',')
           }
         }
-      const closing = ending && ending.frame(now) > 0.1
+      const closing = ending && ending.frame(now, state.results || !state.animate) > 0.1
       if (closing) {
         if (left) left.visible = false
         if (right) right.root.visible = false
@@ -242,8 +301,13 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       } else {
         const until = (game.proof?.until ?? 0) - Date.now() - useLive.getState().clockOffset
         proof = until > 0 && until <= PROOF_MS
+        cards.fan?.shift(local.show)
         const motion = cards.render(now, game, changed || seated, proof, seated || (spectator && state.animate))
-        right?.pose(motion)
+        if (right) {
+          const seat = props[myIndex]
+          const pose = seat.pose(personal, local, roomTime / 1000, enabled)
+          right.pose(motion ?? seat.world(pose))
+        }
         let elbow: Vector3 | undefined
         if (left && cards.fan) {
           const { grip, wrist } = cards.fan
@@ -255,7 +319,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
             left.scale.x = left.scale.z = grip.scale.x * 6.8
           }
         }
-        if (body && right) body.pose(0.65 * breath, elbow, right.elbow)
+        if (body && right) body.pose(0.65 * breath, elbow, right.elbow, local.lean)
       }
     }
     renderer.render(scene, camera)
@@ -294,7 +358,16 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
   document.addEventListener('visibilitychange', visibility)
   return {
     update,
+    release: () => look?.release(),
     center: () => look?.center(),
+    perform(kind: YardAction) {
+      if (!look || !state.game || spectator || !state.connected || ending) return
+      if (!state.animate)
+        return useLive.getState().report('Чтобы увидеть жесты, включите анимации и разрешите движение в системе.')
+      if (local.kind || cards?.playing()) return useLive.getState().report('Правая рука пока занята.')
+      const { yaw, pitch } = look.facing
+      sendGesture({ gameId: state.game.id, kind, yaw, pitch })
+    },
     dispose() {
       disposed = true
       observer.disconnect()

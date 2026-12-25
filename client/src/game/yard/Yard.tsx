@@ -1,14 +1,49 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Box, Grid2X2, LocateFixed, RotateCcw, RotateCw, HelpCircle } from 'lucide-react'
+import {
+  X,
+  Clapperboard,
+  Cigarette,
+  ThumbsUp,
+  Beer,
+  Box,
+  Grid2X2,
+  LocateFixed,
+  RotateCcw,
+  RotateCw,
+  HelpCircle,
+  Snowflake,
+  Sun,
+} from 'lucide-react'
 import { useReducedMotion } from 'framer-motion'
-import { MODELS, type ModelId, type RoomView } from '../../../../shared/game.js'
+import { MODELS, type ModelId, type RoomView, type YardAction } from '../../../../shared/game.js'
 import { useLive } from '../../stores/live.js'
-import { useSettings } from '../../stores/settings.js'
+import { useSettings, type YardLocation } from '../../stores/settings.js'
 import { request } from '../../services/realtime.js'
 import type { stage, StageState } from './stage.js'
-import { CardFace } from '../CardFace.js'
+import { CardBack, CardFace } from '../CardFace.js'
+import { yardInputBlocked } from './keys.js'
 import { cast } from './seats.js'
 
+const yards = { summer: 'Двор под липой', winter: 'Зимний двор' }
+export function LocationChoice({ value, onChange }: { value: YardLocation; onChange: (value: YardLocation) => void }) {
+  return (
+    <div className="yard-choice yard-location" role="group" aria-label="Локация">
+      {(['summer', 'winter'] as const).map((key) => (
+        <button type="button" key={key} aria-pressed={key === value} onClick={() => onChange(key)}>
+          {key === 'summer' ? <Sun size={16} /> : <Snowflake size={16} />}
+          {yards[key]}
+        </button>
+      ))}
+    </div>
+  )
+}
+export function CurrentLocation() {
+  const { location, patch } = useSettings()
+  return <LocationChoice value={location} onChange={(value) => patch({ location: value })} />
+}
+export function LocationTitle() {
+  return <strong>{useSettings((s) => yards[s.location])}</strong>
+}
 export function SwitchView({ compact = false }: { compact?: boolean }) {
   const { yard, patch } = useSettings()
   if (compact)
@@ -99,7 +134,98 @@ function Ambience({ enabled }: { enabled: boolean }) {
   return <audio loop preload="none" ref={ref} src={import.meta.env.BASE_URL + 'yard/linden.mp3'} />
 }
 
-export function YardCanvas({ room, self = '' }: { room?: RoomView; self?: string }) {
+const gestures = [
+  { kind: 'like', label: 'Лайк', icon: ThumbsUp },
+  { kind: 'smoke', label: 'Затяжка', icon: Cigarette },
+  { kind: 'beer', label: 'Выпить пиво', icon: Beer },
+] as const
+
+function GestureMenu({ perform, onOpen }: { perform: (kind: YardAction) => void; onOpen: () => void }) {
+  const [open, setOpen] = useState(false)
+  const keyboard = useSettings((s) => s.yardControls === 'free')
+  const menu = useRef<HTMLDivElement>(null)
+  function toggle() {
+    if (!open) onOpen()
+    setOpen(!open)
+  }
+  function choose(kind: YardAction) {
+    setOpen(false)
+    perform(kind)
+  }
+  useEffect(() => {
+    const close = () => setOpen(false)
+    const click = (e: PointerEvent) => {
+      if (!menu.current?.contains(e.target as Node)) close()
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.repeat || e.isComposing || yardInputBlocked())
+        return
+      if (keyboard && e.code === 'KeyX') {
+        toggle()
+      } else if (open && e.code === 'Escape') {
+        close()
+        menu.current?.querySelector('button')?.focus({ preventScroll: true })
+      } else if (open && /^(Digit|Numpad)[1-3]$/.test(e.code)) {
+        choose(gestures[Number(e.code.slice(-1)) - 1].kind)
+      } else return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    document.addEventListener('keydown', key)
+    if (open) {
+      window.addEventListener('blur', close)
+      document.addEventListener('pointerdown', click, true)
+    }
+    return () => {
+      document.removeEventListener('keydown', key)
+      document.removeEventListener('pointerdown', click, true)
+      window.removeEventListener('blur', close)
+    }
+  })
+  return (
+    <div ref={menu} className="yard-gestures">
+      <button
+        className="yard-gesture-toggle"
+        type="button"
+        aria-expanded={open}
+        aria-label="Анимации"
+        title={keyboard ? 'Анимации · X' : 'Анимации'}
+        aria-keyshortcuts={keyboard ? 'X' : undefined}
+        onClick={toggle}
+      >
+        {open ? <X /> : <Clapperboard />}
+        {keyboard && <kbd>X</kbd>}
+      </button>
+      {open && (
+        <div role="group" aria-label="Выбрать анимацию" className="yard-gesture-list">
+          {gestures.map(({ kind, label, icon: Icon }, i) => (
+            <button
+              type="button"
+              key={kind}
+              aria-label={label}
+              aria-keyshortcuts={String(i + 1)}
+              onClick={() => choose(kind)}
+            >
+              <Icon />
+              <kbd>{i + 1}</kbd>
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function YardCanvas({
+  room,
+  self = '',
+  results = false,
+}: {
+  room?: RoomView
+  self?: string
+  results?: boolean
+}) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const runtime = useRef<ReturnType<typeof stage> | null>(null)
   const prefs = useSettings()
@@ -112,7 +238,9 @@ export function YardCanvas({ room, self = '' }: { room?: RoomView; self?: string
       ? cast(members)
       : ([prefs.profile.model ?? 'M03', prefs.profile.model === 'M01' ? 'M05' : 'M01'] as ModelId[])
   const data: StageState = {
+    results,
     models,
+    location: prefs.location,
     self,
     game,
     batch: useLive((s) => s.batch),
@@ -124,7 +252,8 @@ export function YardCanvas({ room, self = '' }: { room?: RoomView; self?: string
     latest.current = data
     runtime.current?.update(data)
   })
-  const appearance = (game ? models : models.slice(0, 2)).join() + prefs.russianRanks + prefs.back + prefs.scale
+  const appearance =
+    (game ? models : models.slice(0, 2)).join() + prefs.russianRanks + prefs.back + prefs.scale + prefs.location
   useLayoutEffect(() => {
     let canceled = false
     const failed = () => {
@@ -143,6 +272,7 @@ export function YardCanvas({ room, self = '' }: { room?: RoomView; self?: string
       runtime.current = null
     }
   }, [appearance, self, game?.id])
+  const next = prefs.location === 'summer' ? 'winter' : 'summer'
   const [help, setHelp] = useState(false)
   const [inspect, setInspect] = useState<string>()
   const pair = game?.table.find((pair) => pair.attack.id === inspect)
@@ -197,17 +327,52 @@ export function YardCanvas({ room, self = '' }: { room?: RoomView; self?: string
   }, [game?.id, appearance])
   return (
     <>
-      <canvas key={appearance} className="yard-canvas" ref={canvas} aria-label="Двор под липой" />
+      <canvas
+        key={appearance}
+        className="yard-canvas"
+        ref={canvas}
+        aria-label={yards[prefs.location]}
+        data-location={prefs.location}
+      />
       {game && (
         <>
+          <div hidden aria-hidden="true">
+            <div data-yard-back>
+              <CardBack theme={prefs.back} />
+            </div>
+            {game.trumpCard && (
+              <div data-yard-trump>
+                <CardFace card={game.trumpCard} />
+              </div>
+            )}
+          </div>
           {pair && (
             <div className="yard-lens" aria-label="Увеличенные карты">
               <CardFace card={pair.attack} />
               {pair.defense && <CardFace card={pair.defense} />}
             </div>
           )}
-          <Ambience enabled={!!room?.settings.sound} />
+          <Ambience enabled={!!room?.settings.sound && prefs.location === 'summer'} />
+          {game.players.some((p) => p.id === self && !p.technical) &&
+            data.connected &&
+            !['FINISHED', 'PAUSED', 'DEALING'].includes(game.phase) && (
+              <GestureMenu
+                onOpen={() => {
+                  setHelp(false)
+                  runtime.current?.release()
+                }}
+                perform={(kind) => runtime.current?.perform(kind)}
+              />
+            )}
           <div className="yard-view-tools">
+            <button
+              type="button"
+              aria-label={'Сменить локацию · ' + yards[next]}
+              title={yards[next]}
+              onClick={() => prefs.patch({ location: next })}
+            >
+              {next === 'winter' ? <Snowflake /> : <Sun />}
+            </button>
             <button type="button" aria-label="Управление обзором" aria-expanded={help} onClick={() => setHelp(!help)}>
               <HelpCircle />
             </button>
@@ -229,12 +394,25 @@ export function YardCanvas({ room, self = '' }: { room?: RoomView; self?: string
           {help && (
             <aside className="yard-help">
               <b>Как осмотреться</b>
-              <span>Ведите пальцем по двору или мышью с зажатой правой кнопкой.</span>
-              <span>Наведите мышь на пару или удерживайте её пальцем, чтобы рассмотреть карты.</span>
-              <span>V — свободный взгляд. Esc или клик освобождает курсор.</span>
-              <span>Q и E — наклон головы. Пробел возвращает взгляд на стол.</span>
+              {prefs.yardControls === 'free' ? (
+                <>
+                  <span>
+                    Двигайте мышью для обзора. Esc останавливает или возобновляет обзор, F возвращает взгляд к столу.
+                  </span>
+                  <span>A и D листают карты. Пробел выбирает или снимает выбор. E бросает выбранные карты.</span>
+                  <span>Z и C меняют цель защиты. X открывает анимации.</span>
+                </>
+              ) : (
+                <>
+                  <span>Ведите пальцем по двору или мышью с зажатой правой кнопкой.</span>
+                  <span>Карты выбираются левой кнопкой. Q и E наклоняют голову, пробел возвращает взгляд на стол.</span>
+                  <span>V включает свободный взгляд. Esc или клик освобождает курсор.</span>
+                </>
+              )}
+              <span>Выбирайте анимацию мышью или клавишами 1, 2, 3.</span>
             </aside>
           )}
+          <span className="yard-cursor-hint">Двигать камерой · Esc</span>
           <span className="yard-free-hint">Свободный взгляд · Esc</span>
           <button className="yard-return" type="button" data-center onClick={() => runtime.current?.center()}>
             К картам · {game.hand.length}
@@ -271,7 +449,7 @@ export function YardLobby({ room, self }: { room: RoomView; self: string }) {
       <div>
         <div className="yard-head">
           <SwitchView />
-          {prefs.yard && <strong>Двор под липой</strong>}
+          {prefs.yard && <CurrentLocation />}
         </div>
         {prefs.yard && me >= 0 && <Portraits id={cast(players)[me]} select={pick} disabled={busy} />}
       </div>

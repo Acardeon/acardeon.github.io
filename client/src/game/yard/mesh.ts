@@ -6,6 +6,40 @@ export function random(seed: number) {
   return () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
 }
 type Point = [number, number, number]
+interface Tile {
+  x: number
+  y: number
+  right: number
+  top: number
+  color: number
+  shade: number
+}
+interface Surface {
+  axis: number
+  sign: number
+  depth: number
+  tiles: Tile[]
+}
+
+// Resolve coplanar details in mesh space once. A later patch replaces
+// the covered rectangle rather than competing for the same depth samples.
+function cover(tiles: Tile[], next: Tile) {
+  const { x, y, right, top } = next
+  for (let i = tiles.length - 1; i >= 0; i--) {
+    const old = tiles[i]
+    if (old.right <= x || old.x >= right || old.top <= y || old.y >= top) continue
+    if (old.color === next.color && old.shade === next.shade) continue
+    tiles[i] = tiles[tiles.length - 1]
+    tiles.pop()
+    const l = Math.max(x, old.x),
+      r = Math.min(right, old.right)
+    if (l - old.x > 1e-7) tiles.push({ ...old, right: l })
+    if (old.right - r > 1e-7) tiles.push({ ...old, x: r })
+    if (y - old.y > 1e-7) tiles.push({ ...old, x: l, right: r, top: y })
+    if (old.top - top > 1e-7) tiles.push({ ...old, x: l, right: r, y: top })
+  }
+  tiles.push(next)
+}
 const palette = new Map<number, Color>()
 function tint(hex: number) {
   if (!palette.has(hex)) palette.set(hex, new Color(hex))
@@ -21,7 +55,26 @@ export class Blocks {
   private tz = 0
   private cos = 1
   private sin = 0
+  private planes = new Map<number, Surface>()
+  private flush() {
+    for (const { axis, sign, depth, tiles } of this.planes.values()) {
+      const a = (axis + 1) % 3,
+        b = (axis + 2) % 3
+      const pos: Point = [0, 0, 0],
+        size: Point = [0, 0, 0]
+      pos[axis] = depth
+      for (const tile of tiles) {
+        pos[a] = tile.x
+        pos[b] = tile.y
+        size[a] = tile.right - tile.x
+        size[b] = tile.top - tile.y
+        this.face(axis, sign, pos, size, tile.color, tile.shade)
+      }
+    }
+    this.planes.clear()
+  }
   frame(x = 0, z = 0, yaw = 0) {
+    this.flush()
     this.tx = x
     this.tz = z
     this.cos = Math.cos(yaw)
@@ -49,10 +102,18 @@ export class Blocks {
     const min: Point = [x - w / 2, y - h / 2, z - d / 2],
       size: Point = [w, h, d]
     for (let axis = 0; axis < 3; axis++) {
-      this.face(axis, -1, min, size, color, shade)
-      min[axis] += size[axis]
-      this.face(axis, 1, min, size, color, shade)
-      min[axis] -= size[axis]
+      const a = (axis + 1) % 3,
+        b = (axis + 2) % 3
+      for (const sign of [-1, 1]) {
+        const depth = min[axis] + (sign > 0 ? size[axis] : 0)
+        const key = Math.round(depth * 1e6) * 6 + axis * 2 + Number(sign > 0)
+        let plane = this.planes.get(key)
+        if (!plane) {
+          plane = { axis, sign, depth, tiles: [] }
+          this.planes.set(key, plane)
+        }
+        cover(plane.tiles, { x: min[a], y: min[b], right: min[a] + size[a], top: min[b] + size[b], color, shade })
+      }
     }
   }
   // Rasterise a thick, stepped beam between two points.
@@ -66,6 +127,7 @@ export class Blocks {
     }
   }
   mesh(name: string) {
+    this.flush()
     const g = new BufferGeometry()
     g.setAttribute('position', new Float32BufferAttribute(this.p, 3))
     g.setAttribute('color', new Float32BufferAttribute(this.c, 3))

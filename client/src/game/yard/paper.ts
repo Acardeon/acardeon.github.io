@@ -63,7 +63,7 @@ export function projectFace(
 
 // A luminous edge painted in card coordinates. The stroke centre runs exactly
 // along the paper edge. Depth testing lets a cover or a moving card obscure it.
-export function edgeMaterial(kind: 'choice' | 'hint' | 'slot' | 'challenge' | 'hand') {
+export function edgeMaterial(kind: 'choice' | 'hint' | 'candidate' | 'slot' | 'challenge' | 'hand' | 'cursor') {
   const c = document.createElement('canvas')
   const border = 24,
     w = 336,
@@ -71,27 +71,29 @@ export function edgeMaterial(kind: 'choice' | 'hint' | 'slot' | 'challenge' | 'h
   c.width = w + 2 * border
   c.height = h + 2 * border
   const g = c.getContext('2d')!
-  const dotted = kind === 'slot' || kind === 'challenge'
+  const candidate = kind === 'candidate'
+  const dotted = kind === 'slot' || kind === 'challenge' || candidate
   const bright = kind === 'choice'
-  const hand = kind === 'hand'
+  const hand = kind === 'hand' || kind === 'cursor'
   g.beginPath()
-  g.roundRect(border, border, w, h, hand ? 15 : 2)
+  g.roundRect(border, border, w, h, 21)
   if (dotted) g.setLineDash([26, 15])
-  if (!hand) {
+  if (!hand && !candidate) {
     g.fillStyle = kind === 'slot' ? '#10273266' : bright ? '#ffd24a1f' : '#ffb3000a'
     g.fill()
   }
   g.lineWidth = bright ? 20 : hand ? 9 : 14
-  g.strokeStyle = dotted ? '#603611ab' : '#79491cde'
-  g.shadowColor = bright ? '#ffb222' : '#ffaf23cd'
+  g.strokeStyle = candidate ? '#133e42' : dotted ? '#603611ab' : '#79491cde'
+  g.shadowColor = candidate ? '#14303488' : bright ? '#ffb222' : '#ffaf23cd'
   g.shadowBlur = bright ? 19 : 12
   g.stroke()
   g.shadowBlur = 0
   g.lineWidth = bright ? 14 : hand ? 7 : 9
-  g.strokeStyle = kind === 'slot' ? '#fff5cf' : bright ? '#ffb01c' : '#ffc150'
+  g.strokeStyle =
+    kind === 'cursor' || candidate ? '#4ce9d2' : kind === 'slot' ? '#fff5cf' : bright ? '#ffb01c' : '#ffc150'
   g.stroke()
   g.lineWidth = bright ? 5 : 3
-  g.strokeStyle = bright ? '#fffccb' : '#ffe6a5'
+  g.strokeStyle = candidate ? '#c1fff4' : bright ? '#fffccb' : '#ffe6a5'
   g.stroke()
   const map = new CanvasTexture(c)
   map.colorSpace = SRGBColorSpace

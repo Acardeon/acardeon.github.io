@@ -1,4 +1,4 @@
-import { SwitchView, YardCanvas } from '../game/yard/Yard.js'
+import { SwitchView, YardCanvas, LocationTitle, CurrentLocation } from '../game/yard/Yard.js'
 import { useSettings } from '../stores/settings.js'
 import { ArrowUpRight, Globe2, Layers3, LockKeyhole, Plus, Send, UsersRound } from 'lucide-react'
 import { beginLogin, split } from '../services/backend.js'
@@ -47,6 +47,7 @@ export function Home({ create, join, ready, login, mode, setMode }: {
           'Сыграйте пять раздач против дилера. Делите пары, удваивайте ставки и собирайте 21 в одиночку или с друзьями.',
         ].map((text,index)=><p key={index} className="hero-description" aria-hidden={index!==(login?0:checkers?4:blackjack?5:quiz?1:poker?2:3)}>{text}</p>)}</div>
         {mode==='durak'&&<SwitchView/>}
+        {yard&&<CurrentLocation/>}
         <div className="home-actions">
           {login ? <a className="button primary" href={login.href} onClick={event => {
             if (login.redirect || !split) return
@@ -67,7 +68,7 @@ export function Home({ create, join, ready, login, mode, setMode }: {
           <span><LockKeyhole size={15} /> {login ? "Вход через Telegram" : "Закрытая комната"}</span>
         </div>
       </div>
-      {yard ? <div className="yard-preview yard-home"><YardCanvas/><strong>Двор под липой</strong></div> : checkers?<CheckersArt/>:quiz ? <div className="hero-art atlas-hero" aria-hidden="true">
+      {yard ? <div className="yard-preview yard-home"><YardCanvas/><LocationTitle/></div> : checkers?<CheckersArt/>:quiz ? <div className="hero-art atlas-hero" aria-hidden="true">
         <Atlas />
         <svg className="atlas-guard" viewBox="0 0 560 480">
           {[[0,108,257,-5.25],[2,452,257,5.25],[1,280,365,7.4]].map(([seat,x,y,scale]) =>

@@ -1,118 +1,17 @@
-import {
-  BoxGeometry,
-  CanvasTexture,
-  DoubleSide,
-  Euler,
-  Group,
-  Mesh,
-  MeshBasicMaterial,
-  PlaneGeometry,
-  Quaternion,
-  SRGBColorSpace,
-  Vector3,
-  type PerspectiveCamera,
-} from 'three'
-import {
-  CARD_PLAY_MS,
-  RANK_TEXT,
-  RU_RANK_TEXT,
-  SUITS,
-  type CardId,
-  type GameCue,
-  type GameView,
-  type Rank,
-  type ModelId,
-} from '../../../../shared/game.js'
+import { Euler, Group, Mesh, MeshBasicMaterial, Quaternion, Vector3, type PerspectiveCamera } from 'three'
+import { CARD_PLAY_MS, type CardId, type GameCue, type GameView, type ModelId } from '../../../../shared/game.js'
 import { useSettings } from '../../stores/settings.js'
+import { piles } from './seats.js'
 import { seenDeal } from './hit.js'
 import { firstPersonHand, type HandPose } from './fan.js'
-import { aspect, thickness, projectFace, edgeMaterial, edgePlane } from './paper.js'
-import { landed, playMs, throwMotion, type Packet, type WristPose } from './throw.js'
+import { cardKit } from './stock.js'
+import { thickness, projectFace, edgeMaterial, edgePlane } from './paper.js'
+import { step, landed, playMs, throwMotion, type Packet, type WristPose } from './throw.js'
+import { fanSlot, opponentThrow, queuePlay, type OpponentPlay } from './opponent.js'
+import type { man } from './men.js'
 import { clamp, rad } from './mesh.js'
 
 type Face = CardId | 'back'
-const symbols = ['♠', '♣', '♦', '♥']
-const w = 224,
-  h = 320
-function atlas() {
-  const prefs = useSettings.getState()
-  const canvas = document.createElement('canvas')
-  canvas.width = w * 9
-  canvas.height = h * 6
-  const ctx = canvas.getContext('2d')!
-  const faces = new Map<Face, BoxGeometry>()
-  const texture = new CanvasTexture(canvas)
-  texture.colorSpace = SRGBColorSpace
-  texture.anisotropy = 8
-  const paint = new MeshBasicMaterial({ map: texture })
-  function plate(id: Face) {
-    const x = faces.size % 9,
-      y = Math.floor(faces.size / 9)
-    const shape = new BoxGeometry(1, aspect, thickness)
-    const uv = shape.attributes.uv
-    for (let i = 0; i < uv.count; i++) {
-      const side = i < 16
-      const u = side ? 0.02 : uv.getX(i),
-        v = side ? 0.03 : uv.getY(i)
-      uv.setXY(i, (x + 0.012 + 0.976 * u) / 9, 1 - (y + 0.012 + 0.976 * (1 - v)) / 6)
-    }
-    faces.set(id, shape)
-    ctx.setTransform(1, 0, 0, 1, w * x, h * y)
-    ctx.fillStyle = '#f7edd6'
-    ctx.fillRect(0, 0, w, h)
-    ctx.strokeStyle = '#c9b797'
-    ctx.lineWidth = 3
-    ctx.strokeRect(7, 7, w - 14, h - 14)
-  }
-  ctx.textAlign = 'center'
-  for (const [s, suit] of SUITS.entries())
-    for (let r = 2; r <= 14; r++) {
-      plate((suit + '-' + r) as CardId)
-      ctx.fillStyle = s > 1 ? '#b32633' : '#18232b'
-      const rank = (prefs.russianRanks ? RU_RANK_TEXT : RANK_TEXT)[r as Rank]
-      for (let i = 0; i < 2; i++) {
-        ctx.save()
-        if (i) {
-          ctx.translate(w, h)
-          ctx.rotate(Math.PI)
-        }
-        ctx.scale(1, 1.35)
-        ctx.font = 'bold ' + (r === 10 ? 68 : 98) + 'px Arial'
-        ctx.fillText(rank, 53, 99)
-        ctx.font = '89px Arial'
-        ctx.fillText(symbols[s], 51, 181)
-        ctx.restore()
-      }
-      ctx.font = '55px Arial'
-      ctx.fillText(symbols[s], 112, 185)
-      for (let j = 0; j < Math.min(5, r - 1); j++) {
-        ctx.fillRect(121 + j * 15, 41, 7, 9)
-        ctx.fillRect(95 - j * 15, 270, 7, 9)
-      }
-    }
-  plate('back')
-  ctx.fillStyle = { classic: '#254744', burgundy: '#6b3037', midnight: '#203659' }[prefs.back]
-  ctx.fillRect(12, 12, 200, 296)
-  ctx.strokeStyle = '#b49868'
-  ctx.strokeRect(21, 21, 182, 278)
-  ctx.lineWidth = 1.5
-  for (let i = 0; i < 7; i++)
-    for (let j = 0; j < 11; j++) {
-      ctx.save()
-      ctx.translate(37 + i * 25, 35 + j * 25)
-      ctx.rotate(0.7854)
-      ctx.strokeRect(-8, -8, 16, 16)
-      ctx.restore()
-    }
-  ctx.beginPath()
-  ctx.arc(112, 160, 50, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.stroke()
-  ctx.font = 'bold 83px Arial'
-  ctx.fillStyle = '#f0c98e'
-  ctx.fillText('♠', 112, 187)
-  return { faces, paint, texture }
-}
 export type Batch = { id: number; cues: GameCue[] } | null
 type Flight = {
   source: Vector3
@@ -131,17 +30,16 @@ const yAxis = new Vector3(0, 1, 0)
 const tableCards = (g: GameView) =>
   g.table.flatMap((pair) => (pair.defense ? [pair.attack.id, pair.defense.id] : [pair.attack.id]))
 export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: string, yaw: number, model?: ModelId) {
-  const fan = model ? firstPersonHand(layer.closest('main')!, camera, model) : null
-  const { faces, paint, texture } = atlas()
+  const kit = cardKit()
+  const fan = model ? firstPersonHand(layer.closest('main')!, camera, model, kit) : null
+  const back = kit.ink('back', layer.querySelector('[data-yard-back]'))
   const group = new Group()
   const shadowMat = new MeshBasicMaterial({
     color: 0x091725,
     transparent: true,
     opacity: 0.36,
     depthWrite: false,
-    side: DoubleSide,
   })
-  const plane = new PlaneGeometry(1, aspect)
   const pool: Mesh[] = []
   const shadows: Mesh[] = []
   const flying: Flight[] = []
@@ -151,6 +49,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     height = 0,
     scale = 1,
     size = 0.132,
+    frontRow = 0.224,
     pile = 0.132
   const rotate = (v: Vector3) => v.applyAxisAngle(yAxis, yaw)
   const at = (x: number, z: number, y = 0.764) => rotate(new Vector3(x, y, z))
@@ -162,6 +61,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
   const printed = (pos: Vector3) => (pos.y > 0.766 ? cover : attack)
   const ink = {
     hint: edgeMaterial('hint'),
+    candidate: edgeMaterial('candidate'),
     choice: edgeMaterial('choice'),
     slot: edgeMaterial('slot'),
     challenge: edgeMaterial('challenge'),
@@ -170,12 +70,24 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
   let marked = 0
   function mark(node: HTMLElement | undefined, pos: Vector3, rotation: Quaternion, isSlot = false) {
     if (!node || node.matches(':disabled')) return
-    const chosen = node.matches(':focus-visible,.table-pair--selected .table-card--attack,.transfer-slot--ready')
+    // In free look the pointer travels across the table as the camera turns.
+    // Only the target that E will cover should get the solid gold border.
+    const keyboard = node.matches('main[data-keyboard] .table-card--attack')
+    const chosen =
+      node.matches('.table-pair--selected .table-card--attack,.transfer-slot--ready') ||
+      (!keyboard && node.matches(':focus-visible'))
     const hint = node.classList.contains('table-card--available')
     const dispute = node.classList.contains('table-card--defense')
     if (!isSlot && !chosen && !hint && !dispute) return
+    const suggested = keyboard ? ink.candidate : ink.hint
     const material =
-      chosen || node.matches(':hover') ? ink.choice : isSlot ? ink.slot : dispute ? ink.challenge : ink.hint
+      chosen || (!keyboard && node.matches(':hover'))
+        ? ink.choice
+        : isSlot
+          ? ink.slot
+          : dispute
+            ? ink.challenge
+            : suggested
     let edge = rims[marked++]
     if (!edge) {
       edge = edgePlane(material)
@@ -193,7 +105,8 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
   const handSlots = new Map<string, HandPose>()
   const labels = new Map<string, HTMLElement>()
   const grips = new Map<string, Vector3>()
-  const orientations = new Map<string, Quaternion>()
+  const actors = new Map<string, ReturnType<typeof man>>()
+  const throws = new Map<string, OpponentPlay[]>()
   const action = new Map<string, { time: number; kind: string }>()
   let previous: GameView | undefined,
     lastBatch = -1,
@@ -202,29 +115,30 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
   let north = new Vector3(),
     south = new Vector3(),
     trump = new Vector3()
-  function place(id: Face, pos: Vector3, rotation: Quaternion, w: number, shadow = false, thickness = 1) {
+  function place(id: Face, pos: Vector3, rotation: Quaternion, w: number, shadow = false, depth = 1, twoSided = false) {
     let mesh = pool[drawn++]
     if (!mesh) {
-      mesh = new Mesh(faces.get(id), paint)
+      mesh = new Mesh(kit.paper, back)
       pool.push(mesh)
       group.add(mesh)
     }
     mesh.visible = true
-    mesh.geometry = faces.get(id)!
+    const front = kit.ink(id)
+    mesh.material = twoSided ? [front, back] : front
     mesh.position.copy(pos)
-    mesh.scale.set(w, w, w * thickness)
+    mesh.scale.set(w, w, w * depth)
     mesh.quaternion.copy(rotation)
     if (shadow) {
       let shade = shadows[shaded++]
       if (!shade) {
-        shade = new Mesh(plane, shadowMat)
+        shade = new Mesh(kit.paper, shadowMat)
         shadows.push(shade)
         group.add(shade)
       }
       shade.visible = true
       shade.position.copy(pos).add(rotate(new Vector3(0.003, 0, 0.005)))
       shade.position.y = 0.7604
-      shade.scale.set(w * 1.04, w * 1.04, 1)
+      shade.scale.set(w * 1.04, w * 1.04, 0.0001)
       shade.quaternion.copy(rotation)
     }
     return mesh
@@ -238,17 +152,19 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     size = clamp(0.145 * scale * (useSettings.getState().scale / 120), 0.118 * scale, 0.15 * scale)
     const narrow = ratio < 1.08
     pile = narrow ? size * 0.72 : size
-    const behind = 0.17 - 0.487 * scale
-    north = narrow ? at(-0.17 * scale, behind, 0.78) : at(-0.461, 0.102, 0.78)
-    south = narrow ? at(0.17 * scale, behind, 0.776) : at(0.46, 0.098, 0.776)
-    trump = narrow ? at(-0.065 * scale, behind, 0.764) : at(-0.449, -0.035, 0.764)
+    // Reserve room for the enlarged actions above a dense portrait fan.
+    frontRow = narrow ? 0.17 - 0.105 * clamp((650 - height) / 140, 0, 1) : 0.224
+    const behind = frontRow - 0.487 * scale
+    north = narrow ? at(-0.17 * scale, behind, 0.78) : at(piles.deck[0], piles.deck[1], 0.78)
+    south = narrow ? at(0.17 * scale, behind, 0.776) : at(piles.discard[0], piles.discard[1], 0.776)
+    trump = narrow ? at(-0.065 * scale, behind, 0.764) : at(piles.trump[0], piles.trump[1], 0.764)
     layoutDirty = true
   }
   // Fill the player's side first. Keep a full card plus a gap between rows.
   const slot = (i: number, defended = false) =>
     at(
       ([0, -1, 1][i % 3] * 0.226 + (defended ? 0.034 : -0.03)) * scale,
-      (width / height < 1.08 ? 0.17 : 0.224) - (i < 3 ? 0 : 0.256 * scale) + (defended ? 0.024 : 0),
+      frontRow - (i < 3 ? 0 : 0.256 * scale) + (defended ? 0.024 : 0),
       defended ? 0.769 : 0.764
     )
   function targets(game: GameView) {
@@ -267,7 +183,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       const p = pos.clone().project(camera)
       label.style.visibility = p.z > 1 ? 'hidden' : ''
       const narrow = width / height < 1.08
-      const x = ((p.x + 1) * width) / 2
+      const x = ((p.x + 1) * width) / 2 + (narrow ? 0 : (key === 'deck' ? -1 : 1) * 0.037 * height)
       label.style.left = x + 'px'
       label.style.top = ((1 - p.y) * height) / 2 + (narrow ? -0.03 * height - 22 : 0.057 * height) + 'px'
     }
@@ -336,6 +252,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     return wrist
   }
   function clear() {
+    throws.clear()
     stopPlay()
     flying.length = 0
     reveal()
@@ -358,6 +275,8 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       const el = layer.querySelector<HTMLElement>(key === 'slot' ? '[data-transfer-slot]' : '.table-pile--' + key)
       if (el) labels.set(key, el)
     }
+    for (const id of next) kit.ink(id, labels.get(id))
+    if (game.trumpCard) kit.ink(game.trumpCard.id, layer.querySelector('[data-yard-trump]'))
     layoutDirty = true
     const prevSlots = new Map(handSlots)
     const changed = batch && lastBatch !== batch.id
@@ -384,6 +303,14 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     }
     if (!changed || (before && game.version === before.version)) return
     const grip = (player: string) => grips.get(player)?.clone() ?? at(0, 0.27, 0.87)
+    const collectAt = Math.max(
+      now,
+      play ? play.start + play.duration * landed : 0,
+      ...Array.from(throws.values(), (queue) => {
+        const last = queue[queue.length - 1]
+        return last.start + last.duration * landed
+      })
+    )
     const send = (
       source: Vector3,
       end: Vector3,
@@ -395,17 +322,14 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       target?: CardId
     ) => {
       // A quick pass/take can arrive while a longer first-person throw is playing.
-      const collectAt =
-        play && (kind === 'discard' || kind === 'take' || kind === 'challenge')
-          ? play.start + play.duration * landed
-          : now
+      const collects = kind === 'discard' || kind === 'take' || kind === 'challenge'
       const flight = {
         source: source.clone(),
         end: end.clone(),
         from,
         to,
         kind,
-        start: Math.max(now, collectAt) + delay / speed,
+        start: (collects ? collectAt : now) + delay / speed,
         duration: CARD_PLAY_MS / speed,
         owner: player,
         target,
@@ -446,19 +370,41 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     let draws = 0
     if (played?.playerId && !collected) {
       const id = played.playerId
-      for (const card of added) {
-        const local = id === self
-        send(
-          local ? (prevSlots.get(card)?.position ?? grip(id)) : grip(id),
-          poses.get(card)!,
-          local ? card : 'back',
-          card,
-          0,
-          played.kind,
-          undefined,
-          card
-        )
-      }
+      const actor = actors.get(id)
+      if (actor && added.length) {
+        const inverse = actor.root.quaternion.clone().invert()
+        const targets = added.map((card) => {
+          const end = poses.get(card)!
+          return {
+            position: end.clone().sub(actor.root.position).applyQuaternion(inverse),
+            rotation: inverse.clone().multiply(printed(end)),
+            size,
+          }
+        })
+        const count = before.players.find((p) => p.id === id)?.cards ?? added.length
+        const queue = throws.get(id) ?? []
+        throws.set(id, queue)
+        queuePlay(queue, {
+          ids: added,
+          targets,
+          count: Math.max(count, added.length),
+          start: now,
+          duration: playMs / speed,
+        })
+      } else
+        for (const card of added) {
+          const local = id === self
+          send(
+            local ? (prevSlots.get(card)?.position ?? grip(id)) : grip(id),
+            poses.get(card)!,
+            local ? card : 'back',
+            card,
+            0,
+            played.kind,
+            undefined,
+            card
+          )
+        }
     }
     for (const [index, cue] of batch.cues.entries()) {
       const { kind, playerId: id, cardId: card } = cue
@@ -527,6 +473,34 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     if (looking || layoutDirty) targets(game)
     const pending = new Set<CardId>()
     const wrist = animatePlay(now, pending)
+    for (const [id, queue] of throws) {
+      while (queue.length && now >= queue[0].start + queue[0].duration) queue.shift()
+      const move = queue[0]
+      if (!move) {
+        throws.delete(id)
+        continue
+      }
+      if (queue[1]) for (const card of queue[1].ids) pending.add(card)
+      const t = clamp((now - move.start) / move.duration, 0, 1)
+      const actor = actors.get(id)!
+      const { wrist, sheets } = opponentThrow(actor.grip, actor.fan.quaternion, move.count, move.targets, t)
+      actor.play(wrist)
+      if (t < landed)
+        sheets.forEach((c, i) => {
+          const id = move.ids[i]
+          pending.add(id)
+          // The card back remains the visible side until the actual turn of the wrist.
+          place(
+            t < 0.44 ? 'back' : id,
+            c.position.applyQuaternion(actor.root.quaternion).add(actor.root.position),
+            c.rotation.premultiply(actor.root.quaternion),
+            c.size,
+            false,
+            c.depth,
+            t >= 0.44
+          )
+        })
+    }
     const missing = new Map<string, number>()
     for (let i = flying.length - 1; i >= 0; i--) {
       const f = flying[i],
@@ -571,34 +545,37 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       }
     mark(labels.get('slot'), slot(game.table.length), attack, true)
     for (let i = marked; i < rims.length; i++) rims[i].visible = false
-    if (game.trumpCard) place(game.trumpCard.id, trump, turn(3), pile, true)
+    if (game.trumpCard) place(game.trumpCard.id, trump, turn(piles.trump[2]), pile, true)
     if (game.deckCount > 1 || flying.some((f) => f.kind === 'deal' && now < f.start)) {
       const height = Math.max(0.005, game.deckCount * 0.00087)
       north.y = 0.768 + height / 2
-      place('back', north, turn(-3), pile, true, height / (pile * 0.015))
+      place('back', north, turn(piles.deck[2]), pile, true, height / (pile * 0.015))
     }
     if (game.discardCount) {
       const height = Math.max(0.003, game.discardCount * 0.00065)
       south.y = 0.764 + height / 2
-      place('back', south, turn(7), pile, true, height / (pile * 0.015))
+      place('back', south, turn(piles.discard[2]), pile, true, height / (pile * 0.015))
     }
     for (const player of game.players) {
       if (player.id === self) continue
       const grip = grips.get(player.id)
       if (!grip) continue
-      const count = player.cards - (missing.get(player.id) ?? 0) - Number(proof && player.id === game.attackerId)
-      const facing = orientations.get(player.id)!
+      const move = throws.get(player.id)?.[0]
+      const count = move
+        ? move.count - move.ids.length
+        : player.cards - (missing.get(player.id) ?? 0) - Number(proof && player.id === game.attackerId)
+      const actor = actors.get(player.id)!
+      const facing = actor.root.quaternion.clone().multiply(actor.fan.quaternion)
+      const settle = move ? step(0.45, 0.62, (now - move.start) / move.duration) : 1
       for (let i = 0; i < count; i++) {
-        const d = (i - (count - 1) / 2) * Math.min(0.18, 1.15 / count)
-        const center = new Vector3(
-          Math.sin(d) * 0.102,
-          0.031 - 0.057 * (1 - Math.cos(d)),
-          (i - (count - 1) / 2) * Math.min(0.0014, 0.01 / count)
-        )
-          .applyQuaternion(facing)
-          .add(grip)
-        const rot = facing.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), -d))
-        place('back', center, rot, 0.083, false, Math.min(1, 7.5 / count))
+        const card = fanSlot(grip, facing, i, count)
+        if (move && settle < 1) {
+          const old = fanSlot(grip, facing, i + move.ids.length, move.count)
+          card.position.lerp(old.position, 1 - settle)
+          card.rotation.slerp(old.rotation, 1 - settle)
+          card.depth += (old.depth - card.depth) * (1 - settle)
+        }
+        place('back', card.position, card.rotation, card.size, false, card.depth)
       }
     }
     for (let i = drawn; i < pool.length; i++) pool[i].visible = false
@@ -608,16 +585,13 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
   function dispose() {
     clear()
     fan?.dispose()
-    for (const shape of faces.values()) shape.dispose()
-    paint.dispose()
-    texture.dispose()
+    kit.dispose()
     for (const edge of rims) edge.geometry.dispose()
     for (const mat of Object.values(ink)) {
       mat.map?.dispose()
       mat.dispose()
     }
     shadowMat.dispose()
-    plane.dispose()
   }
-  return { group, grips, orientations, resize, update, render, fan, action, clear, dispose }
+  return { group, grips, actors, throws, resize, update, render, fan, action, clear, dispose, playing: () => !!play }
 }
