@@ -17,6 +17,7 @@ import {
   Vector2,
   Vector3,
   type Object3D,
+  type PerspectiveCamera,
 } from 'three'
 import { GESTURE_MS, PUFFS_PER_CIGARETTE, type SeatGesture } from '../../../../shared/game.js'
 import { Blocks, clamp, rad } from './mesh.js'
@@ -46,7 +47,7 @@ export function actionFrame(event: SeatGesture | undefined, now: number, enabled
     lean: beer ? ease(t, 0, 0.18, 0.23, 0.405) : 0,
     sip: beer ? ease(t, 0.435, 0.54, 0.625, 0.735) : 0,
     toss: beer ? ease(t, 0.717, 0.807, 0.843, 1) : 0,
-    smokeLift: kind === 'smoke' ? ease(t, 0.182, 0.394, 0.64, 0.839) : 0,
+    smokeLift: kind === 'smoke' ? ease(t, 0.182, 0.371, 0.668, 0.839) : 0,
     drag: kind === 'smoke' ? ease(t, 0.371, 0.431, 0.594, 0.668) : 0,
   }
 }
@@ -238,14 +239,41 @@ function mist() {
   map.needsUpdate = true
   return map
 }
+function filterBlocks() {
+  const filter = new Blocks()
+  filter.box(0, 0, 0.011, 0.009, 0.009, 0.022, 0xdd9553)
+  filter.box(0, 0, 0.02, 0.0093, 0.0093, 0.0018, 0xffdb94)
+  return filter
+}
+
+function trayButts(root: Group, stand: Group) {
+  const stub = filterBlocks()
+  stub.box(0, 0, 0.024, 0.009, 0.009, 0.004, 0xfff0ce)
+  stub.box(0, 0, 0.027, 0.0093, 0.0093, 0.002, 0x613a28)
+  stub.box(0, 0, 0.029, 0.0095, 0.009, 0.002, 0x312c29)
+  stub.box(0.001, 0.001, 0.031, 0.007, 0.008, 0.003, 0xb6aca1)
+  const model = stub.mesh('Cigarette butt')
+  // Filter ends in the bowl, in seat units. Reuse four slots even in long matches.
+  return [
+    [-0.024, 0.014, -0.011, 0.36],
+    [0.006, 0.014, 0.019, 3.42],
+    [0.02, 0.014, -0.017, -0.08],
+    [0.015, 0.024, 0.004, -1.82],
+  ].map(([x, y, z, angle]) => {
+    const butt = model.clone()
+    butt.position.set(x, y, z).applyQuaternion(stand.quaternion).add(stand.position)
+    butt.rotation.y = stand.rotation.y + angle
+    butt.visible = false
+    root.add(butt)
+    return butt
+  })
+}
+
 function cigarette(root: Group, lite: boolean) {
   const stick = new Group()
   stick.name = 'Cigarette'
   root.add(stick)
-  const filter = new Blocks()
-  filter.box(0, 0, 0.011, 0.009, 0.009, 0.022, 0xdd9553)
-  filter.box(0, 0, 0.02, 0.0093, 0.0093, 0.0018, 0xffdb94)
-  stick.add(filter.mesh('Filter'))
+  stick.add(filterBlocks().mesh('Filter'))
   const tube = new Mesh(new CylinderGeometry(0.0045, 0.0045, 1, 9), new MeshPhongMaterial({ color: 0xfff9e1 }))
   tube.rotation.x = Math.PI / 2
   const ember = new Mesh(new CylinderGeometry(0.00465, 0.00465, 0.005, 9), new MeshBasicMaterial())
@@ -273,7 +301,8 @@ function cigarette(root: Group, lite: boolean) {
     glow.scale.setScalar(0.024 + drag * 0.025)
     const source = ember.position.clone().applyQuaternion(stick.quaternion).add(stick.position)
     smoke.forEach((s, i) => {
-      s.visible = visible && (frame.kind === 'smoke' || (i < 5 && used > 0 && used < PUFFS_PER_CIGARETTE))
+      s.visible =
+        visible && stick.visible && (frame.kind === 'smoke' || (i < 5 && used > 0 && used < PUFFS_PER_CIGARETTE))
       if (!s.visible) return
       const u = (seconds * 0.73 + i / (frame.kind === 'smoke' ? smoke.length : 5)) % 1
       const a = seconds * 3.1 - u * 5
@@ -306,6 +335,7 @@ export function seatProps(point: Bench, lite: boolean) {
   const stand = tableThings(root, tray)
   stand.scale.setScalar(0.82)
   stand.rotation.y = point.angle - point.yaw
+  const butts = trayButts(root, stand)
   const { stick, burn } = cigarette(root, lite)
   const bottle = glass()
   root.add(bottle)
@@ -317,7 +347,8 @@ export function seatProps(point: Bench, lite: boolean) {
     time: number,
     animated: boolean,
     head?: Object3D,
-    view?: Direction
+    view?: Direction,
+    camera?: PerspectiveCamera
   ) {
     const { t, kind, lean, sip } = frame
     stick.position.copy(home)
@@ -329,10 +360,28 @@ export function seatProps(point: Bench, lite: boolean) {
     if (kind === 'smoke') {
       const lift = frame.smokeLift
       const arc = Math.sin(lift * Math.PI)
-      stick.position.lerp(lips(), lift)
+      const target = lips()
+      let direction = rotate(0.14, 0.36, -0.075)
+      if (camera) {
+        // Keep the filter just inside the bottom of the view as the camera breathes.
+        const depth = 0.15
+        const height = depth * Math.tan(camera.fov * rad * 0.5)
+        target.set(Math.min(0.024, height * camera.aspect * 0.32), -height * 0.8, -depth)
+        root.worldToLocal(camera.localToWorld(target))
+        direction = rotate(0.2, Math.min(0.83, camera.aspect * 1.15), -0.075)
+      } else if (head) {
+        const mouth = head.getObjectByName('Lips')
+        if (mouth) root.worldToLocal(mouth.getWorldPosition(target))
+        const facing = root
+          .getWorldQuaternion(new Quaternion())
+          .invert()
+          .multiply(head.getWorldQuaternion(new Quaternion()))
+        direction.premultiply(facing)
+      }
+      stick.position.lerp(target, lift)
       stick.position.x -= 0.081 * arc
-      stick.position.y += 0.084 * arc
-      stick.quaternion.slerp(rotate(0.045, 0.83, -0.075), lift)
+      stick.position.y += (camera ? 0.022 : 0.084) * arc
+      stick.quaternion.slerp(direction, lift)
       wrist = holding(
         stick.position,
         stick.quaternion,
@@ -377,6 +426,23 @@ export function seatProps(point: Bench, lite: boolean) {
         bottle.position.set(0, 0.135, 0).applyQuaternion(bottle.quaternion).add(center)
         bottle.visible = center.y > -0.12
       }
+    }
+    const previous = event?.butts ?? 0
+    const finished = frame.used >= PUFFS_PER_CIGARETTE
+    const drop = kind === 'smoke' ? step(0.852, 0.934, t) : 1
+    const deposited = finished && drop === 1
+    stick.visible = !deposited
+    const slot = previous % butts.length
+    for (const [i, butt] of butts.entries()) {
+      butt.visible = i < previous || (deposited && i === slot)
+    }
+    if (finished && drop > 0 && !deposited) {
+      // The wrist is already letting go. Settle the spent filter inside the rim.
+      const butt = butts[slot]
+      butt.visible = false
+      stick.position.lerp(butt.position, drop)
+      stick.position.y += 0.012 * Math.sin(Math.PI * drop)
+      stick.quaternion.slerp(butt.quaternion, drop)
     }
     burn(frame, time, animated)
     return wrist

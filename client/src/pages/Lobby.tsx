@@ -1,5 +1,6 @@
 import { YardLobby } from '../game/yard/Yard.js'
 import { SeatPicker } from '../game/yard/SeatPicker.js'
+import { SeatArea } from '../game/yard/SeatArea.js'
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
@@ -8,7 +9,7 @@ import {
 } from 'lucide-react'
 import { TopicPicker } from '../components/RoomForms.js'
 import { Modal } from '../components/Modal.js'
-import { TURN_OPTIONS, DEFAULT_BOT_DELAY, BOT_LEVELS, DEFAULT_BOT, LEVEL_LABEL, STYLE_LABEL, DURAK_LABEL, cheaters } from '../../../shared/game.js'
+import { TURN_OPTIONS, DEFAULT_BOT_DELAY, BOT_LEVELS, DEFAULT_BOT, LEVEL_LABEL, STYLE_LABEL, DURAK_LABEL, cheaters, yardChairs, yardSlots } from '../../../shared/game.js'
 import type { BotConfig, RoomMember, RoomView } from '../../../shared/game.js'
 import { Avatar } from '../components/Avatar.js'
 import { Chat } from '../components/Chat.js'
@@ -42,6 +43,12 @@ export function Lobby({ room, self, settings, summary }: {
   const local = room.members.find(member => member.id === self)
   const host = room.hostId === self
   const finished = (room.game ?? room.poker ?? room.frontier ?? room.club)?.phase === 'FINISHED'
+  const seating = !finished && (room.settings.mode ?? 'durak') === 'durak'
+  const places = seating ? yardChairs(players) : []
+  const slots = seating ? yardSlots(players) : []
+  const vacant = slots.filter(n => !places.includes(n)).slice(0, room.settings.maxPlayers - players.length)
+  const shown = seating ? slots.filter(n => places.includes(n) || vacant.includes(n))
+    : Array.from({length: room.settings.maxPlayers}, (_, i) => i)
   const hint = blackjack ? 'Можно играть одному против дилера. Подтвердите готовность.' : quiz ? 'Нужны три готовых игрока. Свободные места можно занять ботами.' : 'Для запуска нужны хотя бы два игрока. Все должны быть готовы.'
   const ready = (quiz ? players.length === 3 : players.length >= (blackjack?1:2)) && players.every(member => member.online && member.ready)
   const frontend = useLive(state => state.session?.frontendUrl)
@@ -62,17 +69,19 @@ export function Lobby({ room, self, settings, summary }: {
         <div className="panel-heading">
           <h2><UsersRound size={20} /> Игроки</h2>
           <span className="count-chip">{players.filter(member => member.online).length} / {room.settings.maxPlayers}</span>
-          {!finished && (room.settings.mode ?? 'durak') === 'durak' && <SeatPicker players={players} self={self} />}
+          {seating && <SeatPicker players={players} self={self} host={host} swap={room.seatSwap} />}
         </div>
-        <div className="seat-grid">
+        <SeatArea players={players} host={host && seating} report={report}>
           <AnimatePresence initial={false} mode="popLayout">
-            {Array.from({ length: room.settings.maxPlayers }, (_, index) => {
-              const member = players[index]
-              if (!member) return <motion.div layout className="lobby-seat empty" key={'empty-' + index}>
-                <span className="seat-placeholder"><UserPlus size={18} /></span><span>Свободное место</span>
+            {shown.map(chair => {
+              const member = players[seating ? places.indexOf(chair) : chair]
+              const number = slots.indexOf(chair) + 1
+              if (!member) return <motion.div layout className="lobby-seat empty" key={'empty-' + chair} data-chair={seating ? chair : undefined}>
+                <span className="seat-placeholder"><UserPlus size={18} /></span><span>Свободное место{seating && ' №' + number}</span>
               </motion.div>
               const owner = room.hostId === member.id
               return <motion.div layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+                data-person={seating ? member.id : undefined} data-chair={seating ? chair : undefined}
                 className={`lobby-seat ${member.id === self ? 'lobby-seat--self' : ''}`} key={member.id}>
                 <Avatar name={member.avatar} />
                 <div className="seat-info">
@@ -81,7 +90,7 @@ export function Lobby({ room, self, settings, summary }: {
                   <small className={member.ready && member.online ? 'positive' : 'muted'}>
                     {!member.online ? 'Отключён' : member.ready ? 'Готов' : 'Ожидает'}
                     {member.id === self && ' · Вы'}
-                    {member.chair !== undefined && ' · №' + (member.chair + 1)}
+                    {seating && ' · №' + number}
                     {member.bot && <span className={member.config?.style === 'cheater' ? 'bot-personality cheater-label' : 'bot-personality'}>{LEVEL_LABEL[member.config?.level ?? 'normal']}{!simple && ' · ' + labels[currentConfig(member).style]}</span>}
                   </small>
                 </div>
@@ -100,7 +109,7 @@ export function Lobby({ room, self, settings, summary }: {
               </motion.div>
             })}
           </AnimatePresence>
-        </div>
+        </SeatArea>
         {(room.settings.spectators || watchers.length > 0) && <div className="spectators">
           <Eye size={17} /><span>Зрители{watchers.length ? ' · ' + watchers.map(member => member.name).join(', ') : ' · 0'}</span>
           {host && !finished && watchers.map(member => <button className="icon-button" key={member.id}

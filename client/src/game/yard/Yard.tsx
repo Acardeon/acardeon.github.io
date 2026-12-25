@@ -349,6 +349,24 @@ export function YardCanvas({
             <div data-yard-back>
               <CardBack theme={prefs.back} />
             </div>
+            <div data-yard-unknown>
+              <svg viewBox="0 0 100 142">
+                <rect x=".5" y=".5" width="99" height="141" rx="7" fill="#faf4e6" stroke="#d8cdb5" />
+                <rect x="3" y="3" width="94" height="136" rx="5" fill="none" stroke="#e8deca" />
+                <g style={{ color: '#243631' }} fill="currentColor" textAnchor="middle" fontWeight="700">
+                  <text x="13" y="24" fontSize="21">
+                    ?
+                  </text>
+                  <text x="13" y="24" fontSize="21" transform="rotate(180 50 71)">
+                    ?
+                  </text>
+                  <circle cx="50" cy="71" r="31" fill="none" stroke="#967847" strokeDasharray="1.5 4" />
+                  <text x="50" y="91" fontSize="56">
+                    ?
+                  </text>
+                </g>
+              </svg>
+            </div>
             {game.result?.epaulettes?.cards.map((card) => (
               <div key={card.id} data-yard-six={card.id}>
                 <CardFace card={card} />

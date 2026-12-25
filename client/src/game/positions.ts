@@ -1,4 +1,4 @@
-import { YARD_PLACES } from '../../../shared/game.js'
+import { yardSlots } from '../../../shared/game.js'
 
 const byCount: Record<number, string[]> = {
   1: ['self'],
@@ -13,9 +13,10 @@ export function positionedSeats<T extends { id: string; chair?: number }>(player
   const index = players.findIndex(player => player.id === viewerId)
   const circle = index === -1 ? players : [...players.slice(index), ...players.slice(0, index)]
   if (circle.length && circle.every(p => p.chair !== undefined)) {
-    const origin = index === -1 ? 0 : circle[0].chair!
+    const slots = yardSlots(players)
+    const origin = index === -1 ? 0 : slots.indexOf(circle[0].chair!)
     return circle.map(player => ({
-      player, position: byCount[YARD_PLACES][(player.chair! - origin + YARD_PLACES) % YARD_PLACES],
+      player, position: byCount[slots.length][(slots.indexOf(player.chair!) - origin + slots.length) % slots.length],
     }))
   }
   return circle.map((player, index) => ({ player, position: byCount[circle.length][index] }))

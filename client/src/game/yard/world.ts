@@ -15,7 +15,7 @@ import { winterCourt } from './winter.js'
 import { Blocks, random } from './mesh.js'
 
 // Fixed seed: the entrance, playground, laundry and garages are common landmarks.
-export function buildYard(lite: boolean, winter = false) {
+export function buildYard(lite: boolean, winter = false, overhead = false) {
   const scene = new Scene()
   scene.background = new Color(0xffe6b6)
   scene.fog = new FogExp2(0xffedcf, 0.022)
@@ -401,16 +401,13 @@ export function buildYard(lite: boolean, winter = false) {
       for (let k = 0; k < count; k++) {
         const w = k < 3 ? 1.62 : 0.267 + rand() * 0.662
         const rise = rand() - 0.5
-        crown.box(
-          X + (rand() - 0.5) * 2.12,
-          Y + rise * 2.03,
-          Z + (rand() - 0.5) * 2.08,
-          w,
-          w * 0.84,
-          w,
-          palette[Math.min(3, Math.floor((rise + 0.5) * 3 + rand()))],
-          main ? 0.78 : 1
-        )
+        const x = X + (rand() - 0.5) * 2.12
+        const z = Z + (rand() - 0.5) * 2.08
+        const shade = palette[Math.min(3, Math.floor((rise + 0.5) * 3 + rand()))]
+        // The lobby camera sits inside the linden. Skip only its leaves after
+        // sampling them so the seeded courtyard beyond the table stays identical.
+        if (main && overhead) continue
+        crown.box(x, Y + rise * 2.03, z, w, w * 0.84, w, shade, main ? 0.78 : 1)
       }
     }
   }

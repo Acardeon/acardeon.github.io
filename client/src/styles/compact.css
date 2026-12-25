@@ -344,3 +344,40 @@ html:has(.game-main), body:has(.game-main) { overflow: hidden; overscroll-behavi
 .table-center:has(.trump-proof) { z-index: 4; pointer-events: none; }
 .durak-main[data-phase=DEALING] .hand-card--dim .card-art { filter: none; }
 .round-controls .pass-button:disabled { opacity: .63; }
+
+/* Four players each get the centre of one side. Keep the two piles
+   above the side profiles and leave the middle free for up to six pairs. */
+.durak-main:not(.yard) .game-core .felt:has(.seat--mid-left) .table-seats { display: contents; }
+.durak-main:not(.yard) .game-core .felt .table-seats .table-seat:is(.seat--mid-left, .seat--mid-right) {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  max-width: 14%;
+}
+.durak-main:not(.yard) .game-core .felt .table-seats .table-seat.seat--mid-left { left: .8%; }
+.durak-main:not(.yard) .game-core .felt .table-seats .table-seat.seat--mid-right { right: .8%; }
+.durak-main:not(.yard) .game-core .felt:has(.seat--mid-left) .table-seats .table-seat.seat--top {
+  position: absolute; top: 6px; left: 50%; translate: -50% 0; max-width: 38%;
+}
+.durak-main:not(.yard) .game-core .felt:has(.seat--mid-left) .table-pile {
+  top: 18cqh;
+  translate: -50% -50%;
+}
+.durak-main:not(.yard) .felt:has(.seat--mid-left) .table-pile--deck { left: 16%; }
+.durak-main:not(.yard) .felt:has(.seat--mid-left) .table-pile--discard { left: 84%; right: auto; }
+.durak-main:not(.yard) .game-core .felt:has(.seat--mid-left) .stack-card { width: min(7cqw,10cqh,95px); }
+.durak-main:not(.yard) .game-core .felt:has(.seat--mid-left) .pile-cards:not(.last-trump) {
+  margin-top: min(4.5cqw,6cqh,58px);
+}
+@container (max-width: 970px) {
+  .durak-main:not(.yard) :is(.seat--mid-left, .seat--mid-right) .table-profile {
+    flex-direction: column; padding: 5px 3px; border-radius: 12px; text-align: center; gap: 3px;
+  }
+  .durak-main:not(.yard) :is(.seat--mid-left, .seat--mid-right) .table-profile-text { max-width: 100%; }
+  .durak-main:not(.yard) :is(.seat--mid-left, .seat--mid-right) .mini-hand span { width: min(3cqw,19px); margin-inline: max(-1cqw,-6px); }
+}
+@container (max-width: 580px) or (max-height: 340px) {
+  .durak-main:not(.yard) :is(.seat--mid-left, .seat--mid-right) .mini-hand { display: none; }
+  .durak-main:not(.yard) :is(.seat--mid-left, .seat--mid-right) .table-profile .avatar { width: min(8.5cqw,30px); }
+  .durak-main:not(.yard) .game-core .felt:has(.seat--mid-left) .table-pile { flex-direction: row; display: flex; gap: 5px; }
+}

@@ -35,8 +35,8 @@ export function stock() {
     colors.push(tone, tone * 0.991, tone * 0.963)
   }
   g.setAttribute('color', new Float32BufferAttribute(colors, 3))
-  // The negative cap is emitted first by ExtrudeGeometry. Only a
-  // turning card needs the second material. Static sheets cost one draw.
+  // The negative cap is emitted first by ExtrudeGeometry. Opponent cards
+  // use both sides. A sheet flat on the felt only needs one draw.
   const back = g.groups[0].count / 2
   g.clearGroups()
   g.addGroup(0, back, 1)
@@ -94,7 +94,7 @@ function print(node: Element) {
 }
 
 // Share the actual SVG print between a hand, a throw, the table and piles.
-// Only visible faces enter this cache. Hidden cards have just the back.
+// Hidden hands share a single question-mark print, independent of rank and suit.
 export function cardKit() {
   const paper = stock()
   const materials = new Map<string, MeshBasicMaterial>()

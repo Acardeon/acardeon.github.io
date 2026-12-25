@@ -33,6 +33,11 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
   const kit = cardKit()
   const fan = model ? firstPersonHand(layer.closest('main')!, camera, model, kit) : null
   const back = kit.ink('back', layer.querySelector('[data-yard-back]'))
+  const unknown = kit.ink('unknown', layer.querySelector('[data-yard-unknown]'))
+  // The fan's +Z side points outwards. The throw rig uses the opposite
+  // convention, so reverse the materials as the card enters the right hand.
+  const hiddenFan = [back, unknown]
+  const hiddenThrow = [unknown, back]
   const group = new Group()
   const shadowMat = new MeshBasicMaterial({
     color: 0x091725,
@@ -116,7 +121,14 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
   let north = new Vector3(),
     south = new Vector3(),
     trump = new Vector3()
-  function place(id: Face, pos: Vector3, rotation: Quaternion, w: number, shadow = false, depth = 1, twoSided = false) {
+  function place(
+    print: Face | MeshBasicMaterial[],
+    pos: Vector3,
+    rotation: Quaternion,
+    w: number,
+    shadow = false,
+    depth = 1
+  ) {
     let mesh = pool[drawn++]
     if (!mesh) {
       mesh = new Mesh(kit.paper, back)
@@ -124,8 +136,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       group.add(mesh)
     }
     mesh.visible = true
-    const front = kit.ink(id)
-    mesh.material = twoSided ? [front, back] : front
+    mesh.material = typeof print === 'string' ? kit.ink(print) : print
     mesh.position.copy(pos)
     mesh.scale.set(w, w, w * depth)
     mesh.quaternion.copy(rotation)
@@ -501,21 +512,19 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       if (queue[1]) for (const card of queue[1].ids) pending.add(card)
       const t = clamp((now - move.start) / move.duration, 0, 1)
       const actor = actors.get(id)!
-      const { wrist, sheets } = opponentThrow(actor.grip, actor.fan.quaternion, move.count, move.targets, t)
+      const { wrist, sheets, released } = opponentThrow(actor.grip, actor.fan.quaternion, move.count, move.targets, t)
       actor.play(wrist)
       if (t < landed)
         sheets.forEach((c, i) => {
           const id = move.ids[i]
           pending.add(id)
-          // The card back remains the visible side until the actual turn of the wrist.
           place(
-            t < 0.44 ? 'back' : id,
+            released ? [kit.ink(id), back] : hiddenThrow,
             c.position.applyQuaternion(actor.root.quaternion).add(actor.root.position),
             c.rotation.premultiply(actor.root.quaternion),
             c.size,
             false,
-            c.depth,
-            t >= 0.44
+            c.depth
           )
         })
     }
@@ -554,7 +563,10 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       const rot = turn(Math.sin(u * Math.PI) * 4)
       if (flip) rot.multiply(new Quaternion().setFromAxisAngle(yAxis, Math.PI * (u < 0.5 ? u : u - 1)))
       if (inHand) rot.slerp(inHand.rotation, blend)
-      place(u < 0.5 ? f.from : f.to, p, rot, inHand ? size + (inHand.size - size) * blend : size)
+      const face = u < 0.5 ? f.from : f.to
+      const remote = f.remote || (!f.owner && f.from === 'back')
+      const print = remote ? (face === 'back' ? hiddenFan : [kit.ink(face), back]) : face
+      place(print, p, rot, inHand ? size + (inHand.size - size) * blend : size)
     }
     for (const [id, pos] of poses)
       if (!pending.has(id)) {
@@ -593,7 +605,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
           card.rotation.slerp(old.rotation, 1 - settle)
           card.depth += (old.depth - card.depth) * (1 - settle)
         }
-        place('back', card.position, card.rotation, card.size, false, card.depth)
+        place(hiddenFan, card.position, card.rotation, card.size, false, card.depth)
       }
     }
     for (let i = drawn; i < pool.length; i++) pool[i].visible = false

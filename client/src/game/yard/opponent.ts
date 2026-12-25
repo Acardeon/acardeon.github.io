@@ -35,6 +35,7 @@ export function queuePlay(queue: OpponentPlay[], next: OpponentPlay) {
 const forward = new Vector3(0, 0, 1)
 const turnOver = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI)
 const width = 0.083
+const releaseAt = 0.646
 
 // The server exposes a count, never an opponent's hand order. Always peel
 // the edge nearest the right hand. +Z in the fan points towards the table.
@@ -78,7 +79,7 @@ export function opponentThrow(grip: Vector3, fan: Quaternion, count: number, tar
     0.101 * (1 - step(0.16, 0.27, t)),
     0.102 * step(0.59, 0.684, t)
   )
-  const flight = clamp((t - 0.646) / (landed - 0.646), 0, 1)
+  const flight = clamp((t - releaseAt) / (landed - releaseAt), 0, 1)
   const sheets = start.map((source, i) => {
     const dest = targets[i]
     const carry = new Vector3(0, 0, middle - source.z).applyQuaternion(rotation).add(center)
@@ -87,7 +88,7 @@ export function opponentThrow(grip: Vector3, fan: Quaternion, count: number, tar
     const face = source.rotation
       .multiply(turnOver)
       .slerp(rotation, gather)
-      .slerp(dest.rotation, step(0.646, 0.832, t))
+      .slerp(dest.rotation, step(releaseAt, 0.832, t))
     return {
       position,
       rotation: face,
@@ -95,5 +96,5 @@ export function opponentThrow(grip: Vector3, fan: Quaternion, count: number, tar
       depth: source.depth + (1 - source.depth) * flight,
     }
   })
-  return { wrist, sheets }
+  return { wrist, sheets, released: t >= releaseAt }
 }

@@ -18,7 +18,7 @@ export interface StageState {
   results: boolean
   location: YardLocation
   models: ModelId[]
-  lobby?: { chair?: number }[]
+  lobby?: { id: string; chair?: number }[]
   self: string
   game?: GameView
   batch: Batch
@@ -39,7 +39,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
   const lite = matchMedia('(pointer:coarse)').matches || innerWidth < 700
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' })
   const winter = state.location === 'winter'
-  const { scene, wind } = buildYard(lite, winter)
+  const { scene, wind } = buildYard(lite, winter, !!state.lobby)
   const camera = new PerspectiveCamera(60, 1, 0.072, winter ? 80 : 52)
   const layer = canvas.parentElement!
   const main = canvas.closest('main')!
@@ -93,24 +93,47 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
   }
   // Move the existing figures without reloading the courtyard or recreating
   // its WebGL context on every seat change, arrival or skin selection.
-  const preview: ReturnType<typeof man>[] = []
+  type Point = ReturnType<typeof seatPlan>[number]
+  type Preview = { actor: ReturnType<typeof man>; point: Point; move?: { from: Point; start: number } }
+  const preview = new Map<string, Preview>()
   function updateLobby(next: StageState) {
     if (!next.lobby) return
     const places = seatPlan(next.lobby)
-    for (let i = preview.length - 1; i >= 0; i--) {
-      if (preview[i].root.name === next.models[i] && i < places.length) continue
-      scene.remove(preview[i].root)
-      disposeTree(preview[i].root)
+    for (const [id, { actor }] of preview) {
+      const index = next.lobby.findIndex((p) => p.id === id)
+      if (actor.root.name === next.models[index]) continue
+      scene.remove(actor.root)
+      disposeTree(actor.root)
+      preview.delete(id)
     }
-    preview.length = places.length
+    const start = performance.now()
     for (const [i, point] of places.entries()) {
-      if (preview[i]?.root.name !== next.models[i]) {
+      const id = next.lobby[i].id
+      const entry = preview.get(id)
+      if (!entry) {
         const actor = man(next.models[i], lite)
         actor.pose(neutral, neutral, 0, 0, 0, true)
+        placeActor(actor, point)
         scene.add(actor.root)
-        preview[i] = actor
+        preview.set(id, { actor, point })
+      } else if (entry.point.x !== point.x || entry.point.z !== point.z) {
+        entry.move = { from: entry.point, start }
+        entry.point = point
       }
-      placeActor(preview[i], point)
+    }
+  }
+  function changeBenches(now: number) {
+    for (const item of preview.values()) {
+      if (!item.move) continue
+      const { actor, point, move } = item
+      const t = state.animate ? clamp((now - move.start) / 480, 0, 1) : 1
+      // Fold the model towards the bench and open it on the new side.
+      // Moving it across the felt would clip the table and other players.
+      const scale = Math.cos(Math.PI * t) ** 2
+      placeActor(actor, t < 0.5 ? move.from : point)
+      actor.root.scale.setScalar(scale)
+      actor.root.position.y = 0.7 * (1 - scale)
+      if (t >= 1) delete item.move
     }
   }
   if (!state.game && !state.lobby) {
@@ -143,7 +166,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
           ? 69
           : 65
       : state.lobby
-        ? Math.max(43, (2 * Math.atan(1.46 / (3.15 * camera.aspect))) / rad)
+        ? Math.max(winter ? 43 : 46, (2 * Math.atan(1.46 / (3.15 * camera.aspect))) / rad)
         : winter
           ? clamp(84 / camera.aspect, 31, 61)
           : clamp(87 / camera.aspect, 27, 48)
@@ -173,7 +196,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       const t = state.animate ? Math.sin(now * 0.00032) * 0.12 : 0
       if (state.lobby) {
         camera.position.set(t * 0.4, 3.22, 2.45)
-        camera.lookAt(0, 0.77, 0)
+        camera.lookAt(0, winter ? 0.77 : 0.65, 0)
       } else if (winter) {
         const wide = clamp((camera.aspect - 1.6) / 1.2, 0, 1)
         camera.position.set(1.075 + t, 1.46, 3.54 + wide * 0.7)
@@ -272,6 +295,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     if (!state.game && !dirty && (!state.animate || now - last < 50)) return
     last = now
     const game = state.game
+    if (state.lobby) changeBenches(now)
     const t = state.animate ? now / 1000 : 0
     if (state.animate && (!lite || winter)) wind(t)
     const seated = !!game && !spectator && state.animate && state.connected && game.phase !== 'PAUSED' && !ending
@@ -306,7 +330,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
           const tilt = center
             ? {
                 yaw: head.yaw * (1 - center) + 49 * f.lean + 36 * f.toss,
-                pitch: head.pitch * (1 - center) - 32 * f.lean + 19 * f.sip,
+                pitch: head.pitch * (1 - center) - 32 * f.lean + 19 * f.sip - 4 * f.drag,
                 roll: head.roll * (1 - center) + 5 * f.lean,
               }
             : head
@@ -345,7 +369,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
         const motion = cards.render(now, game, changed || seated, proof, seated || (spectator && state.animate))
         if (right) {
           const seat = props[myIndex]
-          const pose = seat.pose(personal, local, roomTime / 1000, enabled, undefined, look.facing)
+          const pose = seat.pose(personal, local, roomTime / 1000, enabled, undefined, look.facing, camera)
           right.pose(motion ?? seat.world(pose))
         }
         let elbow: Vector3 | undefined

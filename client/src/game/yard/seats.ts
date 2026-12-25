@@ -1,4 +1,4 @@
-import { YARD_PLACES } from '../../../../shared/game.js'
+import { YARD_PLACES, yardChairs, yardSlots } from '../../../../shared/game.js'
 export { assignModels as cast } from '../../../../shared/game.js'
 
 // Looking down on the table, +Z is the near bench, +X the right one.
@@ -17,15 +17,23 @@ export function seats(count: number) {
     Array.from({ length: n }, (_, j) => {
       const angle = (-Math.PI * i) / 2
       const offset = n === 2 ? (j === 0 ? 0.32 : -0.32) : 0
-      const x = 0.9 * Math.sin(angle) + offset * Math.cos(angle)
-      const z = 0.9 * Math.cos(angle) - offset * Math.sin(angle)
+      const sin = Math.round(Math.sin(angle)),
+        cos = Math.round(Math.cos(angle))
+      const x = 0.9 * sin + offset * cos || 0
+      const z = 0.9 * cos - offset * sin || 0
       return { x, z, angle, yaw: Math.atan2(x, z) }
     })
   )
 }
 
-// Never close a gap around a chosen chair when another player leaves.
+// Four players always get a whole side each. At other counts keep the
+// original chairs (including gaps) so a fifth arrival restores the layout.
 export function seatPlan(players: { chair?: number }[]) {
+  if (players.length === 4) {
+    const sides = yardSlots(players)
+    const points = seats(4)
+    return yardChairs(players).map((chair) => points[sides.indexOf(chair)])
+  }
   const fixed = seats(YARD_PLACES)
   if (players.length && players.every((p) => p.chair !== undefined && fixed[p.chair])) {
     return players.map((p) => fixed[p.chair!])

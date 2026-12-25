@@ -309,6 +309,7 @@ function sculpture(m: number, p: Person, lite: boolean) {
   const head = group('Head')
   head.add(b.mesh('Face'), eyes)
   head.scale.setScalar(1.13)
+  group('Lips', head).position.set(-0.006, -0.066, cap ? 0.1 : 0.097)
   group('Chin', head).position.set(0, -p.chin * 0.01, 0.083)
   return { head, eyes }
 }

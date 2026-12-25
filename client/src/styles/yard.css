@@ -504,7 +504,8 @@
 .yard .hand-fan button.hand-card--gap::before {
   content: none;
 }
-.yard[data-away] .game-core .hand-fan button.hand-card {
+.yard[data-away] .game-core .hand-fan button.hand-card,
+.yard .game-core:has(.yard-gesture-list) .hand-fan button.hand-card {
   pointer-events: none;
 }
 .yard .hand-fan button.hand-card .card-art,
@@ -1131,7 +1132,7 @@
 }
 .yard .game-workspace {
   --dial: 48px;
-  --dial-left: max(14px, env(safe-area-inset-left));
+  --dial-right: max(14px, env(safe-area-inset-right));
   --dial-bottom: max(12px, env(safe-area-inset-bottom));
 }
 .yard-gestures {
@@ -1139,7 +1140,7 @@
   position: absolute;
   z-index: 10;
   bottom: var(--dial-bottom);
-  left: var(--dial-left);
+  right: var(--dial-right);
   width: var(--dial);
   height: var(--dial);
   pointer-events: auto;
@@ -1147,7 +1148,7 @@
 .yard-gestures button {
   position: absolute;
   bottom: 0;
-  left: 0;
+  right: 0;
   display: grid;
   align-items: center;
   justify-items: center;
@@ -1169,22 +1170,22 @@
 }
 .yard-gestures .yard-gesture-toggle[aria-expanded=true] { background: #304542; color: white; }
 .yard-gestures kbd { position: absolute; right: -5px; top: -4px; background: #162a2c; }
-.yard-gesture-list { position: absolute; inset: 0; pointer-events: none; }
+.yard-gesture-list { position: absolute; inset: 0; pointer-events: none; transform-origin: 100% 100%; }
 .yard-gesture-list::before {
   content: '';
   position: absolute;
-  left: 50%;
+  right: 50%;
   bottom: 50%;
   width: var(--radius);
   height: var(--radius);
   border-top: 2px dashed #ffda90be;
-  border-right: 2px dashed #ffda90be;
-  border-top-right-radius: 100%;
+  border-left: 2px dashed #ffda90be;
+  border-top-left-radius: 100%;
 }
 .yard-gesture-list button { pointer-events: auto; }
 .yard-gesture-list button:nth-child(1) { bottom: var(--radius); }
-.yard-gesture-list button:nth-child(2) { bottom: calc(var(--radius) * .707); left: calc(var(--radius) * .707); }
-.yard-gesture-list button:nth-child(3) { left: var(--radius); bottom: 17px; }
+.yard-gesture-list button:nth-child(2) { bottom: calc(var(--radius) * .707); right: calc(var(--radius) * .707); }
+.yard-gesture-list button:nth-child(3) { right: var(--radius); bottom: 14px; }
 .yard-gesture-list span {
   position: absolute;
   top: calc(100% + 2px);
@@ -1195,33 +1196,46 @@
   color: #fff4d8;
   background: #122125f2;
 }
-.game-main.yard .game-workspace:has(.yard-gestures) > .chat:not(.chat--open) {
-  left: calc(var(--dial-left) + var(--dial) + 10px);
-  bottom: var(--dial-bottom);
+.yard .game-workspace:has(.yard-gestures) .hand-options {
+  bottom: calc(var(--dial-bottom) + var(--dial) + 10px);
+  right: var(--dial-right);
 }
-.game-main.yard .game-workspace:has(.yard-gestures) > .chat.chat--open {
-  left: var(--dial-left);
-  bottom: calc(var(--dial-bottom) + var(--dial) + 9px);
-  max-height: calc(100% - var(--dial-bottom) - var(--dial) - 22px);
+@media (max-height: 550px) and (orientation: landscape) {
+  .yard .game-workspace:has(.yard-gestures) .hand-options {
+    bottom: var(--dial-bottom);
+    right: calc(var(--dial-right) + var(--dial) + 8px);
+  }
+  .game-main.yard .game-workspace:has(.yard-gestures) .round-controls {
+    bottom: calc(var(--dial-bottom) + var(--dial) + 7px);
+  }
+  .yard .game-workspace:has(.yard-gesture-list) .yard-key-guide { visibility: hidden; }
 }
-.yard .game-workspace:has(.yard-gesture-list) > .chat,
-.yard .felt:has(.yard-gesture-list) .yard-view-tools { visibility: hidden; }
+@media (min-width: 851px) and (min-height: 551px) {
+  .yard .game-workspace:has(.yard-gestures) .hand-toolbar .hand-hint {
+    right: calc(var(--dial-right) + var(--dial) + 10px);
+    bottom: var(--dial-bottom);
+    max-width: min(25vw, 320px);
+  }
+}
+.yard .game-workspace:has(.yard-gesture-list) :is(.hand-options, .hand-hint, .chat, .round-controls) { visibility: hidden; }
+@media (max-width: 490px) {
+  .game-main.yard .game-workspace:has(.yard-gestures) > .chat.chat--open {
+    bottom: calc(var(--dial-bottom) + var(--dial) + 9px);
+    max-height: calc(100% - var(--dial-bottom) - var(--dial) - 22px);
+  }
+}
 @media (max-width: 940px), (max-height: 550px) {
   .yard-key-guide { min-width: 152px; font-size: 11px; gap: 3px; padding: 8px; top: 54px; right: 7px; }
   .yard-key-guide strong { font-size: 13px; padding: 0 0 3px; }
   .yard-key-guide kbd { min-width: 19px; height: 18px; font-size: 10px; }
   .yard .game-workspace {
     --dial: 42px;
-    --dial-left: max(8px, env(safe-area-inset-left));
+    --dial-right: max(8px, env(safe-area-inset-right));
     --dial-bottom: max(10px, env(safe-area-inset-bottom));
   }
   .yard-gestures { --radius: 111px; }
 }
 @media (max-width: 700px) and (orientation: portrait) {
-  .game-main.yard .game-workspace:has(.yard-gestures) > .chat:not(.chat--open) {
-    left: var(--dial-left);
-    bottom: calc(var(--dial-bottom) + var(--dial) + 9px);
-  }
   .yard-key-guide { top: 6px; min-width: 130px; }
   .yard-key-guide strong { display: none; }
   .yard:has(.game-toolbar) .yard-key-guide { top: 55px; }
@@ -1362,4 +1376,54 @@
   .chair-swap { right: 4px; }
   .chair-name { font-size: 11px; }
   .chair-foot { font-size: 11px; }
+}
+
+.chair-plan { position: relative; }
+.chair-plan.is-four { grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr) minmax(0, 1fr); }
+.is-four .chair-table { grid-area: 2 / 2; }
+.is-four .chair-slot[data-place="1"] { grid-area: 3 / 2; width: 55.556%; justify-self: center; }
+.is-four .chair-slot[data-place="2"] { grid-area: 2 / 1; }
+.is-four .chair-slot[data-place="3"] { grid-area: 1 / 2; width: 55.556%; justify-self: center; }
+.is-four .chair-slot[data-place="4"] { grid-area: 2 / 3; }
+.chair-guide { display: grid; gap: 5px; }
+.chair-guide p + p { color: var(--gold); }
+.swap-offer { display: grid; gap: 12px; color: var(--ink); overflow-wrap: anywhere; }
+.swap-offer > div { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.swap-offer strong, .swap-clock { color: var(--gold); }
+.swap-clock { margin-left: auto; font-variant-numeric: tabular-nums; }
+.swap-offer button { font-size: 14px; padding: 8px 14px; min-height: 40px; }
+.seat-picker.has-request { background: var(--gold); color: #281e14; }
+.chair-slot[data-swap] { opacity: 1; border-color: var(--gold); box-shadow: 0 0 0 3px #ffd2892b; }
+[data-reorder] [data-person] { user-select: none; -webkit-user-select: none; cursor: grab; }
+[data-reorder] :is(.chair-slot[data-person], .lobby-seat .avatar) { touch-action: none; -webkit-touch-callout: none; }
+[data-reorder] .seat-commands { cursor: auto; }
+[data-reorder] [data-dragging] { opacity: .43 !important; cursor: grabbing; }
+[data-reorder] [data-chair][data-drop] {
+  border: 1px solid #a9e3b2;
+  background: #294d3a;
+  box-shadow: 0 0 0 3px #a9e3b22b;
+}
+.seat-ghost {
+  position: fixed;
+  pointer-events: none;
+  z-index: 20;
+  translate: -50% -70%;
+  max-width: 144px;
+  padding: 7px 12px;
+  border-radius: 16px;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  font-size: 13px;
+  color: #ffda9d;
+  background: #263630ee;
+  border: 1px solid #efc480;
+  box-shadow: 0 6px 24px #08130db3;
+}
+.seat-ghost img { width: 50px; border-radius: 50%; }
+.seat-ghost span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@media (max-width: 390px) {
+  .swap-offer button { padding: 7px 9px; font-size: 13px; }
+  .chair-picker { font-size: 13px; gap: 12px; }
+  .seat-picker.has-request { font-size: 11px; }
 }
