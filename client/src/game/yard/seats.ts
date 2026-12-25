@@ -26,12 +26,23 @@ export function seats(count: number) {
   )
 }
 
-// Four players always get a whole side each. At other counts keep the
+// The same four clockwise slot IDs are used for swapping in both layouts.
+export function compartmentSeats() {
+  return [1, -1, -1, 1].map((side, i) => {
+    const x = side * 0.465
+    const z = i < 2 ? 0.9 : -0.9
+    const restDepth = i === 0 || i === 2 ? 0.247 : 0.39
+    return { x, z, angle: i < 2 ? 0 : -Math.PI, yaw: Math.atan2(x, z), train: true, restDepth }
+  })
+}
+
+// In the yards four players always get a whole side each. At other counts keep the
 // original chairs (including gaps) so a fifth arrival restores the layout.
-export function seatPlan(players: { chair?: number }[]) {
-  if (players.length === 4) {
-    const sides = yardSlots(players)
-    const points = seats(4)
+type SeatPoint = ReturnType<typeof seats>[number] & { train?: boolean; restDepth?: number }
+export function seatPlan(players: { chair?: number }[], train = false): SeatPoint[] {
+  if (players.length === 4 || (train && players.length < 4)) {
+    const sides = yardSlots(players, train)
+    const points = train ? compartmentSeats() : seats(4)
     return yardChairs(players).map((chair) => points[sides.indexOf(chair)])
   }
   const fixed = seats(YARD_PLACES)

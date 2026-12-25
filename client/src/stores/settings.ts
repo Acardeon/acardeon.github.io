@@ -1,12 +1,12 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { Profile } from '../../../shared/game.js'
+import type { Profile, YardLocation } from '../../../shared/game.js'
 
 export type BackDesign = 'classic' | 'burgundy' | 'midnight'
 export type TableDesign = 'pine' | 'slate' | 'wine'
 export type SortMode = 'free' | 'suit' | 'rank'
 
-export type YardLocation = 'summer' | 'winter'
+export type { YardLocation } from '../../../shared/game.js'
 export interface Preferences {
   location: YardLocation
   yard: boolean

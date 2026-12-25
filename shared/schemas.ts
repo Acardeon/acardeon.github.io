@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { YARD_PLACES, MODELS, QUIZ_TOPICS, BOT_DELAYS, EMOTIONS, PROJECTILES, BOT_STYLES, BOT_LEVELS, AVATARS, PHOTO_PATTERN, ROOM_CODE_PATTERN } from './game.js'
+import { YARD_LOCATIONS, YARD_PLACES, MODELS, QUIZ_TOPICS, BOT_DELAYS, EMOTIONS, PROJECTILES, BOT_STYLES, BOT_LEVELS, AVATARS, PHOTO_PATTERN, ROOM_CODE_PATTERN } from './game.js'
 import type { ClientCommands, Command } from './protocol.js'
 
 const containsControl = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u
@@ -73,6 +73,7 @@ export const schemas = {
   'room:join': z.strictObject({ code, password: passwordSchema.optional(), profile: profileSchema, spectate: z.boolean() }),
   'room:leave': empty,
   'room:sync': empty,
+  'room:location': z.strictObject({ location: z.enum(YARD_LOCATIONS) }),
   'room:settings': z.strictObject({ settings: settingsSchema, password: passwordSchema.nullable().optional() }),
   'room:lobby': empty,
   'room:addBot': z.strictObject({ config: bot.optional() }),

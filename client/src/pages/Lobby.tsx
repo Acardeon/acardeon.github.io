@@ -44,13 +44,14 @@ export function Lobby({ room, self, settings, summary }: {
   const host = room.hostId === self
   const finished = (room.game ?? room.poker ?? room.frontier ?? room.club)?.phase === 'FINISHED'
   const seating = !finished && (room.settings.mode ?? 'durak') === 'durak'
+  const train = room.location === 'train'
   const places = seating ? yardChairs(players) : []
-  const slots = seating ? yardSlots(players) : []
+  const slots = seating ? yardSlots(players, train) : []
   const vacant = slots.filter(n => !places.includes(n)).slice(0, room.settings.maxPlayers - players.length)
   const shown = seating ? slots.filter(n => places.includes(n) || vacant.includes(n))
     : Array.from({length: room.settings.maxPlayers}, (_, i) => i)
-  const hint = blackjack ? 'Можно играть одному против дилера. Подтвердите готовность.' : quiz ? 'Нужны три готовых игрока. Свободные места можно занять ботами.' : 'Для запуска нужны хотя бы два игрока. Все должны быть готовы.'
-  const ready = (quiz ? players.length === 3 : players.length >= (blackjack?1:2)) && players.every(member => member.online && member.ready)
+  const hint = train ? 'Для игры в купе нужны четыре готовых игрока. Свободные места можно занять ботами.' : blackjack ? 'Можно играть одному против дилера. Подтвердите готовность.' : quiz ? 'Нужны три готовых игрока. Свободные места можно занять ботами.' : 'Для запуска нужны хотя бы два игрока. Все должны быть готовы.'
+  const ready = (train ? players.length === 4 : quiz ? players.length === 3 : players.length >= (blackjack?1:2)) && players.every(member => member.online && member.ready)
   const frontend = useLive(state => state.session?.frontendUrl)
   const base = split ? site : frontend ?? (publicOrigin ? publicOrigin + '/' : site)
   const invite = base + '?room=' + room.code
@@ -69,7 +70,7 @@ export function Lobby({ room, self, settings, summary }: {
         <div className="panel-heading">
           <h2><UsersRound size={20} /> Игроки</h2>
           <span className="count-chip">{players.filter(member => member.online).length} / {room.settings.maxPlayers}</span>
-          {seating && <SeatPicker players={players} self={self} host={host} swap={room.seatSwap} />}
+          {seating && <SeatPicker train={train} players={players} self={self} host={host} swap={room.seatSwap} />}
         </div>
         <SeatArea players={players} host={host && seating} report={report}>
           <AnimatePresence initial={false} mode="popLayout">

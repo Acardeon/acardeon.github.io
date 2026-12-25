@@ -1,4 +1,4 @@
-import { Portraits, LocationChoice } from '../game/yard/Yard.js'
+import { Portraits } from '../game/yard/Yard.js'
 import { makePortrait, uploadPortrait } from '../services/photo.js'
 import type { Preview } from '../services/photo.js'
 import { useEffect, useRef, useState } from 'react'
@@ -183,7 +183,6 @@ export function SettingsPanel({ done, phoneLayout }: { done: () => void; phoneLa
         <h3>Дурак</h3>
         <Toggle label="3D-двор" checked={draft.yard} onChange={yard=>setDraft(d=>({...d,yard,oled:yard?false:d.oled}))}/>
         {draft.yard && <>
-          <LocationChoice value={draft.location} onChange={value=>put('location',value)}/>
           <div className="yard-input-choice">
             <strong>Управление в 3D</strong>
             <div className="yard-choice" role="group" aria-label="Схема управления">
@@ -201,7 +200,7 @@ export function SettingsPanel({ done, phoneLayout }: { done: () => void; phoneLa
           </label>
           <Portraits id={draft.profile.model} select={model=>put('profile',{...draft.profile,model})}/>
           {!phoneLayout&&<Toggle label="Текстовые подсказки во дворе" checked={draft.yardHints} onChange={value=>put('yardHints',value)}/>}
-          <label className="range"><span>Звуки двора</span><input type="range" min="0" max="100" value={draft.ambience}
+          <label className="range"><span>Звуки локации</span><input type="range" min="0" max="100" value={draft.ambience}
             onChange={e=>put('ambience',Number(e.target.value))}/><output>{draft.ambience}%</output></label>
         </>}
       </>}

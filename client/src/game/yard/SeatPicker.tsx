@@ -16,9 +16,9 @@ function Deadline({ expiresAt }: { expiresAt: number }) {
   return <span className="swap-clock">{Math.max(0, Math.ceil((expiresAt - now - offset) / 1000))} с</span>
 }
 
-type Props = { players: RoomMember[]; self: string; host: boolean; swap?: SeatSwap | null }
+type Props = { train: boolean; players: RoomMember[]; self: string; host: boolean; swap?: SeatSwap | null }
 
-export function SeatPicker({ players, self, host, swap }: Props) {
+export function SeatPicker({ train, players, self, host, swap }: Props) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -28,7 +28,7 @@ export function SeatPicker({ players, self, host, swap }: Props) {
   const report = useLive((s) => s.report)
   const me = players.find((p) => p.id === self)
   const places = yardChairs(players)
-  const slots = yardSlots(players)
+  const slots = yardSlots(players, train)
   const numberOf = (chair: number) => slots.indexOf(chair) + 1
   const models = assignModels(players)
   const incoming = swap?.targetId === self
@@ -160,7 +160,7 @@ export function SeatPicker({ players, self, host, swap }: Props) {
                 {host && <p>Как хост вы можете перетащить любого участника без запроса.</p>}
               </div>
             )}
-            <SeatArea plan players={players} host={host} busy={busy || closing || !!swap} report={setError}>
+            <SeatArea plan train={train} players={players} host={host} busy={busy || closing || !!swap} report={setError}>
               <div className="chair-table" aria-hidden="true">
                 <span>
                   6<span>♥</span>

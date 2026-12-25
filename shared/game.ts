@@ -76,6 +76,9 @@ export const PROOF_MS = 5200
 export const QUIZ_TOPICS = ['Литература', 'Математика', 'История', 'Кино', 'Музыка', 'Игры', 'География', 'Химия', 'Спорт', 'Астрономия', 'Россия', 'Советское кино', 'Наука', 'Природа', 'Русский язык', 'Разное'] as const
 export type QuizTopic = typeof QUIZ_TOPICS[number]
 
+export const YARD_LOCATIONS = ['summer', 'winter', 'train'] as const
+export type YardLocation = (typeof YARD_LOCATIONS)[number]
+
 export interface RoomSettings {
   topics?: QuizTopic[]
   botDelay?: typeof BOT_DELAYS[number]
@@ -212,7 +215,8 @@ export function yardChairs(players: Pick<RoomMember, 'chair'>[]): number[] {
 
 // Keep the stored clockwise order when switching between four and six places.
 // Choose the rotation that preserves as many original benches as possible.
-export function yardSlots(players: Pick<RoomMember, 'chair'>[]): number[] {
+export function yardSlots(players: Pick<RoomMember, 'chair'>[], train = false): number[] {
+  if (train) return [...autoPlaces[4]]
   if (players.length !== 4) return [...autoPlaces[YARD_PLACES]]
   const chairs = yardChairs(players).sort((a, b) => a - b)
   const bench = [0, 0, 1, 2, 2, 3]
@@ -273,6 +277,7 @@ export interface GameView {
 }
 
 export interface RoomView {
+  location?: YardLocation
   seatSwap?: SeatSwap | null
   audit?: DealAudit | null
   code: string

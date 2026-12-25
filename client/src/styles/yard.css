@@ -45,6 +45,11 @@
   border-radius: 36px;
   box-shadow: 0 15px 64px #0006;
 }
+.yard-home strong small {
+  display: block;
+  font: 500 13px/1.5 var(--sans, sans-serif);
+  color: #fff1cf;
+}
 .yard-home strong {
   position: absolute;
   bottom: 0;
@@ -954,9 +959,14 @@
 }
 
 .yard-head { flex-wrap:wrap; }
+.yard-room-location {
+  display: inline-flex; gap: 7px; align-items: center;
+  font-size: 14px; font-weight: 650; color: var(--gold);
+}
+.yard-head + small { display: block; margin-top: 6px; }
 .yard-choice.yard-location { gap:2px; padding:3px; }
 .yard-choice.yard-location button { font-size:13px; padding:8px 10px; }
-.yard-location button:last-child[aria-pressed='true'] { color:#e4f3ff; background:#344c64; box-shadow:inset 0 0 0 1px #8fbbda55; }
+.yard-location button[data-location='winter'][aria-pressed='true'] { color:#e4f3ff; background:#344c64; box-shadow:inset 0 0 0 1px #8fbbda55; }
 .hero-copy .yard-location { display:flex; margin-top:7px; width:fit-content; }
 @media (max-width: 430px){
   .yard-choice.yard-location button { font-size:12px; padding:8px 6px; gap:4px; }
@@ -1472,4 +1482,22 @@
   .swap-offer button { padding: 7px 9px; font-size: 13px; }
   .chair-picker { font-size: 13px; gap: 12px; }
   .seat-picker.has-request { font-size: 11px; }
+}
+
+.yard-location button[data-location='train'][aria-pressed='true'] {
+  color: #ffe3b2; background: #663c2d; box-shadow: inset 0 0 0 1px #ffcf9266;
+}
+.yard-location small { font-size: 11px; font-variant-numeric: tabular-nums; }
+.yard-choice.yard-location { flex-wrap: wrap; max-width: 100%; }
+.yard-location button { flex: 1 1 auto; }
+.yard-location button:disabled { opacity: .57; cursor: default; }
+.chair-plan.is-train { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 360px; margin-inline: auto; }
+.is-train .chair-table { grid-area: 2 / 1 / 3 / 3; background: #684636; border-color: #b28959; }
+.is-train .chair-slot[data-place="1"] { grid-area: 3 / 2; }
+.is-train .chair-slot[data-place="2"] { grid-area: 3 / 1; }
+.is-train .chair-slot[data-place="3"] { grid-area: 1 / 1; }
+.is-train .chair-slot[data-place="4"] { grid-area: 1 / 2; }
+@media (max-width: 490px) {
+  .yard-choice.yard-location button { font-size: 12px; padding: 8px 4px; gap: 3px; }
+  .yard-location button:not([data-location='train']) svg { display: none; }
 }

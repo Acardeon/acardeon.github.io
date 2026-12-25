@@ -1,5 +1,5 @@
 import type { PokerMove } from './poker.js'
-import type { GestureInput, SeatGesture, Reaction, BotConfig, CardId, ChatMessage, GameCue, Profile, RoomSettings, RoomView } from './game.js'
+import type { YardLocation, GestureInput, SeatGesture, Reaction, BotConfig, CardId, ChatMessage, GameCue, Profile, RoomSettings, RoomView } from './game.js'
 
 export interface ActionMeta {
   id: string
@@ -12,6 +12,7 @@ export interface ClientCommands {
   'room:join': { code: string; password?: string; profile: Profile; spectate: boolean }
   'room:leave': Record<string, never>
   'room:sync': Record<string, never>
+  'room:location': { location: YardLocation }
   'room:settings': { settings: RoomSettings; password?: string | null }
   'room:lobby': Record<string, never>
   'room:addBot': { config?: BotConfig }

@@ -5,6 +5,8 @@ import {
   Cigarette,
   ThumbsUp,
   Beer,
+  Coffee,
+  TrainFront,
   Box,
   Grid2X2,
   LocateFixed,
@@ -13,7 +15,7 @@ import {
   Sun,
 } from 'lucide-react'
 import { useReducedMotion } from 'framer-motion'
-import { MODEL_NAMES, MODELS, RANK_TEXT, RU_RANK_TEXT, type ModelId, type RoomView, type YardAction } from '../../../../shared/game.js'
+import { YARD_LOCATIONS, MODEL_NAMES, MODELS, RANK_TEXT, RU_RANK_TEXT, type ModelId, type RoomView, type YardAction } from '../../../../shared/game.js'
 import { useLive } from '../../stores/live.js'
 import { useSettings, type YardLocation } from '../../stores/settings.js'
 import { request } from '../../services/realtime.js'
@@ -22,16 +24,26 @@ import { CardBack, CardFace, SuitMark } from '../CardFace.js'
 import { yardInputBlocked } from './keys.js'
 import { cast } from './seats.js'
 
-const yards = { summer: 'Двор под липой', winter: 'Зимний двор' }
-export function LocationChoice({ value, onChange }: { value: YardLocation; onChange: (value: YardLocation) => void }) {
+const yards = { summer: 'Двор под липой', winter: 'Зимний двор', train: 'Купе' }
+const icons = { summer: Sun, winter: Snowflake, train: TrainFront }
+
+function LocationChoice({ value, onChange, count, busy }: {
+  value: YardLocation
+  onChange: (value: YardLocation) => void
+  count?: number
+  busy?: boolean
+}) {
   return (
-    <div className="yard-choice yard-location" role="group" aria-label="Локация">
-      {(['summer', 'winter'] as const).map((key) => (
-        <button type="button" key={key} aria-pressed={key === value} onClick={() => onChange(key)}>
-          {key === 'summer' ? <Sun size={16} /> : <Snowflake size={16} />}
-          {yards[key]}
+    <div className="yard-choice yard-location" role="group" aria-label={count === undefined ? "Предпросмотр локации" : "Локация комнаты"}>
+      {YARD_LOCATIONS.map(key => {
+        const Icon = icons[key]
+        return <button type="button" key={key} data-location={key}
+          disabled={busy || (key === 'train' && (count ?? 0) > 4)}
+          title={key === 'train' ? 'В купе четыре места, включая ботов' : yards[key]}
+          aria-pressed={key === value} onClick={() => onChange(key)}>
+          <Icon size={16} />{yards[key]}{key === 'train' && <small>×4</small>}
         </button>
-      ))}
+      })}
     </div>
   )
 }
@@ -40,7 +52,7 @@ export function CurrentLocation() {
   return <LocationChoice value={location} onChange={(value) => patch({ location: value })} />
 }
 export function LocationTitle() {
-  return <strong>{useSettings((s) => yards[s.location])}</strong>
+  return <strong><small>Предпросмотр</small>{useSettings((s) => yards[s.location])}</strong>
 }
 export function SwitchView({ compact = false }: { compact?: boolean }) {
   const { yard, patch } = useSettings()
@@ -106,7 +118,7 @@ export function Portraits({
   )
 }
 
-function Ambience({ enabled }: { enabled: boolean }) {
+function Ambience({ enabled, train }: { enabled: boolean; train: boolean }) {
   const prefs = useSettings()
   const ref = useRef<HTMLAudioElement>(null)
   useEffect(() => {
@@ -120,15 +132,17 @@ function Ambience({ enabled }: { enabled: boolean }) {
       void audio.play().catch(() => {})
     }
     sync()
+    document.addEventListener('keydown', sync)
     document.addEventListener('pointerdown', sync)
     document.addEventListener('visibilitychange', sync)
     return () => {
+      document.removeEventListener('keydown', sync)
       document.removeEventListener('pointerdown', sync)
       document.removeEventListener('visibilitychange', sync)
       audio.pause()
     }
   }, [enabled, prefs.ambience, prefs.sound, prefs.volume])
-  return <audio loop preload="none" ref={ref} src={import.meta.env.BASE_URL + 'yard/linden.mp3'} />
+  return <audio loop preload="none" ref={ref} src={import.meta.env.BASE_URL + (train ? 'yard/rails.mp3' : 'yard/linden.mp3')} />
 }
 
 function MiddleFinger() {
@@ -147,7 +161,7 @@ const gestures = [
   { kind: 'middle', label: 'Средний палец', icon: MiddleFinger },
 ] as const
 
-function GestureMenu({ perform, onOpen }: { perform: (kind: YardAction) => void; onOpen: () => void }) {
+function GestureMenu({ train, perform, onOpen }: { train: boolean; perform: (kind: YardAction) => void; onOpen: () => void }) {
   const [open, setOpen] = useState(false)
   const keyboard = useSettings((s) => s.yardControls === 'free')
   const menu = useRef<HTMLDivElement>(null)
@@ -215,19 +229,24 @@ function GestureMenu({ perform, onOpen }: { perform: (kind: YardAction) => void;
       </button>
       {open && (
         <div role="group" aria-label="Выбрать анимацию" className="yard-gesture-list">
-          {gestures.map(({ kind, label, icon: Icon }, i) => (
+          {gestures.map(({ kind, label, icon }, i) => {
+            const tea = train && kind === 'beer'
+            const Icon = tea ? Coffee : icon
+            const text = tea ? 'Выпить чай' : label
+            return (
             <button
               type="button"
               key={kind}
-              aria-label={label}
+              aria-label={text}
               aria-keyshortcuts={String(i + 1)}
               onClick={() => choose(kind)}
             >
               <Icon />
               <kbd>{i + 1}</kbd>
-              <span>{label}</span>
+              <span>{text}</span>
             </button>
-          ))}
+            )
+          })}
         </div>
       )}
     </div>
@@ -258,12 +277,14 @@ export function YardCanvas({
     : members.length
       ? skins
       : ([prefs.profile.model ?? 'M03', prefs.profile.model === 'M01' ? 'M05' : 'M01'] as ModelId[])
+  const location = room ? room.location ?? 'summer' : prefs.location
+  const train = location === 'train'
   const data: StageState = {
     results,
     landings,
     models,
     lobby,
-    location: prefs.location,
+    location,
     self,
     game,
     batch: useLive((s) => s.batch),
@@ -275,7 +296,7 @@ export function YardCanvas({
     latest.current = data
     runtime.current?.update(data)
   })
-  const appearance = (lobby ? 'lobby' : models.join()) + prefs.russianRanks + prefs.back + prefs.scale + prefs.location
+  const appearance = (lobby ? 'lobby' : models.join()) + prefs.russianRanks + prefs.back + prefs.scale + location
   useLayoutEffect(() => {
     let canceled = false
     const failed = () => {
@@ -294,7 +315,6 @@ export function YardCanvas({
       runtime.current = null
     }
   }, [appearance, self, game?.id])
-  const next = prefs.location === 'summer' ? 'winter' : 'summer'
   const [help, setHelp] = useState(false)
   const [inspect, setInspect] = useState<string>()
   const pair = game?.table.find((pair) => pair.attack.id === inspect)
@@ -353,8 +373,8 @@ export function YardCanvas({
         key={appearance}
         className="yard-canvas"
         ref={canvas}
-        aria-label={yards[prefs.location]}
-        data-location={prefs.location}
+        aria-label={yards[location]}
+        data-location={location}
       />
       {game && (
         <>
@@ -407,11 +427,11 @@ export function YardCanvas({
               {pair.defense && <CardFace card={pair.defense} />}
             </div>
           )}
-          <Ambience enabled={!!room?.settings.sound && prefs.location === 'summer'} />
+          <Ambience key={location} train={train} enabled={!!room?.settings.sound && location !== 'winter'} />
           {game.players.some((p) => p.id === self && !p.technical) &&
             data.connected &&
             !['FINISHED', 'PAUSED', 'DEALING'].includes(game.phase) && (
-              <GestureMenu
+              <GestureMenu train={train}
                 onOpen={() => {
                   setHelp(false)
                   runtime.current?.release()
@@ -420,14 +440,6 @@ export function YardCanvas({
               />
             )}
           <div className="yard-view-tools">
-            <button
-              type="button"
-              aria-label={'Сменить локацию · ' + yards[next]}
-              title={yards[next]}
-              onClick={() => prefs.patch({ location: next })}
-            >
-              {next === 'winter' ? <Snowflake /> : <Sun />}
-            </button>
             <button type="button" aria-label="Управление обзором" aria-expanded={help} onClick={() => setHelp(!help)}>
               <HelpCircle />
             </button>
@@ -453,7 +465,7 @@ export function YardCanvas({
                 </>
               ) : (
                 <>
-                  <span>Ведите пальцем по двору или мышью с зажатой правой кнопкой.</span>
+                  <span>Ведите пальцем по экрану или мышью с зажатой правой кнопкой.</span>
                   <span>Карты выбираются левой кнопкой. Пробел возвращает взгляд на стол.</span>
                   <span>V включает свободный взгляд. Esc или клик освобождает курсор.</span>
                 </>
@@ -476,6 +488,18 @@ export function YardLobby({ room, self }: { room: RoomView; self: string }) {
   const [busy, setBusy] = useState(false)
   const players = room.members.filter((m) => m.seat === 'player')
   const me = players.findIndex((p) => p.id === self)
+  const location = room.location ?? 'summer'
+  const Icon = icons[location]
+  const canChoose = room.hostId === self && !room.game
+  async function changeLocation(next: YardLocation) {
+    if (busy || next === location || !canChoose) return
+    setBusy(true)
+    try {
+      await request('room:location', { location: next })
+    } finally {
+      setBusy(false)
+    }
+  }
   async function pick(model: ModelId) {
     if (busy || me < 0) return
     const { name, avatar } = players[me]
@@ -498,8 +522,17 @@ export function YardLobby({ room, self }: { room: RoomView; self: string }) {
       <div>
         <div className="yard-head">
           <SwitchView />
-          {prefs.yard && <CurrentLocation />}
+          {canChoose ? (
+            <LocationChoice value={location} onChange={changeLocation} count={players.length} busy={busy} />
+          ) : (
+            <span className="yard-room-location" aria-live="polite">
+              <Icon size={17} /> {yards[location]}{location === 'train' && ' ×4'}
+            </span>
+          )}
         </div>
+        {canChoose && players.length > 4 && (
+          <small className="muted">Чтобы выбрать купе, оставьте за столом не больше четырёх игроков.</small>
+        )}
         {prefs.yard && me >= 0 && <Portraits id={cast(players)[me]} select={pick} disabled={busy} />}
       </div>
     </section>

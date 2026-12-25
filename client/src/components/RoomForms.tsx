@@ -72,6 +72,7 @@ export function RoomForm({ room, done, mode = 'durak' }: { room?: RoomView; done
   const titles={frontier:'Квизарион',checkers:'Русские шашки',blackjack:'Блэкджек',durak:DEFAULT_ROOM.name,holdem:DEFAULT_ROOM.name}
   const [settings, setSettings] = useState<RoomSettings>(room?.settings ?? { ...DEFAULT_ROOM, mode, name:titles[mode],
     ...(mode==='checkers'&&{maxPlayers:2}), ...(mode === 'frontier' && {maxPlayers: 3, turnSeconds: 15 }) })
+  const train = room?.location === 'train' && (settings.mode ?? 'durak') === 'durak'
   const quiz = settings.mode === 'frontier'
   const blackjack=settings.mode==='blackjack'
   const checkers=settings.mode==='checkers'
@@ -113,6 +114,7 @@ export function RoomForm({ room, done, mode = 'durak' }: { room?: RoomView; done
       ...settings, mode,
       name: Object.values(titles).includes(settings.name) ? titles[mode] : settings.name,
       ...(mode==='checkers'&&{maxPlayers:2}),
+      ...(mode==='durak' && room?.location==='train' && {maxPlayers:4}),
       ...(mode!=='frontier' && mode!=='durak' && ![0,15,30,60,120].includes(settings.turnSeconds) && {turnSeconds:0 as const}),
       ...(mode === 'frontier' && { maxPlayers: 3, turnSeconds: settings.turnSeconds || 15 }),
       deckSize: mode === 'holdem' || mode==='blackjack' ? 52 : settings.deckSize,
@@ -122,9 +124,9 @@ export function RoomForm({ room, done, mode = 'durak' }: { room?: RoomView; done
       <label className="field"><span>Название комнаты</span><input value={settings.name} onChange={event => change('name', event.target.value)} required minLength={2} maxLength={40} /></label>
       {!room && <label className="field"><span>Имя создателя</span><input value={name} onChange={event => setName(event.target.value)} required minLength={2} maxLength={24} /></label>}
       {requirePassword && <Password password={password} onChange={setPassword} required={mustEnterPassword} changing={room?.passwordRequired} />}
-      <label className="field"><span>{quiz ? 'Участники' : 'Мест за столом'}</span><select disabled={quiz||checkers} value={settings.maxPlayers}
+      <label className="field"><span>{quiz ? 'Участники' : 'Мест за столом'}</span><select disabled={quiz||checkers||train} value={settings.maxPlayers}
         onChange={event => change('maxPlayers', Number(event.target.value))}>
-        {[2, 3, 4, 5, 6].map(count => <option key={count} value={count}>{count}</option>)}
+        {(train ? [4] : [2, 3, 4, 5, 6]).map(count => <option key={count} value={count}>{count}</option>)}
       </select></label>
       {quiz||checkers ? null : poker||blackjack ? <label className="field"><span>Стартовый стек</span><select value={settings.stack ?? 2000}
         onChange={event => change('stack', Number(event.target.value) as RoomSettings['stack'])}>

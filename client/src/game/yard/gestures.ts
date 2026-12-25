@@ -20,6 +20,7 @@ import {
   type PerspectiveCamera,
 } from 'three'
 import { GESTURE_MS, PUFFS_PER_CIGARETTE, type SeatGesture } from '../../../../shared/game.js'
+import { teaGlass } from './tea.js'
 import { Blocks, clamp, rad } from './mesh.js'
 import { step, type WristPose } from './throw.js'
 
@@ -37,9 +38,12 @@ const rotate = (pitch: number, yaw: number, roll = 0) =>
 
 // Sample absolute time so a delayed packet, a newly opened 3D view and a
 // returning spectator all enter the same phase without replaying the action.
-export function actionFrame(event: SeatGesture | undefined, now: number, enabled: boolean) {
+export function actionFrame(event: SeatGesture | undefined, now: number, enabled: boolean, train = false) {
   const t = !event || event.cancelled ? 1 : clamp((now - event.started) / GESTURE_MS[event.kind], 0, 1)
-  const kind = enabled && t < 1 ? event?.kind : undefined
+  // Both drinks use the same timed room event. The room determines the prop.
+  const action = enabled && t < 1 ? event?.kind : undefined
+  const kind = train && action === 'beer' ? 'tea' : action
+  const tea = kind === 'tea'
   const beer = kind === 'beer'
   const puff = event?.kind === 'smoke' && !event.cancelled
   const used = (event?.puffs ?? 0) - (puff ? 1 - step(0.39, 0.625, t) : 0)
@@ -49,8 +53,8 @@ export function actionFrame(event: SeatGesture | undefined, now: number, enabled
     used,
     show: kind === 'like' ? ease(t, 0, 0.095, 0.915, 1) : kind ? ease(t, 0, 0.19, 0.83, 1) : 0,
     lean: beer ? ease(t, 0, 0.18, 0.23, 0.405) : 0,
-    drink: beer ? ease(t, 0.252, 0.403, 0.68, 0.794) : 0,
-    sip: beer ? ease(t, 0.435, 0.54, 0.625, 0.735) : 0,
+    drink: tea ? ease(t, 0.21, 0.39, 0.668, 0.837) : beer ? ease(t, 0.252, 0.403, 0.68, 0.794) : 0,
+    sip: tea ? 0.41 * ease(t, 0.408, 0.514, 0.603, 0.718) : beer ? ease(t, 0.435, 0.54, 0.625, 0.735) : 0,
     toss: beer ? ease(t, 0.717, 0.807, 0.843, 1) : 0,
     smokeLift: kind === 'smoke' ? ease(t, 0.182, 0.371, 0.668, 0.839) : 0,
     drag: kind === 'smoke' ? ease(t, 0.371, 0.431, 0.594, 0.668) : 0,
@@ -58,10 +62,27 @@ export function actionFrame(event: SeatGesture | undefined, now: number, enabled
 }
 type Frame = ReturnType<typeof actionFrame>
 
+// Looking down brings the head forward. Fade out the backward movement
+// of a puff so the hand holding the fan stays ahead of the chest.
+export function eyeAdvance(pitch: number, frame: Frame) {
+  const forward = 0.134 * clamp((-pitch - 28) / 37, 0, 1)
+  const puff = 0.058 * frame.smokeLift * step(-42, -22, pitch)
+  return forward + 0.074 * frame.lean - puff
+}
+
 type Direction = Pick<SeatGesture, 'yaw' | 'pitch'>
 // The player can look around throughout the gesture. Use the neck's
 // range of motion for the avatar, without restricting the view camera.
 export function gestureLook(head: Direction & { roll: number }, f: Frame) {
+  if (f.kind === 'tea') {
+    // Look over the rim when sipping. The spectator sees the neck follow
+    // only part of a free camera turn while the cup touches the lips.
+    return {
+      yaw: head.yaw * (1 - 0.91 * f.drink),
+      pitch: head.pitch * (1 - f.drink) + 17 * f.sip,
+      roll: head.roll * (1 - f.drink),
+    }
+  }
   if (f.kind !== 'beer' && f.kind !== 'smoke') return head
   return {
     yaw: clamp(head.yaw * (1 - 0.65 * f.lean - 0.4 * f.toss) + 49 * f.lean + 36 * f.toss, -105, 105),
@@ -77,7 +98,10 @@ export function raisedHand(view: Direction, t: number, kind: 'like' | 'middle'):
   const pitch = clamp((view.pitch - 8.5) * rad, -1.24, 0.57)
   // When reaching across the body lift the forearm clear of the left packet.
   const forward = 0.353 * Math.cos(pitch)
-  const position = new Vector3(middle ? -0.105 : -0.083, 1.116 + 0.288 * Math.sin(pitch), forward).applyAxisAngle(up, yaw)
+  const position = new Vector3(middle ? -0.105 : -0.083, 1.116 + 0.197 * Math.sin(pitch), forward).applyAxisAngle(
+    up,
+    yaw
+  )
   position.z = Math.max(0.346, position.z)
   if (middle) position.y -= 0.028
   position.y += 0.077 * Math.sin(a * Math.PI) * step(0, 0.27, yaw)
@@ -340,10 +364,11 @@ function cigarette(root: Group, lite: boolean) {
   return { stick, burn }
 }
 
-export type Bench = { x: number; z: number; yaw: number; angle: number }
+export type Bench = { x: number; z: number; yaw: number; angle: number; train?: boolean }
 export function trayPosition(point: Bench) {
   // Align to the straight table edge, including the two seats on a shared bench.
   const offset = point.x * Math.cos(point.angle) - point.z * Math.sin(point.angle)
+  if (point.train) return new Vector3(-0.276, 0.7577, offset > 0 ? 0.414 : 0.563)
   const lateral = offset > 0.2 ? 0.394 : offset < -0.2 ? -0.109 : 0.161
   const pos = new Vector3(lateral, 0.7577, 0.568).applyAxisAngle(up, point.angle)
   return pos.sub(new Vector3(point.x, 0, point.z)).applyAxisAngle(up, -point.yaw - Math.PI)
@@ -356,13 +381,31 @@ export function seatProps(point: Bench, lite: boolean) {
   const tray = trayPosition(point)
   const stand = tableThings(root, tray)
   stand.scale.setScalar(0.82)
-  stand.rotation.y = point.angle - point.yaw
+  stand.rotation.y = point.train ? 0.09 : point.angle - point.yaw
   const butts = trayButts(root, stand)
   const { stick, burn } = cigarette(root, lite)
-  const bottle = glass()
-  root.add(bottle)
-  const home = new Vector3(0.009, 0.025, -0.052).applyQuaternion(stand.quaternion).add(tray)
-  const rest = rotate(0.028, stand.rotation.y - 0.17, -0.88)
+  const bottle = point.train ? null : glass()
+  if (bottle) root.add(bottle)
+  const tea = point.train ? teaGlass(lite) : null
+  const cupHome = new Vector3(-0.477, 0.8967, tray.z < 0.5 ? 0.466 : 0.603)
+  if (tea) {
+    tea.pose(cupHome, 1)
+    root.add(tea.cup, tea.shadow)
+  }
+  const vapor = tea ? mist() : null
+  const steam = tea
+    ? Array.from({ length: lite ? 3 : 6 }, () => {
+        const wisp = new Sprite(
+          new SpriteMaterial({ map: vapor, color: 0xfff0d7, transparent: true, depthWrite: false })
+        )
+        root.add(wisp)
+        return wisp
+      })
+    : []
+  // Lay the filter towards the player, including the longer reach in the train.
+  const trayYaw = point.train ? -0.98 : stand.rotation.y
+  const home = new Vector3(0.009, 0.025, -0.052).applyAxisAngle(up, trayYaw).add(tray)
+  const rest = rotate(0.028, trayYaw - 0.32, -0.74)
   function pose(
     event: SeatGesture | undefined,
     frame: Frame,
@@ -375,12 +418,15 @@ export function seatProps(point: Bench, lite: boolean) {
     const { t, kind, lean, sip } = frame
     stick.position.copy(home)
     stick.quaternion.copy(rest)
-    bottle.visible = false
+    if (bottle) bottle.visible = false
+    if (tea && kind !== 'tea') tea.pose(cupHome, 1)
     let wrist: WristPose | undefined
     const lips = () => {
       if (!head) return new Vector3(0, 1.123, 0.111)
       const mouth = head.getObjectByName('Lips')
-      return root.worldToLocal(mouth ? mouth.getWorldPosition(new Vector3()) : head.localToWorld(new Vector3(0, -0.066, 0.101)))
+      return root.worldToLocal(
+        mouth ? mouth.getWorldPosition(new Vector3()) : head.localToWorld(new Vector3(0, -0.066, 0.101))
+      )
     }
     const relative = (part: Object3D) =>
       root.getWorldQuaternion(new Quaternion()).invert().multiply(part.getWorldQuaternion(new Quaternion()))
@@ -388,7 +434,7 @@ export function seatProps(point: Bench, lite: boolean) {
       const lift = frame.smokeLift
       const arc = Math.sin(lift * Math.PI)
       const target = lips()
-      let direction = rotate(0.02, 0.31, -0.39)
+      let direction = rotate(0.02, 0.31)
       if (camera) {
         // Keep the filter just inside the bottom of the view as the camera breathes.
         const depth = 0.15
@@ -400,14 +446,23 @@ export function seatProps(point: Bench, lite: boolean) {
         target.z = Math.max(0.102, target.z)
         // The camera looks along -Z, the seated character along +Z.
         const angle = new Euler().setFromQuaternion(relative(camera).multiply(halfTurn), 'YXZ')
-        direction = rotate(clamp(angle.x, -0.68, 0.85), clamp(angle.y, -0.95, 0.95), angle.z)
-          .multiply(rotate(-0.15, Math.min(0.86, camera.aspect * 1.15), 0.46))
+        direction = rotate(clamp(angle.x, -0.68, 0.85), clamp(angle.y, -0.95, 0.95), angle.z).multiply(
+          rotate(-0.15, Math.min(0.86, camera.aspect * 1.15))
+        )
       } else if (head) {
         direction.premultiply(relative(head))
       }
+      // Keep the hand on the outside of the filter when looking over
+      // either shoulder. Rotate the whole grip, preserving lip contact.
+      const tilt = new Euler().setFromQuaternion(direction, 'YXZ')
+      direction = rotate(
+        clamp(tilt.x + (camera ? 0.11 : 0), -0.42, 0.6),
+        camera ? clamp(tilt.y, -0.74, 0.23) : clamp(tilt.y, -0.16, 0.97),
+        camera ? 0.56 : 0.19 + 0.35 * step(0, 0.9, tilt.y)
+      )
       stick.position.lerp(target, lift)
       stick.position.x -= 0.081 * arc
-      stick.position.z += (camera ? 0.102 : 0.146) * arc
+      stick.position.z += (point.train ? 0.084 : camera ? 0.102 : 0.146) * arc
       stick.position.y += (camera ? 0.022 : 0.084) * arc
       stick.quaternion.slerp(direction, lift)
       wrist = holding(
@@ -420,7 +475,19 @@ export function seatProps(point: Bench, lite: boolean) {
     } else if ((kind === 'like' || kind === 'middle') && event) {
       // Start direction is a fallback until the first head update arrives.
       wrist = raisedHand(view ?? event, t, kind)
-    } else if (kind === 'beer') {
+    } else if (kind === 'tea' && tea) {
+      const face = head ? new Euler().setFromQuaternion(relative(head), 'YXZ') : undefined
+      const turn = rotate(
+        clamp(face?.x ?? -((view?.pitch ?? -17) + 17) * rad, -0.22, 0.09),
+        clamp(face?.y ?? -(view?.yaw ?? 0) * rad, -0.35, 0.39)
+      )
+      const mouth = lips()
+      if (camera) {
+        const eye = root.worldToLocal(camera.getWorldPosition(new Vector3()))
+        mouth.set(0, -0.076, 0.136).applyQuaternion(turn).add(eye)
+      }
+      wrist = tea.pose(cupHome, t, mouth, turn)
+    } else if (kind === 'beer' && bottle) {
       const lift = step(0.207, 0.439, t)
       const out = step(0.665, 0.794, t)
       const draw = step(0.197, 0.331, t)
@@ -472,6 +539,17 @@ export function seatProps(point: Bench, lite: boolean) {
         bottle.visible = center.y > -0.12
       }
     }
+    if (tea)
+      steam.forEach((s, i) => {
+        s.visible = animated && !frame.drink
+        if (!s.visible) return
+        const u = (time * 0.62 + i / steam.length + point.x + 1) % 1
+        s.position.copy(tea.cup.position)
+        s.position.y += 0.011 + u * 0.113
+        s.position.x += 0.017 * Math.sin(u * 5 + time * 2.35)
+        s.scale.set(0.025 + 0.031 * u, 0.056 + 0.042 * u, 1)
+        s.material.opacity = 0.103 * (1 - u)
+      })
     const previous = event?.butts ?? 0
     const finished = frame.used >= PUFFS_PER_CIGARETTE
     const drop = kind === 'smoke' ? step(0.852, 0.934, t) : 1
