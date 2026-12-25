@@ -25,6 +25,15 @@ export type Avatar = AvatarIcon | Photo
 
 export const MODELS = ['M01', 'M02', 'M03', 'M04', 'M05', 'M06'] as const
 export type ModelId = typeof MODELS[number]
+export const MODEL_NAMES: Record<ModelId, string> = {
+  M01: 'Вова Адидас', M02: 'Вован', M03: 'Кащей',
+  M04: 'Комментатор', M05: 'Свидетель', M06: 'Скуфьин',
+}
+
+export function assignModels(players: Pick<Profile, 'model'>[]): ModelId[] {
+  const available = MODELS.filter(id => !players.some(p => p.model === id))
+  return players.map((p, i) => p.model ?? available.shift() ?? MODELS[i])
+}
 
 export interface Profile {
   model?: ModelId
@@ -114,7 +123,7 @@ export type Phase =
   | 'ROUND_RESOLUTION' | 'DRAWING' | 'PAUSED' | 'FINISHED'
 export type LivePhase = 'DEALING' | 'ATTACK' | 'DEFENSE' | 'TAKING' | 'ROUND_RESOLUTION'
 // Gestures run on the room clock, regardless of each viewer's card speed.
-export const GESTURE_MS = { smoke: 4600, like: 2400, beer: 5400 } as const
+export const GESTURE_MS = { smoke: 4600, like: 4800, beer: 5400 } as const
 export const PUFFS_PER_CIGARETTE = 6
 export type YardAction = keyof typeof GESTURE_MS
 export interface GestureInput { gameId: string; kind: YardAction; yaw: number; pitch: number }
@@ -171,13 +180,18 @@ export interface PlayerResult extends Profile, PlayerStats {
 export interface GameResult {
   reason: 'fool' | 'draw' | 'technical' | 'aborted'
   foolId: string | null
+  /** Public sixes from the final attack, in table order. */
+  epaulettes?: { playerId: string; firstSlot: number; cards: Card[] }
   durationMs: number
   rounds: number
   players: PlayerResult[]
 }
 
 export interface RoomMember extends Profile {
+  /** Fixed clockwise place in the courtyard. Unset for automatic seating. */
+  chair?: number
   config?: BotConfig
+  customBotName?: true
   id: string
   bot?: true
   seat: 'player' | 'spectator'
@@ -186,11 +200,20 @@ export interface RoomMember extends Profile {
   points: number
 }
 
+// Six physical places, independently of the room's limit on participants.
+// Until the first choice, project the compact arrangement onto these places.
+export const YARD_PLACES = 6
+const autoPlaces = [[], [0], [0, 3], [0, 2, 3], [0, 2, 3, 5], [0, 1, 2, 3, 5], [0, 1, 2, 3, 4, 5]]
+export function yardChairs(players: Pick<RoomMember, 'chair'>[]): number[] {
+  return players.map((player, i) => player.chair ?? autoPlaces[players.length][i])
+}
+
 export function cheaters(members: RoomMember[]): string[] {
   return members.filter(m => m.bot && m.config?.style === 'cheater').map(m => m.id).sort()
 }
 
 export interface GamePlayerView extends Profile {
+  chair?: number
   id: string
   bot?: true
   cards: number

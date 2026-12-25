@@ -21,6 +21,7 @@ export interface ClientCommands {
   'poker:move': ActionMeta & { move: PokerMove }
   'poker:end': ActionMeta
   'player:profile': Profile
+  'player:seat': { chair: number; swapBotId?: string }
   'player:ready': { ready: boolean; acceptCheaters?: string[] }
   'player:kick': { playerId: string }
   'player:transfer': { playerId: string }

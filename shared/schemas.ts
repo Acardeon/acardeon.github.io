@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { MODELS, QUIZ_TOPICS, BOT_DELAYS, EMOTIONS, PROJECTILES, BOT_STYLES, BOT_LEVELS, AVATARS, PHOTO_PATTERN, ROOM_CODE_PATTERN } from './game.js'
+import { YARD_PLACES, MODELS, QUIZ_TOPICS, BOT_DELAYS, EMOTIONS, PROJECTILES, BOT_STYLES, BOT_LEVELS, AVATARS, PHOTO_PATTERN, ROOM_CODE_PATTERN } from './game.js'
 import type { ClientCommands, Command } from './protocol.js'
 
 const containsControl = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u
@@ -88,6 +88,7 @@ export const schemas = {
   ]) }),
   'poker:end': z.strictObject(action),
   'player:profile': profileSchema,
+  'player:seat': z.strictObject({ chair: z.number().int().min(0).lt(YARD_PLACES), swapBotId: playerId.optional() }),
   'player:ready': ready,
   'player:kick': z.strictObject({ playerId }),
   'player:transfer': z.strictObject({ playerId }),
