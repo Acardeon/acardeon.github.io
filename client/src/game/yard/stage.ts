@@ -1,11 +1,11 @@
-import { Group, Mesh, Points, Sprite, PerspectiveCamera, Vector3, WebGLRenderer, type Object3D } from 'three'
+import { Group, InstancedMesh, Mesh, Points, Sprite, PerspectiveCamera, Vector3, WebGLRenderer, type Object3D } from 'three'
 import { PROOF_MS, type GameView, type ModelId, type YardAction } from '../../../../shared/game.js'
 import { useLive } from '../../stores/live.js'
 import { useSettings, type YardLocation } from '../../stores/settings.js'
 import { readPose, readGesture, sendGesture } from '../../services/realtime.js'
 import { deck3D, type Batch } from './cards.js'
 import type { Landings } from '../landings.js'
-import { actionFrame, seatProps } from './gestures.js'
+import { actionFrame, gestureLook, seatProps } from './gestures.js'
 import { drawFinale, finale } from './finale.js'
 import { botGaze, follow } from './interpolate.js'
 import { controls } from './look.js'
@@ -32,6 +32,7 @@ export interface StageState {
 function disposeTree(root: Object3D) {
   root.traverse((node) => {
     if (node instanceof Mesh || node instanceof Points || node instanceof Sprite) {
+      if (node instanceof InstancedMesh) node.dispose()
       if (!(node instanceof Sprite)) node.geometry.dispose()
       node.material.map?.dispose()
       node.material.dispose()
@@ -87,8 +88,9 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
   scene.add(camera, hands)
   if (cards?.fan) hands.add(cards.fan.root)
   const left = myIndex < 0 ? null : forearm(models[myIndex], 1, lite)
-  const right = myIndex < 0 ? null : restingRightArm(models[myIndex], lite)
-  const body = myIndex < 0 ? null : seatedBody(models[myIndex], lite, Math.hypot(origin.x, origin.z))
+  const distance = Math.hypot(origin.x, origin.z)
+  const right = myIndex < 0 ? null : restingRightArm(models[myIndex], lite, distance)
+  const body = myIndex < 0 ? null : seatedBody(models[myIndex], lite, distance)
   if (body) {
     body.root.rotation.y = origin.yaw
     scene.add(body.root)
@@ -214,7 +216,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
         camera.lookAt(0, 0.716, 0)
       }
     } else {
-      const { yaw, pitch, roll } = look.facing
+      const { yaw, pitch } = look.facing
       const { lean, sip, toss } = local
       const down = spectator ? 0 : clamp((-pitch - 42) / 23, 0, 1)
       const rightShift = 0.148 * lean,
@@ -231,7 +233,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
           0.091 * local.smokeLift +
           0.181 * toss,
         origin.yaw - yaw * rad - 1.03 * lean - 0.7 * toss,
-        (useSettings.getState().horizon ? (roll * rad * 3) / 14 : 0) - 0.16 * lean + 0.055 * toss,
+        -0.16 * lean + 0.055 * toss,
         'YXZ'
       )
     }
@@ -262,7 +264,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
           if (i >= 0) {
             const audience = cards.sixes.length ? { actors: cast(), viewer: myIndex, winter } : undefined
             const fool = audience?.actors[i] ?? actors[i]?.actor ?? (replacement ??= seatedActor(i))
-            ending = finale(camera, fool, i === myIndex, now, speed, cards.sixes, audience)
+            ending = finale(camera, fool, i === myIndex, now, speed, cards.sixes, audience, cards.finalHand(next.game, i))
           }
         }
       }
@@ -357,14 +359,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
           const { reach, sweep } = cardReach(id, now)
           const event = readGesture(id)
           const f = actionFrame(event, roomTime, enabled && !cards.throws.has(id))
-          const center = f.kind === 'smoke' || f.kind === 'beer' ? f.show : 0
-          const tilt = center
-            ? {
-                yaw: clamp(head.yaw + 49 * f.lean + 36 * f.toss, -105, 105),
-                pitch: clamp(head.pitch - 32 * f.lean + 19 * f.sip + 5 * f.smokeLift, -65, 60),
-                roll: head.roll + 5 * f.lean,
-              }
-            : head
+          const tilt = gestureLook(head, f)
           const present = actor === opener ? focus : 0
           actor.pose(
             present ? {
@@ -380,7 +375,8 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
             sweep,
             f.lean,
             f.show,
-            f.smokeLift
+            f.smokeLift,
+            f.drink
           )
           const wrist = props[i].pose(event, f, roomTime / 1000, enabled, actor.head, remote ? head : undefined)
           if (wrist) actor.play(wrist)
@@ -406,7 +402,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
         if (right) {
           const seat = props[myIndex]
           const pose = seat.pose(personal, local, roomTime / 1000, enabled, undefined, look.facing, camera)
-          right.pose(motion ?? seat.world(pose))
+          right.pose(motion ?? seat.world(pose), local.lean)
         }
         let elbow: Vector3 | undefined
         if (left && cards.fan) {

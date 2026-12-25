@@ -13,7 +13,7 @@ import { Avatar } from './components/Avatar.js'
 import { Modal } from './components/Modal.js'
 import { JoinForm, RoomForm } from './components/RoomForms.js'
 import { Rules } from './components/Rules.js'
-import { SettingsPanel } from './components/SettingsPanel.js'
+import { SettingsPanel, SettingsRoomCode } from './components/SettingsPanel.js'
 import { finaleTime } from './game/yard/seats.js'
 import { Board } from './game/Board.js'
 import { SuitMark } from './game/CardFace.js'
@@ -195,6 +195,7 @@ export function App() {
 
       {visibleModal && <Modal key={visibleModal} title={title[visibleModal]} onClose={dismiss}>
         {unavailable && <Offline />}
+        {room && (modal === 'settings' || modal === 'roomSettings') && <SettingsRoomCode key={room.code} code={room.code} />}
         {modal === 'fairness' && room && <Fairness key={(game?.id??'')+'-'+room.poker?.round} room={room} status={auditStatus}/>}
         {modal === 'exit' && <div className="dialog-form leave-confirmation">
           <p>{room?.members.filter(m=>m.seat==='player'&&!m.bot).length===1?'Партия с ботами завершится.':room?.frontier?'Ваше место займёт бот.':'Вы покинете текущую партию и комнату.'}</p>
@@ -208,16 +209,18 @@ export function App() {
         {modal === 'roomSettings' && room && <RoomForm done={dismiss} room={room} />}
       </Modal>}
 
-      <AnimatePresence>
-        {unavailable && !visibleModal && <motion.div className="toast toast--offline" role="status"
-          initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-          <Offline />
-        </motion.div>}
-        {message && <motion.div className="toast" role="status" key={messageId}
-          initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-          <Wifi size={17} /> {message}
-        </motion.div>}
-      </AnimatePresence>
+      <div className="toast-stack">
+        <AnimatePresence>
+          {unavailable && !visibleModal && <motion.div className="toast toast--offline" role="status"
+            initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+            <Offline />
+          </motion.div>}
+          {message && <motion.div className="toast" role="status" key={messageId}
+            initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+            <Wifi size={17} /> {message}
+          </motion.div>}
+        </AnimatePresence>
+      </div>
     </div>
   </MotionConfig>
 }

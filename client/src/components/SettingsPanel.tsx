@@ -2,7 +2,7 @@ import { Portraits, LocationChoice } from '../game/yard/Yard.js'
 import { makePortrait, uploadPortrait } from '../services/photo.js'
 import type { Preview } from '../services/photo.js'
 import { useEffect, useRef, useState } from 'react'
-import { LogOut, Maximize, Save, Send, Upload, Volume2 } from 'lucide-react'
+import { Check, Copy, LogOut, Maximize, Save, Send, Upload, Volume2 } from 'lucide-react'
 import { AVATARS, MIN_ANIMATION_SPEED } from '../../../shared/game.js'
 import type { RoomView } from '../../../shared/game.js'
 import { profileSchema } from '../../../shared/schemas.js'
@@ -12,7 +12,7 @@ import { Toggle } from './RoomForms.js'
 import { useSettings } from '../stores/settings.js'
 import type { BackDesign, Preferences, SortMode, TableDesign } from '../stores/settings.js'
 import { useLive } from '../stores/live.js'
-import { actionMeta, logoutTelegram, request } from '../services/realtime.js'
+import { actionMeta, copyText, logoutTelegram, request } from '../services/realtime.js'
 import { unlockAudio } from '../services/audio.js'
 import { CardBack } from '../game/CardFace.js'
 
@@ -63,6 +63,23 @@ export function LeaveGame({ room, self, disabled, done }: {
   </>
 }
 
+export function SettingsRoomCode({ code }: { code: string }) {
+  const [message, setMessage] = useState('')
+  useEffect(() => {
+    if (!message) return
+    const timer = window.setTimeout(() => setMessage(''), 2500)
+    return () => window.clearTimeout(timer)
+  }, [message])
+  return <div className="settings-room-code">
+    <span role="status">{message || 'Код комнаты'}</span>
+    <code>{code}</code>
+    <button type="button" className="icon-button" aria-label="Скопировать код комнаты" title="Скопировать код комнаты"
+      onClick={async () => setMessage(await copyText(code) ? 'Код скопирован' : 'Выделите код вручную')}>
+      {message === 'Код скопирован' ? <Check size={18} /> : <Copy size={18} />}
+    </button>
+  </div>
+}
+
 export function SettingsPanel({ done, phoneLayout }: { done: () => void; phoneLayout: boolean }) {
   const saved = useSettings()
   const room = useLive(state => state.room)
@@ -70,7 +87,7 @@ export function SettingsPanel({ done, phoneLayout }: { done: () => void; phoneLa
   const game = room?.game ?? room?.poker ?? room?.frontier ?? room?.club
   const signedIn = useLive(state => state.session?.mode === 'telegram' && Boolean(state.playerId))
   const [draft, setDraft] = useState<Preferences>(() => ({
-    yard:saved.yard, yardControls:saved.yardControls, location:saved.location, horizon:saved.horizon, ambience:saved.ambience, yardHints:saved.yardHints,
+    yard:saved.yard, yardControls:saved.yardControls, location:saved.location, ambience:saved.ambience, yardHints:saved.yardHints,
     cameraSensitivity: saved.cameraSensitivity,
     profile: saved.profile, sound: saved.sound, volume: saved.volume, effects: saved.effects,
     oled: saved.oled, russianRanks: saved.russianRanks, animated: saved.animated, animationSpeed: saved.animationSpeed, hints: saved.hints,
@@ -183,7 +200,6 @@ export function SettingsPanel({ done, phoneLayout }: { done: () => void; phoneLa
             <output>{draft.cameraSensitivity}%</output>
           </label>
           <Portraits id={draft.profile.model} select={model=>put('profile',{...draft.profile,model})}/>
-          <Toggle label="Наклон горизонта" checked={draft.horizon} onChange={value=>put('horizon',value)}/>
           {!phoneLayout&&<Toggle label="Текстовые подсказки во дворе" checked={draft.yardHints} onChange={value=>put('yardHints',value)}/>}
           <label className="range"><span>Звуки двора</span><input type="range" min="0" max="100" value={draft.ambience}
             onChange={e=>put('ambience',Number(e.target.value))}/><output>{draft.ambience}%</output></label>

@@ -1,6 +1,7 @@
 import { Euler, Group, Quaternion, Vector3, type Mesh, type PerspectiveCamera } from 'three'
 import { Blocks, clamp, rad } from './mesh.js'
 import { man, neutral } from './men.js'
+import { fanSlot } from './opponent.js'
 import { finaleTime } from './seats.js'
 
 const ease = (a: number, b: number, t: number) => {
@@ -189,8 +190,22 @@ export function finale(
   start: number,
   speed: number,
   sixes: Mesh[] = [],
-  audience?: { actors: ReturnType<typeof man>[]; viewer: number; winter: boolean }
+  audience?: { actors: ReturnType<typeof man>[]; viewer: number; winter: boolean },
+  hand: Mesh[] = []
 ) {
+  // At the cut the table and first-person renderers give way to the actor.
+  // Mount the same fan in wrist coordinates so it follows every nod.
+  const held = new Group()
+  held.visible = false
+  actor.fan.add(held)
+  const origin = new Vector3(), identity = new Quaternion()
+  for (const [i, sheet] of hand.entries()) {
+    const pose = fanSlot(origin, identity, i, hand.length)
+    sheet.position.copy(pose.position)
+    sheet.quaternion.copy(pose.rotation)
+    sheet.scale.set(pose.size, pose.size, pose.size * pose.depth)
+    held.add(sheet)
+  }
   const hat = jesterHat(actor.root.name === 'M03')
   actor.head.add(hat.root)
   const decorated = sixes.length > 0
@@ -207,6 +222,7 @@ export function finale(
   const length = finaleTime(speed, decorated)
   function frame(now: number, settled = false) {
     const t = settled ? 1 : clamp((now - start) / length, 0, 1)
+    held.visible = t > 0.1
     // Give the whole table a beat together, then follow the sixes in.
     // The local seat changes from first to third person during the pullback.
     if (overview && audience) {
@@ -265,7 +281,7 @@ export function finale(
         head.yaw = glance * (24 - (sixes.length > 1 ? 46 * ease(0.44, 0.55, t) : 0))
         head.pitch -= 22 * glance
       }
-      actor.pose(head, head, 0, settled ? 0 : now / 1000, 0, true)
+      actor.pose(head, head, 0, settled ? 0 : now / 1000, 0, !hand.length)
       if (nod > 0 && nod < 0.041) actor.eyes.visible = false
     }
     straps(t)

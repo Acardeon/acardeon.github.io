@@ -15,6 +15,7 @@ export function mobileHint(game: GameView, player: GamePlayerView, russianRanks:
     return 'Отбой · ' + active.filter(p => p.passed).length + ' из ' + active.length + ' подтвердили'
   }
   if (game.collecting) return 'Защитник забирает карты'
+  if (legal.pass && !legal.throw.length) return phase === 'TAKING' ? 'Нажмите «Пас»' : 'Нажмите «Бито»'
   if (legal.challenge) return 'Можно оспорить карту защиты'
   if (phase === 'ROUND_RESOLUTION') return 'Бито'
   if (legal.attack.length) return 'Ваш ход. Выберите карту для атаки'

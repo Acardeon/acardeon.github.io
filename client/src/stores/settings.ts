@@ -12,7 +12,6 @@ export interface Preferences {
   yard: boolean
   yardControls: 'classic' | 'free'
   cameraSensitivity: number
-  horizon: boolean
   yardHints: boolean
   ambience: number
   profile: Profile
@@ -39,7 +38,7 @@ interface SettingsStore extends Preferences {
 export const useSettings = create<SettingsStore>()(persist(
   set => ({
     profile: { name: 'Игрок ' + (100 + Math.floor(Math.random() * 900)), avatar: 'crown' },
-    location: 'summer', yard: false, yardControls: 'classic', cameraSensitivity: 100, horizon: true, yardHints: true, ambience: 42,
+    location: 'summer', yard: false, yardControls: 'classic', cameraSensitivity: 100, yardHints: true, ambience: 42,
     sound: true, volume: 65, effects: 55, animated: true, animationSpeed: .75,
     oled: false, russianRanks: false, hints: true, mobileTextHints: false, sort: 'suit', back: 'classic', table: 'pine', scale: 120, showPing: false,
     patch: change => set(change),

@@ -70,7 +70,8 @@ export function opponentThrow(grip: Vector3, fan: Quaternion, count: number, tar
   // rigid body. Both pads follow the same frame up to release.
   const goal = targets[0].position
   const x = clamp(goal.x * 0.23, -0.115, 0.048)
-  center.lerp(new Vector3(x, 1.022, 0.595), flick)
+  // Release while the elbow still has some bend, even facing a neighbour.
+  center.lerp(new Vector3(x, 1.022, 0.462), flick)
   const rotation = fan.clone().multiply(turnOver)
   rotation.slerp(
     new Quaternion().copy(turnOver).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -1.22)),
@@ -103,5 +104,5 @@ export function opponentThrow(grip: Vector3, fan: Quaternion, count: number, tar
       depth: source.depth + (1 - source.depth) * flight,
     }
   })
-  return { wrist, sheets, released: t >= releaseAt }
+  return { wrist, sheets, released: t >= releaseAt, placement: step(0, 1, flight) }
 }

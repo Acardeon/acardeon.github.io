@@ -36,10 +36,6 @@ export function controls(canvas: HTMLCanvasElement) {
     facing.pitch = clamp(facing.pitch - dy * gain, -65, 40)
     dirty = true
   }
-  function tilt(n: number) {
-    facing.roll = n * 14
-    dirty = true
-  }
   function center() {
     Object.assign(facing, neutral)
     dirty = true
@@ -49,7 +45,6 @@ export function controls(canvas: HTMLCanvasElement) {
     free = false
     delete main.dataset.free
     if (document.pointerLockElement === canvas) document.exitPointerLock()
-    tilt(0)
   }
   function lock() {
     if (!canvas.requestPointerLock) return
@@ -71,14 +66,6 @@ export function controls(canvas: HTMLCanvasElement) {
         case 'KeyC':
           if (keyboard() && main.dataset.away) center()
           return
-        case 'KeyQ':
-          tilt(1)
-          break
-        case 'KeyE':
-        case 'KeyR':
-          if (keyboard() !== (e.code === 'KeyR')) return
-          tilt(-1)
-          break
         case 'KeyV':
           delete main.dataset.cursor
           if (free) release()
@@ -104,13 +91,6 @@ export function controls(canvas: HTMLCanvasElement) {
           return
       }
       e.preventDefault()
-    },
-    opts
-  )
-  window.addEventListener(
-    'keyup',
-    (e) => {
-      if (e.code === 'KeyQ' || e.code === (keyboard() ? 'KeyR' : 'KeyE')) tilt(0)
     },
     opts
   )
@@ -150,12 +130,6 @@ export function controls(canvas: HTMLCanvasElement) {
         center()
         return
       }
-      const lean = target.closest<HTMLElement>('[data-lean]')
-      if (lean) {
-        lean.setPointerCapture(e.pointerId)
-        tilt(Number(lean.dataset.lean))
-        return
-      }
       if (blocked() || target !== canvas || (e.pointerType !== 'touch' && e.button !== 2)) return
       e.preventDefault()
       pointer = e.pointerId
@@ -178,7 +152,6 @@ export function controls(canvas: HTMLCanvasElement) {
   )
   const up = (e: PointerEvent) => {
     if (e.pointerId === pointer) pointer = -1
-    if ((e.target as Element)?.closest?.('[data-lean]')) tilt(0)
   }
   main.addEventListener('pointerup', up, opts)
   main.addEventListener('pointercancel', up, opts)

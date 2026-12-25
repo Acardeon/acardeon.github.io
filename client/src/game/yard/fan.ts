@@ -221,6 +221,7 @@ export function firstPersonHand(
         projectFace(node, rect, camera, pose.position, pose.rotation, pose.size, true, mesh.scale.z / pose.size)
       }
       if (!mesh.visible) continue
+      kit.layout(id, 0)
       if (picked && ghost) {
         const box = ghost.getBoundingClientRect()
         const distance = pickupDepth

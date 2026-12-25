@@ -30,6 +30,7 @@ const filterGrip = new Vector3(-0.066, 0.04, -0.076)
 const acrossFingers = new Quaternion().setFromAxisAngle(up, -Math.PI / 2)
 const neckGrip = new Vector3(-0.054, 0.16, -0.053)
 const halfTurn = new Quaternion().setFromAxisAngle(up, Math.PI)
+const bottleGrip = new Quaternion().setFromAxisAngle(up, Math.PI + 0.87)
 const ease = (t: number, a: number, b: number, c: number, d: number) => step(a, b, t) - step(c, d, t)
 const rotate = (pitch: number, yaw: number, roll = 0) =>
   new Quaternion().setFromEuler(new Euler(pitch, yaw, roll, 'YXZ'))
@@ -48,6 +49,7 @@ export function actionFrame(event: SeatGesture | undefined, now: number, enabled
     used,
     show: kind === 'like' ? ease(t, 0, 0.095, 0.915, 1) : kind ? ease(t, 0, 0.19, 0.83, 1) : 0,
     lean: beer ? ease(t, 0, 0.18, 0.23, 0.405) : 0,
+    drink: beer ? ease(t, 0.252, 0.403, 0.68, 0.794) : 0,
     sip: beer ? ease(t, 0.435, 0.54, 0.625, 0.735) : 0,
     toss: beer ? ease(t, 0.717, 0.807, 0.843, 1) : 0,
     smokeLift: kind === 'smoke' ? ease(t, 0.182, 0.371, 0.668, 0.839) : 0,
@@ -57,14 +59,26 @@ export function actionFrame(event: SeatGesture | undefined, now: number, enabled
 type Frame = ReturnType<typeof actionFrame>
 
 type Direction = Pick<SeatGesture, 'yaw' | 'pitch'>
+// The player can look around throughout the gesture. Use the neck's
+// range of motion for the avatar, without restricting the view camera.
+export function gestureLook(head: Direction & { roll: number }, f: Frame) {
+  if (f.kind !== 'beer' && f.kind !== 'smoke') return head
+  return {
+    yaw: clamp(head.yaw * (1 - 0.65 * f.lean - 0.4 * f.toss) + 49 * f.lean + 36 * f.toss, -105, 105),
+    pitch: clamp(head.pitch - 32 * f.lean + 19 * f.sip + 5 * f.smokeLift, -65, 60),
+    roll: head.roll + 5 * f.lean,
+  }
+}
+
 export function raisedHand(view: Direction, t: number, kind: 'like' | 'middle'): WristPose {
   const middle = kind === 'middle'
   const a = middle ? ease(t, 0, 0.18, 0.82, 1) : ease(t, 0, 0.1175, 0.8675, 1)
-  const yaw = -view.yaw * rad
+  const yaw = -1.13 * Math.atan(view.yaw * rad)
   const pitch = clamp((view.pitch - 8.5) * rad, -1.24, 0.57)
   // When reaching across the body lift the forearm clear of the left packet.
   const forward = 0.353 * Math.cos(pitch)
   const position = new Vector3(middle ? -0.105 : -0.083, 1.116 + 0.288 * Math.sin(pitch), forward).applyAxisAngle(up, yaw)
+  position.z = Math.max(0.346, position.z)
   if (middle) position.y -= 0.028
   position.y += 0.077 * Math.sin(a * Math.PI) * step(0, 0.27, yaw)
   position.x -= 0.219 * (1 - step(0.31, 0.93, a)) * step(0, 0.27, yaw)
@@ -72,7 +86,7 @@ export function raisedHand(view: Direction, t: number, kind: 'like' | 'middle'):
   // With the back of the hand facing out, the straight middle finger
   // points up. Give the wrist a small flick as the other fingers close.
   const rotation = middle
-    ? rotate(Math.PI / 2 + pitch * 0.65 + 0.14 * ease(t, 0.1, 0.19, 0.19, 0.29), yaw + 0.24, 0.06)
+    ? rotate(Math.PI / 2 + pitch * 0.3 + 0.14 * ease(t, 0.1, 0.19, 0.19, 0.29), yaw + 0.24, 0.06)
     : rotate(-0.05 + pitch * 0.34, yaw + Math.PI + 0.35, -0.09)
   return {
     position,
@@ -94,7 +108,7 @@ function holding(
   reach: number,
   grip: number
 ): WristPose {
-  const wrist = rotation.clone().multiply(kind === 'smoke' ? acrossFingers : halfTurn)
+  const wrist = rotation.clone().multiply(kind === 'smoke' ? acrossFingers : bottleGrip)
   const socket = kind === 'smoke' ? filterGrip : neckGrip
   return {
     position: position.clone().sub(socket.clone().applyQuaternion(wrist)),
@@ -374,7 +388,7 @@ export function seatProps(point: Bench, lite: boolean) {
       const lift = frame.smokeLift
       const arc = Math.sin(lift * Math.PI)
       const target = lips()
-      let direction = rotate(0.02, 0.32, -0.67)
+      let direction = rotate(0.02, 0.31, -0.39)
       if (camera) {
         // Keep the filter just inside the bottom of the view as the camera breathes.
         const depth = 0.15
@@ -383,7 +397,7 @@ export function seatProps(point: Bench, lite: boolean) {
         root.worldToLocal(camera.localToWorld(target))
         // At the limits of free look the camera can be behind a shoulder.
         // Leave the cigarette in front of the chest instead of pulling it through.
-        target.z = Math.max(0.025, target.z)
+        target.z = Math.max(0.102, target.z)
         // The camera looks along -Z, the seated character along +Z.
         const angle = new Euler().setFromQuaternion(relative(camera).multiply(halfTurn), 'YXZ')
         direction = rotate(clamp(angle.x, -0.68, 0.85), clamp(angle.y, -0.95, 0.95), angle.z)
@@ -393,7 +407,7 @@ export function seatProps(point: Bench, lite: boolean) {
       }
       stick.position.lerp(target, lift)
       stick.position.x -= 0.081 * arc
-      stick.position.z += 0.102 * arc
+      stick.position.z += (camera ? 0.102 : 0.146) * arc
       stick.position.y += (camera ? 0.022 : 0.084) * arc
       stick.quaternion.slerp(direction, lift)
       wrist = holding(
@@ -410,25 +424,32 @@ export function seatProps(point: Bench, lite: boolean) {
       const lift = step(0.207, 0.439, t)
       const out = step(0.665, 0.794, t)
       const draw = step(0.197, 0.331, t)
-      const start = new Vector3(-0.345, 0.705, 0.102)
-      const ready = new Vector3(-0.219, 1.162, 0.289)
+      // Lift beside the hip, clear the edge with the base, then bring
+      // the bottle forward. The open end is the pivot during the sip.
+      const position = new Vector3(
+        -0.472 + 0.222 * step(0.293, 0.365, t),
+        0.705 + 0.457 * draw,
+        0.126 + 0.17 * step(0.272, 0.33, t)
+      )
       const release = new Vector3(-0.456, 1.169, 0.325)
-      const position = start.clone().lerp(ready, draw)
-      position.z -= 0.061 * Math.sin(draw * Math.PI)
       const drink = step(0.333, 0.452, t)
       const mouth = lips()
-      // Only the drinking part follows the head. Pickup and release are
-      // fixed to the seat, so looking around cannot steer a thrown bottle.
-      const turn = head ? relative(head) : view ? rotate(-(view.pitch + 17) * rad, -view.yaw * rad) : new Quaternion()
+      const face = head ? new Euler().setFromQuaternion(relative(head), 'YXZ') : undefined
+      const turn = rotate(
+        clamp(face?.x ?? -((view?.pitch ?? -17) + 17) * rad, -0.21, 0.16),
+        clamp(face?.y ?? -(view?.yaw ?? 0) * rad, -0.31, 0.46)
+      )
       if (camera) {
         const eye = root.worldToLocal(camera.getWorldPosition(new Vector3()))
         mouth.set(0, -0.067, 0.111).applyQuaternion(turn).add(eye)
       }
       position.lerp(mouth, drink).lerp(release, out)
+      // Pull the rim away from the face before swinging to the side.
+      position.z += 0.053 * Math.sin(drink * Math.PI) + 0.114 * Math.sin(out * Math.PI)
       position.y += 0.041 * Math.sin(out * Math.PI)
       const rotation = rotate(
-        -1.43 * step(0.32, 0.454, t) - 0.49 * sip + 0.91 * out,
-        -0.18 * lift - 0.73 * out,
+        -1.31 * step(0.32, 0.454, t) - 0.38 * sip + 0.71 * out,
+        -0.085 * lift - 0.52 * out,
         -0.13 * lean + 0.53 * out
       )
       rotation.premultiply(new Quaternion().slerp(turn, drink * (1 - out)))

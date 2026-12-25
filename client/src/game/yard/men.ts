@@ -1,4 +1,4 @@
-import type { WristPose } from './throw.js'
+import { step, type WristPose } from './throw.js'
 import { Euler, Group, Object3D, Quaternion, Vector3 } from 'three'
 import { MODELS, type ModelId } from '../../../../shared/game.js'
 import { Blocks, clamp, rad, random, Sculpture } from './mesh.js'
@@ -476,12 +476,50 @@ export function armParts(id: ModelId, side: number, lite = false) {
   return { upper: sleeve(id, side, true, lite), lower: forearm(id, side, lite), wrist, fingers }
 }
 const up = new Vector3(0, 1, 0)
+const down = new Vector3(0, -1, 0)
+const flip = new Quaternion(1, 0, 0, 0)
+const initial = new Quaternion().setFromAxisAngle(up, Math.PI)
+function orientWrist(q: Quaternion, target: Quaternion, motion: WristPose, local = false) {
+  const a = motion.reach
+  if (motion.gesture === 'middle') {
+    // Crossing 180 degrees in yaw must not reverse the interpolation
+    // halfway through raising the hand. Pass through a thumb-up pose.
+    const via = new Quaternion().setFromEuler(new Euler(0.84, 1.58, 0, 'YXZ'))
+    if (local) via.premultiply(initial)
+    q.slerp(via, a).slerp(via.slerp(target, a), a)
+  } else q.slerp(target, a)
+}
+
 export function segment(part: Object3D, from: Vector3, to: Vector3) {
   const axis = new Vector3().subVectors(to, from)
   part.position.copy(from)
   part.scale.y = axis.length()
-  part.quaternion.setFromUnitVectors(up, axis.normalize())
+  // A hanging upper arm sits at the antipode of +Y. Use -Y as its
+  // rest direction to avoid a full roll when the elbow passes underneath.
+  axis.normalize()
+  if (part.name === 'UpperArm') part.quaternion.setFromUnitVectors(down, axis).multiply(flip)
+  else part.quaternion.setFromUnitVectors(up, axis)
 }
+function armElbow(shoulder: Vector3, hand: Vector3, side: number, frame: Quaternion) {
+  // Solve in the jacket frame. Both lengths stay fixed within reach.
+  // Aim the elbow back when reaching down beside the hip, and out
+  // when the forearm crosses the chest on the way to the face.
+  const delta = hand.clone().sub(shoulder).applyQuaternion(frame.clone().invert())
+  const distance = delta.length()
+  const forward = step(0, 0.26, delta.z)
+  const across = step(0, 0.16, -side * delta.x) * forward
+  const pole = new Vector3(side * (0.36 + 0.68 * forward), -0.85, -0.95 + 0.84 * forward + 0.84 * across)
+  const elbow = delta.clone().multiplyScalar(0.515)
+  delta.normalize()
+  pole.addScaledVector(delta, -pole.dot(delta)).normalize()
+  elbow.addScaledVector(pole, Math.sqrt(Math.max(0.0025, 0.302 ** 2 - (distance / 2) ** 2)))
+  return elbow.applyQuaternion(frame).add(shoulder)
+}
+
+function localShoulder(width: number, distance: number, lean: number) {
+  return new Vector3(width + 0.122 * lean, 0.94 - 0.16 * lean, distance + 0.146 - 0.042 * lean)
+}
+
 export interface Angles {
   yaw: number
   pitch: number
@@ -542,34 +580,8 @@ export function man(id: ModelId, lite = false) {
   const swing = new Euler(0, 0, 0, 'YXZ')
   const grip = new Vector3()
   let articulated = false
-  function connect(arm: (typeof arms)[number], shoulder: Vector3, hand: Vector3, side: number, smoking = 0) {
-    // Two bone IK, pole on the outside of the ribcage, anchored pelvis and grip.
-    const dir = hand.clone().sub(shoulder),
-      d = dir.length()
-    dir.normalize()
-    const pole = new Vector3(side * 0.43, -1, -0.28)
-    pole.addScaledVector(dir, -pole.dot(dir)).normalize()
-    const elbow = shoulder
-      .clone()
-      .lerp(hand, 0.52)
-      .addScaledVector(pole, Math.sqrt(Math.max(0.001, 0.295 ** 2 - (d / 2) ** 2)))
-    elbow.y = Math.max(0.65, elbow.y)
-    if (side < 0 && chest.rotation.y !== 0) {
-      // The torso can rotate toward the resting forearm during free look.
-      const lateral = new Vector3(1, 0, 0).applyQuaternion(chest.quaternion)
-      const clearance = elbow.clone().sub(shoulder).dot(lateral)
-      const turn = Math.min(1, Math.abs(chest.rotation.y) * 13)
-      elbow.addScaledVector(lateral, Math.min(0, -0.11 - clearance) * turn)
-      const forward = new Vector3(0, 0, 1).applyQuaternion(chest.quaternion)
-      const depth = elbow.clone().sub(shoulder).dot(forward)
-      elbow.addScaledVector(forward, Math.max(0, 0.205 - depth) * turn)
-    }
-    if (smoking) {
-      // Bring the elbow round the ribcage before folding the forearm up.
-      const outside = new Vector3(-p.shoulder - 0.089, 0.823, 0.298)
-        .applyQuaternion(chest.quaternion).add(chest.position)
-      elbow.lerp(outside, smoking)
-    }
+  function connect(arm: (typeof arms)[number], shoulder: Vector3, hand: Vector3, side: number) {
+    const elbow = armElbow(shoulder, hand, side, chest.quaternion)
     segment(arm.upper, shoulder, elbow)
     segment(arm.lower, elbow, hand)
   }
@@ -585,15 +597,15 @@ export function man(id: ModelId, lite = false) {
       a = motion.reach
     wrist.position.lerp(motion.position, a)
     wrist.position.y += 0.072 * Math.sin(a * Math.PI)
-    wrist.quaternion.slerp(motion.rotation, a)
+    if (motion.gesture === 'like' || motion.gesture === 'middle') wrist.position.z += 0.125 * Math.sin(a * Math.PI)
+    orientWrist(wrist.quaternion, motion.rotation, motion)
     wrist.scale.setScalar(1 + (motion.scale - 1) * a)
     right.bend(motion)
     articulated = true
     const shoulder = new Vector3(-p.shoulder, 0.94, 0).applyQuaternion(chest.quaternion).add(chest.position)
     const end = cuff()
-    const holding = motion.gesture === 'smoke' ? a : 0
-    end.y -= 0.018 * holding
-    connect(arms[0], shoulder, end, -1, Math.min(1, holding * 2.5))
+    if (motion.gesture === 'smoke') end.y -= 0.018 * a
+    connect(arms[0], shoulder, end, -1)
   }
   function pose(
     a: Angles,
@@ -605,9 +617,10 @@ export function man(id: ModelId, lite = false) {
     sweep = 0,
     lean = 0,
     aside = 0,
-    smoking = 0
+    smoking = 0,
+    drink = 0
   ) {
-    const y = (clamp(Math.abs(bodyYaw) - 30, 0, 75) / 3) * Math.sign(bodyYaw)
+    const y = (clamp(Math.abs(bodyYaw) - 30, 0, 75) / 3) * Math.sign(bodyYaw) * (1 - 0.8 * lean - 0.6 * drink)
     const breath = Math.sin(t * 1.62 + m) * 0.003
     // Pivot around the seated waist. Neck and shoulders share the same transform.
     chest.rotation.set(0.1 * lean, -y * rad, 0.245 * lean, 'YXZ')
@@ -615,12 +628,13 @@ export function man(id: ModelId, lite = false) {
     // Meet the cigarette halfway. The neck turns less than the eyes when
     // looking over a shoulder, keeping the right arm in front of the coat.
     smoking = Math.min(1, smoking * 1.5)
-    const relative = a.yaw - y
-    const turn = relative + (clamp(relative, -28, 25) - relative) * smoking
-    const pitch = a.pitch + (clamp(a.pitch, -1, 32) - a.pitch) * smoking
-    neck.position.z = 0.019 + 0.06 * smoking
+    const relative = clamp(a.yaw - y, -80, 80)
+    const contact = Math.max(smoking, drink)
+    const turn = relative + (clamp(relative, -28 + 9 * smoking, 25 - 6 * smoking) - relative) * contact
+    const pitch = a.pitch + (clamp(a.pitch, -1, 18 - 4 * drink) - a.pitch) * contact
+    neck.position.z = 0.019 + 0.06 * smoking + 0.046 * drink
     neck.rotation.set(-pitch * rad * 0.28, -turn * rad * 0.31, 0, 'YXZ')
-    head.rotation.set(-pitch * rad * 0.72, -turn * rad * 0.69, a.roll * rad, 'YXZ')
+    head.rotation.set(-pitch * rad * 0.72, -turn * rad * 0.69, a.roll * rad * (1 - 0.6 * drink), 'YXZ')
     eyes.position.set(
       clamp((look.yaw - a.yaw) * -0.00051, -0.009, 0.009),
       clamp((look.pitch - a.pitch) * 0.0004, -0.004, 0.004),
@@ -649,7 +663,7 @@ export function man(id: ModelId, lite = false) {
         fan.position.copy(fanOffset).applyQuaternion(fan.quaternion)
         fan.quaternion.multiply(fanRest)
         hand.x += 0.2 * Math.sin(yaw) + 0.094 * aside
-        hand.y += Math.max(-0.027, 0.113 * Math.sin(pitch)) - 0.06 * aside
+        hand.y += Math.max(-0.027, 0.113 * Math.sin(pitch)) - 0.032 * aside + 0.042 * lean
         hand.z -= 0.051 * (1 - Math.cos(yaw))
         arm.wrist.rotation.set(-0.53, -side * 0.56, -0.72)
         arm.fingers.rotation.x = 0.76 + Math.sin(t * 2.35 + j) * 0.04
@@ -890,7 +904,8 @@ function rightHand(id: ModelId) {
   return { wrist, fingers, bend }
 }
 
-export function restingRightArm(id: ModelId, lite: boolean) {
+export function restingRightArm(id: ModelId, lite: boolean, distance = 0.9) {
+  const width = people[MODELS.indexOf(id)].shoulder
   const root = group('Right arm at table')
   const { wrist, fingers, bend } = rightHand(id)
   const sleeve = forearm(id, -1, lite)
@@ -904,7 +919,7 @@ export function restingRightArm(id: ModelId, lite: boolean) {
     elbow = new Vector3()
   const relaxed = new Quaternion().setFromAxisAngle(up, 0.34)
   let active = false
-  function pose(motion?: WristPose) {
+  function pose(motion?: WristPose, lean = 0) {
     if (!motion && !active) return
     active = !!motion
     const a = motion?.reach ?? 0
@@ -915,7 +930,7 @@ export function restingRightArm(id: ModelId, lite: boolean) {
       const inv = root.quaternion.clone().invert()
       wrist.position.lerp(motion.position.clone().applyQuaternion(inv), a)
       wrist.position.y += Math.sin(a * Math.PI) * 0.084
-      wrist.quaternion.slerp(inv.multiply(motion.rotation), a)
+      orientWrist(wrist.quaternion, inv.multiply(motion.rotation), motion, true)
       wrist.scale.setScalar(1 + (motion.scale - 1) * a)
     }
     bend(motion)
@@ -924,26 +939,10 @@ export function restingRightArm(id: ModelId, lite: boolean) {
       .multiplyScalar(wrist.scale.x)
       .applyQuaternion(wrist.quaternion)
       .add(wrist.position)
-    elbow.copy(home).add(new Vector3(0.129 - 0.101 * a, 0.048 + 0.147 * a, 0.35 - 0.061 * a))
-    // When leaning over the fan, take the elbow out to the side of
-    // the wrist. Otherwise the sleeve can sweep through a wide second row.
-    if (a > 0) {
-      const outside = new Vector3(-0.081, -0.033, 0.193).applyQuaternion(wrist.quaternion).add(cuff)
-      if (motion?.gesture === 'like' || motion?.gesture === 'middle') {
-        // Keep the cuff below the knuckles even when looking across the left shoulder.
-        const middle = motion.gesture === 'middle'
-        const axis = (middle ? new Vector3(0, -1, 0) : new Vector3(0, 0, 1)).applyQuaternion(wrist.quaternion)
-        outside
-          .set(0.156, -0.18, 0.086)
-          .applyAxisAngle(up, Math.atan2(axis.x, axis.z) - (middle ? 0.24 : 0.35))
-          .add(cuff)
-      } else if (motion?.gesture) outside.copy(cuff).add(new Vector3(0.115, -0.144, 0.16))
-      if (motion?.gesture === 'smoke') {
-        // The elbow remains on the right, even when looking left or down.
-        outside.set(Math.max(0.315, cuff.x + 0.084), Math.max(0.73, cuff.y - 0.21), home.z + 0.21)
-      }
-      elbow.lerp(outside, a * 0.8)
-    }
+    // Match the shoulder used by seatedBody, including the lean on pickup.
+    // First person looks down -Z, so turn into the same frame as the actor.
+    const shoulder = localShoulder(width, distance, lean)
+    elbow.copy(armElbow(shoulder, cuff, -1, initial))
     segment(sleeve, elbow, cuff)
     sleeve.scale.x = sleeve.scale.z = 0.82 * wrist.scale.x
   }
@@ -976,11 +975,11 @@ export function seatedBody(id: ModelId, lite: boolean, distance: number) {
   segment(left.lower, relaxed, left.wrist.position)
   root.add(left.upper, left.lower, left.wrist, right)
   chest.rotation.x = -0.19
-  const shoulder = new Vector3()
   function pose(breath: number, l: Vector3 | undefined, r: Vector3, lean = 0) {
     chest.position.set(0.106 * lean, breath + 0.028 - 0.124 * lean, 0.123 - lean * 0.052)
     chest.rotation.z = 0.245 * lean
-    shoulder.set(p.shoulder + 0.122 * lean, 0.94 + breath - 0.16 * lean, body.position.z - 0.042 * lean)
+    const shoulder = localShoulder(p.shoulder, distance, lean)
+    shoulder.y += breath
     segment(right, shoulder, r)
     shoulder.x = -p.shoulder + 0.122 * lean
     left.lower.visible = left.wrist.visible = !l

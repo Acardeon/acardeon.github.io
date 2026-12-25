@@ -334,6 +334,7 @@ export function Board({ room, game, self, phone = false, results = false }: { ro
     : game.phase === 'DEALING' ? 'Раздаём карты'
     : game.voting ? `Отбой · ${approved} из ${voters.length} подтвердили`
     : game.collecting ? 'Последнее подкидывание'
+    : game.legal.pass && !canThrow ? 'Нажмите «' + passLabel + '», чтобы завершить раунд'
     : game.legal.challenge ? 'Нажмите на неверную карту защиты'
     : game.legal.transfer?.length ? 'Выберите карту для перевода или защиты'
     : game.legal.bluff ? 'В режиме «Шулеры» можно отбиться любой картой'

@@ -127,7 +127,7 @@ export function throwMotion(packet: Packet, targets: Landing[], t: number) {
     rotation.slerp(dest.rotation, flip)
     return { id: card.id, position, rotation, size: castSize + (dest.size - castSize) * travel, depth: card.depth }
   })
-  return { wrist, moving }
+  return { wrist, moving, placement: step(0, 1, flight) }
 }
 
 export function packetTop(poses: HandPose[], tilt: Quaternion, origin: Vector3) {

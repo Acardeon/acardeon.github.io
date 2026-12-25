@@ -8,8 +8,6 @@ import {
   Box,
   Grid2X2,
   LocateFixed,
-  RotateCcw,
-  RotateCw,
   HelpCircle,
   Snowflake,
   Sun,
@@ -433,9 +431,6 @@ export function YardCanvas({
             <button type="button" aria-label="Управление обзором" aria-expanded={help} onClick={() => setHelp(!help)}>
               <HelpCircle />
             </button>
-            <button type="button" aria-label="Наклон влево" data-lean="1">
-              <RotateCcw />
-            </button>
             <button
               type="button"
               aria-label="Вернуть взгляд на стол"
@@ -443,9 +438,6 @@ export function YardCanvas({
               onClick={() => runtime.current?.center()}
             >
               <LocateFixed />
-            </button>
-            <button type="button" aria-label="Наклон вправо" data-lean="-1">
-              <RotateCw />
             </button>
           </div>
           {help && (
@@ -462,7 +454,7 @@ export function YardCanvas({
               ) : (
                 <>
                   <span>Ведите пальцем по двору или мышью с зажатой правой кнопкой.</span>
-                  <span>Карты выбираются левой кнопкой. Q и E наклоняют голову, пробел возвращает взгляд на стол.</span>
+                  <span>Карты выбираются левой кнопкой. Пробел возвращает взгляд на стол.</span>
                   <span>V включает свободный взгляд. Esc или клик освобождает курсор.</span>
                 </>
               )}

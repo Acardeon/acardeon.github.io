@@ -183,7 +183,7 @@ export interface GameResult {
   reason: 'fool' | 'draw' | 'technical' | 'aborted'
   foolId: string | null
   /** Public sixes from the final attack, in table order. */
-  epaulettes?: { playerId: string; firstSlot: number; cards: Card[] }
+  epaulettes?: { playerId: string; firstSlot: number; cards: Card[]; taken?: boolean }
   durationMs: number
   rounds: number
   players: PlayerResult[]

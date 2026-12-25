@@ -44,18 +44,41 @@ export function stock() {
   return g
 }
 
-// Reuse the game's own vector illustrations, rank language and suits. Rasterise
-// once per card at a fixed print resolution, independent of CSS and device DPR.
+// The table is foreshortened. As in compact.css, compensate in the print,
+// without expanding hit areas, the paper or the gap between the fingertips.
+export function printLayout(compact: boolean, placement: number) {
+  if (!compact) return { x: 1.16, y: 1.37, offset: -1, artX: 1, artY: 1 }
+  return {
+    x: 1.42 + 0.43 * placement,
+    y: 1.84 + 1.06 * placement,
+    offset: -2 - 2 * placement,
+    artX: 0.61 - 0.21 * placement,
+    artY: 0.85 - 0.34 * placement,
+  }
+}
+
+// Decode paper, corner and illustration together. Only the moving sheet
+// needs repainting, with no SVG parsing or image loading during the throw.
 function print(node: Element) {
   const c = document.createElement('canvas')
   c.width = 336
   c.height = 480
   const g = c.getContext('2d')!
   const svg = node.querySelector('svg')!.cloneNode(true) as SVGSVGElement
-  svg.setAttribute('width', '336')
+  const design = svg.querySelector('.card-design')
+  const [corner, opposite] = svg.querySelectorAll('.card-index')
+  const indexed = !!(design && corner && opposite)
+  svg.setAttribute('width', indexed ? '672' : '336')
   svg.setAttribute('height', '480')
   svg.setAttribute('preserveAspectRatio', 'none')
-  svg.querySelectorAll('.card-index').forEach((el) => el.setAttribute('transform', 'translate(0 -1) scale(1.16 1.37)'))
+  if (indexed) {
+    // The second half of the source holds a 40-unit corner and 60-unit
+    // centre panel. Leave the card back and concealed face untouched.
+    svg.setAttribute('viewBox', '0 0 200 142')
+    corner.setAttribute('transform', 'translate(100 0) scale(1.8 3)')
+    opposite.remove()
+    design.setAttribute('transform', 'translate(120 0)')
+  }
   svg.querySelectorAll('text').forEach((el) => el.setAttribute('font-family', 'Arial, sans-serif'))
   g.fillStyle = '#efe2c4'
   g.fillRect(0, 0, c.width, c.height)
@@ -66,11 +89,24 @@ function print(node: Element) {
   map.colorSpace = SRGBColorSpace
   map.anisotropy = 8
   const image = new Image()
-  image.onload = () => {
-    image.onload = null
+  let loaded = false, compact = false, placement = 0
+  function paint() {
     g.fillStyle = '#f8eed8'
     g.fillRect(0, 0, c.width, c.height)
-    g.drawImage(image, 0, 0)
+    g.drawImage(image, 0, 0, c.width, c.height, 0, 0, c.width, c.height)
+    if (indexed) {
+      const { x, y, offset, artX, artY } = printLayout(compact, placement)
+      const unit = c.width / 100
+      g.save()
+      g.scale(unit, c.height / 142)
+      g.drawImage(image, 140 * unit, 0, 60 * unit, c.height, 50 - 30 * artX, 71 * (1 - artY), 60 * artX, 142 * artY)
+      const index = () => g.drawImage(image, c.width, 0, 40 * unit, c.height, 0, offset, 40 * x / 1.8, 142 * y / 3)
+      index()
+      g.translate(100, 142)
+      g.rotate(Math.PI)
+      index()
+      g.restore()
+    }
     const shade = g.createLinearGradient(0, 0, 115, 480)
     shade.addColorStop(0, '#ffecaf14')
     shade.addColorStop(0.4, '#edd39900')
@@ -86,33 +122,52 @@ function print(node: Element) {
     g.stroke()
     map.needsUpdate = true
   }
+  image.onload = () => {
+    loaded = true
+    image.onload = null
+    paint()
+  }
   map.addEventListener('dispose', () => {
     image.onload = null
   })
   image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg))
-  return new MeshBasicMaterial({ map, vertexColors: true })
+  const material = new MeshBasicMaterial({ map, vertexColors: true })
+  function layout(phone: boolean, amount: number) {
+    if (!indexed || (phone === compact && (!phone || placement === amount))) return
+    compact = phone
+    placement = amount
+    if (loaded) paint()
+  }
+  return { material, layout }
 }
 
 // Share the actual SVG print between a hand, a throw, the table and piles.
 // Hidden hands share a single question-mark print, independent of rank and suit.
 export function cardKit() {
   const paper = stock()
-  const materials = new Map<string, MeshBasicMaterial>()
+  const materials = new Map<string, ReturnType<typeof print>>()
+  let compact = false
+  function resize() {
+    compact = matchMedia('(max-width: 760px), (max-height: 550px)').matches
+  }
+  function layout(id: string, placement: number) {
+    materials.get(id)?.layout(compact, placement)
+  }
   function ink(id: string, node?: Element | null) {
     let mat = materials.get(id)
     if (!mat && node?.querySelector('svg')) {
       mat = print(node)
       materials.set(id, mat)
     }
-    return mat ?? materials.get('back')!
+    return (mat ?? materials.get('back')!).material
   }
   function dispose() {
-    for (const material of materials.values()) {
+    for (const { material } of materials.values()) {
       material.map?.dispose()
       material.dispose()
     }
     paper.dispose()
     materials.clear()
   }
-  return { paper, ink, dispose }
+  return { paper, ink, resize, layout, dispose }
 }

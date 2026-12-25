@@ -1,5 +1,7 @@
 import {
   Vector3,
+  InstancedMesh,
+  Object3D,
   DoubleSide,
   MeshLambertMaterial,
   AdditiveBlending,
@@ -31,6 +33,85 @@ const lampX = 2.66,
 const playLamp = [10.35, 0.37, -Math.PI / 2] as const
 const bench = [7.05, 8.05] as const
 const sidePath = (x: number) => 1.65 + 0.48 * Math.sin(x * 0.67 + 0.2) + Math.max(0, x - 12) * 0.43
+
+// Foot traffic connects the entrances, the table, swings and slide. A
+// quadratic centreline lets the tracks bend around the benches and trees.
+const paths = [
+  [-21, -6.9, -11.2, -3.1, -3.4, -2.9],
+  [-3.4, -2.9, -0.8, -2.4, 3.8, -3.4],
+  [-2.7, -2.75, -1.1, -1.65, -2.95, 1.6],
+  [-2.95, 1.6, -6.75, 4.65, -7.9, 8.7],
+  [-7.9, 8.7, -11.35, 12.5, -15.75, 16.03],
+  [-7.9, 8.7, -15.3, 10.58, -27, 9.5],
+  [-13.12, 9.62, -17.9, 3.76, -17.56, -5.46],
+  [-7.9, 8.7, -1.2, 6.55, 3.5, 6.15],
+  [3.5, 6.15, 7.24, 11.6, 8.45, 19.47],
+  [3.55, 6.2, 9, 8.8, 14.35, 4.46],
+  [14.35, 4.46, 16, 2.85, 16.35, 3.16],
+  [1.32, 1.34, 3.18, 2.18, 5.1, 1.54],
+  [4.1, -3.26, 11.5, -0.7, 13.66, -1.9],
+  [13.66, -1.9, 12.64, -8.97, 12.4, -14.1],
+  [-3.4, -2.9, -6.98, -9.32, -4.54, -13.1],
+  [-4.54, -13.1, -2.1, -15.62, -1.9, -24.3],
+  [-4.54, -13.1, -12.56, -10.58, -21.87, -19.8],
+] as const
+
+// Groups along the paths leave the entrances and the foreground clear.
+const thickets = [
+  [-4.2, 1.05], [-5.55, 2.22], [-7.9, 6.37], [-11.2, 8.33], [-14.45, 11.8],
+  [-18.8, 8.47], [-13, 14.62], [-10.2, 17.9], [-5.9, 12.77], [-1.52, 9.3],
+  [0.58, 5.32], [1.86, 11.66], [6.8, 14.25], [11.3, 15.9], [9.56, 9.05],
+  [6.48, 4.25], [10.47, 6.99], [15.69, 6.58], [18.43, 2.47], [21.64, 10.32],
+  [8.14, 0.03], [10.6, -2.79], [15.42, -4.86], [14.82, -7.26], [9.87, -12.8],
+  [6.55, -6.03], [1.01, -8.7], [-5.25, -10.85], [-8.31, -8.72], [-10.04, -6.42],
+  [-14.3, -6.35], [-19.56, -9.9], [-14.36, -2.42], [-9.62, -1.45], [-5.84, -0.89],
+  [-19.96, 1.32], [-8.64, -15.24], [-15.36, -17.3], [-9.8, -21.7],
+] as const
+
+function footpaths(ctx: CanvasRenderingContext2D) {
+  const rand = random(154)
+  // Stroke each layer in one pass so there are no rings at junctions.
+  ctx.save()
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  for (const [x, z, cx, cz, endX, endZ] of paths) {
+    ctx.moveTo(x, z)
+    ctx.quadraticCurveTo(cx, cz, endX, endZ)
+  }
+  for (const [width, color] of [
+    [1.32, '#c6ddff1c'], [1.16, '#24334f34'], [1.02, '#24334f43'], [0.86, '#45496172'],
+  ] as const) {
+    ctx.lineWidth = width
+    ctx.strokeStyle = color
+    ctx.stroke()
+  }
+  ctx.restore()
+  for (const [x, z, cx, cz, endX, endZ] of paths) {
+    const length = Math.hypot(x - cx, z - cz) + Math.hypot(endX - cx, endZ - cz)
+    const width = 0.79 + rand() * 0.22
+    const steps = Math.ceil(length / 0.37)
+    for (let i = 0; i < steps; i++) {
+      const t = i / steps, u = 1 - t
+      const dx = (cx - x) * u + (endX - cx) * t
+      const dz = (cz - z) * u + (endZ - cz) * t
+      ctx.save()
+      ctx.translate(x * u * u + cx * 2 * u * t + endX * t * t, z * u * u + cz * 2 * u * t + endZ * t * t)
+      ctx.rotate(Math.atan2(dz, dx))
+      for (let n = 0; n < 36; n++) {
+        const d = rand() - 0.5
+        const side = Math.sign(d)
+        const edge = Math.abs(d) > 0.37
+        ctx.fillStyle = edge ? '#d6e5ff55' : n % 2 ? '#202d4d43' : '#a1acc53b'
+        ctx.fillRect(rand() * 0.42, (d + side * (edge ? 0.18 : 0)) * width, 0.045 + rand() * 0.16, 0.018 + rand() * 0.064)
+      }
+      const foot = (i % 2 ? 0.09 : -0.09) + 0.115 * Math.sin(i / 4) + (rand() - 0.5) * 0.07
+      ctx.fillStyle = '#1f304e99'
+      ctx.fillRect(0, foot, 0.081, 0.099)
+      ctx.fillRect(0.103, foot, 0.137, 0.103)
+      ctx.restore()
+    }
+  }
+}
 
 function paint(size: number) {
   const page = document.createElement('canvas')
@@ -85,6 +166,8 @@ function ground(lite: boolean) {
       ctx.fillRect(0.24 * s + Math.sin(z * 0.63) * 0.71 + rand() * 0.15, z + s * 0.14, 0.12, 0.19)
     }
   }
+  footpaths(ctx)
+  for (const [x, z] of thickets) pool(x, z, 1.42, '#182543bb')
   pool(lampX + 0.36, lampZ, 6.55, '#ffb35aa3')
   pool(12.03, -13.6, 4.4, '#ffebc5aa')
   pool(-7.3, 9.3, 5.7, '#ffb56a91')
@@ -143,16 +226,17 @@ function ground(lite: boolean) {
   return mesh
 }
 
-function housing(g: Blocks, lights: Blocks, x: number, z: number, yaw: number, seed: number) {
+function housing(g: Blocks, lights: Blocks, x: number, z: number, yaw: number, seed: number, bays = 4) {
+  const width = (2 * bays + 1) * 2.96 + 0.16
   const rand = random(seed)
   g.frame(x, z, yaw)
   lights.frame(x, z, yaw)
   const box = g.box.bind(g)
   const concrete = 0x5c6171,
     trim = 0x495163
-  box(0, 7, -2.31, 26.8, 14.2, 4.5, 0x2d3144)
+  box(0, 7, -2.31, width, 14.2, 4.5, 0x2d3144)
   for (let floor = 0; floor < 5; floor++)
-    for (let col = -4; col <= 4; col++) {
+    for (let col = -bays; col <= bays; col++) {
       const y = 1.49 + floor * 2.8,
         u = col * 2.96
       box(u, y, -0.04, 2.917, 2.753, 0.164, concrete, 0.74 + rand() * 0.26)
@@ -169,7 +253,7 @@ function housing(g: Blocks, lights: Blocks, x: number, z: number, yaw: number, s
       box(u - 0.186, y, 0.249, 0.073, 1.52, 0.07, trim)
       box(u - 0.49, y + 0.343, 0.243, 0.552, 0.056, 0.071, trim)
       box(u, y - 0.86, 0.218, 1.79, 0.091, 0.35, snow)
-      if (Math.abs(col) === 2 || col === 4) {
+      if (Math.abs(col) === 2 || col === 4 || Math.abs(col) === 6) {
         const siding = rand() < 0.5 ? 0x535f73 : 0x738091
         box(u, y - 1.228, 0.7, 2.74, 0.19, 1.39, trim)
         box(u, y - 0.735, 1.307, 2.54, 0.902, 0.114, siding)
@@ -188,8 +272,8 @@ function housing(g: Blocks, lights: Blocks, x: number, z: number, yaw: number, s
     for (let i = 0; i < 4; i++) box(x, 14.5 + i * 0.106, -0.01, 1.46 - i * 0.28, 0.033, 0.062, iron)
     box(side * 4.095, 7.14, 0.186, 0.126, 14.23, 0.134, 0x353d4c)
   }
-  box(0, 14.17, 0.085, 26.89, 0.16, 0.51, snow)
-  box(0, 0.248, 0.041, 26.77, 0.49, 0.179, 0x393e4c)
+  box(0, 14.17, 0.085, width + 0.09, 0.16, 0.51, snow)
+  box(0, 0.248, 0.041, width - 0.03, 0.49, 0.179, 0x393e4c)
   box(0, 1.31, 0.153, 2.45, 2.6, 0.24, 0xb4aea1)
   box(0, 1.233, 0.294, 1.53, 2.16, 0.145, 0x394945)
   box(-0.174, 1.26, 0.381, 0.052, 2.16, 0.05, iron)
@@ -464,7 +548,11 @@ export function winterCourt(scene: Scene, lite: boolean) {
   housing(g, lights, -22.3, -6.8, 1.48, 234)
   housing(g, lights, -16.3, 17.4, 2.68, 27)
   housing(g, lights, 8.48, 20.78, Math.PI, 12)
-  housing(g, lights, 37.2, 11.6, -1.97, 427)
+  // Add real bays so that the window and balcony proportions stay the
+  // same right across the gap behind the playground.
+  housing(g, lights, 37.2, 11.6, -1.97, 427, 7)
+  housing(g, lights, -32, 11.2, 1.9, 694, 2)
+  housing(g, lights, -32, -34, 0.75, 583, 3)
   const outer = new Mesh(new PlaneGeometry(138, 138), new MeshBasicMaterial({ color: 0x627591 }))
   outer.rotation.x = -Math.PI / 2
   outer.position.y = -0.086
@@ -525,16 +613,26 @@ export function winterCourt(scene: Scene, lite: boolean) {
     scene.add(clone)
   }
   const bush = linden(true, true)
-  for (let i = 0; i < (lite ? 29 : 56); i++) {
-    const x = rand() * 32 - 16,
-      z = rand() * 39 - 24
-    if (Math.hypot(x, z) < 3.3 || (x > -4 && x < 10 && z < 4 && z > -17)) continue
-    const clone = bush.clone()
-    clone.position.set(x, 0, z)
-    clone.rotation.y = rand() * 6.28
-    clone.scale.setScalar(0.56 + rand() * 1.13)
-    scene.add(clone)
+  // One draw for all low clusters. Reuse the same twig geometry as
+  // the bigger bushes so it costs no additional mesh buffers.
+  const scatter = random(416)
+  const perGroup = lite ? 2 : 3
+  const hedge = new InstancedMesh(bush.geometry, bush.material, thickets.length * perGroup)
+  const sprig = new Object3D()
+  let index = 0
+  for (const [x, z] of thickets) {
+    const angle = scatter() * Math.PI
+    for (let i = 0; i < perGroup; i++) {
+      const offset = (i - (perGroup - 1) / 2) * 0.59
+      sprig.position.set(x + offset * Math.cos(angle), -0.02, z + offset * Math.sin(angle))
+      sprig.rotation.y = scatter() * 2 * Math.PI
+      const size = 0.53 + scatter() * 0.63
+      sprig.scale.set(size, size * (0.62 + scatter() * 0.24), size)
+      sprig.updateMatrix()
+      hedge.setMatrixAt(index++, sprig.matrix)
+    }
   }
+  scene.add(hedge)
   for (const [x, z, size] of [
     [-2.85, -19.5, 1.73],
     [-5.21, -21, 2.1],

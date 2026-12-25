@@ -48,6 +48,26 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
   })
   const pool: Mesh[] = []
   const sixes: Mesh[] = []
+  const remaining: Mesh[] = []
+  // Only sixes collected in the final pickup count towards the loser's
+  // public hand size. Those sheets are already flying to the shoulders.
+  function heldCount(game: GameView, player: GameView['players'][number]) {
+    const straps = game.result?.epaulettes
+    return player.cards - (straps?.taken && player.id === game.result?.foolId ? straps.cards.length : 0)
+  }
+  function finalHand(game: GameView, index: number) {
+    const player = game.players[index]
+    if (player.id === self) {
+      for (const card of game.hand) {
+        if (sixes.some(sheet => sheet.name === card.id)) continue
+        remaining.push(new Mesh(kit.paper, [back, kit.ink(card.id)]))
+      }
+    } else {
+      const count = heldCount(game, player)
+      for (let i = 0; i < count; i++) remaining.push(new Mesh(kit.paper, hiddenFan))
+    }
+    return remaining
+  }
   const shadows: Mesh[] = []
   const flying: Flight[] = []
   let drawn = 0,
@@ -157,6 +177,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     return mesh
   }
   function resize(rect: DOMRect) {
+    kit.resize()
     bound = rect
     width = rect.width
     height = rect.height
@@ -248,7 +269,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       rotation: inv.clone().multiply(printed(end)),
       size,
     }))
-    const { wrist, moving } = throwMotion(packet, targets, t)
+    const { wrist, moving, placement } = throwMotion(packet, targets, t)
     wrist.position.applyQuaternion(facing).add(origin)
     wrist.rotation.premultiply(facing)
     const view = camera.quaternion.clone().invert()
@@ -260,6 +281,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       pending.add(card.id)
       card.position.applyQuaternion(facing).add(origin).sub(camera.position).applyQuaternion(view)
       card.rotation.premultiply(facing).premultiply(view)
+      kit.layout(card.id, placement)
       fan.show(card.id, card, card.depth)
     }
     return wrist
@@ -533,12 +555,13 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       if (queue[1]) for (const card of queue[1].ids) pending.add(card)
       const t = clamp((now - move.start) / move.duration, 0, 1)
       const actor = actors.get(id)!
-      const { wrist, sheets, released } = opponentThrow(actor.grip, actor.fan.quaternion, move.count, move.targets, t)
+      const { wrist, sheets, released, placement } = opponentThrow(actor.grip, actor.fan.quaternion, move.count, move.targets, t)
       actor.play(wrist)
       if (t < landed)
         sheets.forEach((c, i) => {
           const id = move.ids[i]
           pending.add(id)
+          if (released) kit.layout(id, placement)
           place(
             released ? [kit.ink(id), back] : hiddenThrow,
             c.position.applyQuaternion(actor.root.quaternion).add(actor.root.position),
@@ -592,17 +615,25 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       if (inHand) rot.slerp(inHand.rotation, blend)
       const face = u < 0.5 ? f.from : f.to
       const remote = f.remote || (!f.owner && f.from === 'back')
+      if (face !== 'back') {
+        if (!f.owner) kit.layout(face, step(0, 1, u))
+        else if (f.kind === 'take') kit.layout(face, 1 - step(0, 1, u))
+      }
       const print = remote ? (face === 'back' ? hiddenFan : [kit.ink(face), back]) : face
       place(print, p, rot, inHand ? size + (inHand.size - size) * blend : size)
     }
     for (const [id, pos] of poses)
       if (!pending.has(id)) {
+        kit.layout(id, 1)
         place(id, pos, printed(pos), size, true)
         mark(labels.get(id), pos, printed(pos))
       }
     mark(labels.get('slot'), slot(game.table.length), attack, true)
     for (let i = marked; i < rims.length; i++) rims[i].visible = false
-    if (game.trumpCard) place(game.trumpCard.id, trump, turn(piles.trump[2]), pile, true)
+    if (game.trumpCard) {
+      kit.layout(game.trumpCard.id, 1)
+      place(game.trumpCard.id, trump, turn(piles.trump[2]), pile, true)
+    }
     if (game.deckCount > 1 || flying.some((f) => f.kind === 'deal' && now < f.start)) {
       const height = Math.max(0.005, game.deckCount * 0.00087)
       north.y = 0.768 + height / 2
@@ -620,7 +651,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       const move = throws.get(player.id)?.[0]
       const count = move
         ? move.count - move.ids.length
-        : player.cards - (missing.get(player.id) ?? 0)
+        : heldCount(game, player) - (missing.get(player.id) ?? 0)
       const actor = actors.get(player.id)!
       const facing = actor.root.quaternion.clone().multiply(actor.fan.quaternion)
       const presenting = shown && proof !== undefined && player.id === game.attackerId
@@ -656,7 +687,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
   }
   function dispose() {
     clear()
-    for (const sheet of sixes) sheet.removeFromParent()
+    for (const sheet of [...sixes, ...remaining]) sheet.removeFromParent()
     fan?.dispose()
     kit.dispose()
     for (const edge of rims) edge.geometry.dispose()
@@ -679,6 +710,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     clear,
     dispose,
     sixes,
+    finalHand,
     playing: () => !!play,
   }
 }
