@@ -22,7 +22,7 @@ export interface WristPose {
   reach: number
   curl: number
   opening: number
-  gesture?: YardAction
+  gesture?: YardAction | 'tea'
   grip?: number
 }
 export interface Packet {

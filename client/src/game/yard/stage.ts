@@ -5,7 +5,7 @@ import { useSettings, type YardLocation } from '../../stores/settings.js'
 import { readPose, readGesture, sendGesture } from '../../services/realtime.js'
 import { deck3D, type Batch } from './cards.js'
 import type { Landings } from '../landings.js'
-import { actionFrame, eyeAdvance, gestureLook, seatProps } from './gestures.js'
+import { actionFrame, gestureLook, seatProps } from './gestures.js'
 import { drawFinale, finale } from './finale.js'
 import { botGaze, follow } from './interpolate.js'
 import { controls } from './look.js'
@@ -237,7 +237,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       const { lean, sip, toss } = local
       const down = spectator ? 0 : clamp((-pitch - 42) / 23, 0, 1)
       const rightShift = 0.148 * lean,
-        forward = spectator ? 0 : eyeAdvance(pitch, local)
+        forward = 0.086 * down + 0.074 * lean - 0.058 * local.smokeLift
       camera.position.set(
         origin.x - forward * Math.sin(origin.yaw) + rightShift * Math.cos(origin.yaw),
         spectator ? 1.54 : 1.19 + breath - 0.151 * lean,
@@ -428,15 +428,13 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
           right.pose(motion ?? seat.world(pose), local.lean)
         }
         let elbow: Vector3 | undefined
-        if (left && body && cards.fan) {
+        if (left && cards.fan) {
           const { grip, wrist } = cards.fan
           left.visible = grip.visible
           if (left.visible) {
-            // Solve at the shoulder in seat space, then draw both sleeves
-            // up to that same elbow even when the camera rolls or leans.
-            const target = body.root.worldToLocal(hands.localToWorld(wrist.clone()))
-            elbow = body.leftElbow(target, local.lean)
-            segment(left, hands.worldToLocal(body.root.localToWorld(elbow.clone())), wrist)
+            elbow = wrist.clone().add(new Vector3(-0.216, -0.157, -0.043))
+            segment(left, elbow, wrist)
+            elbow.applyMatrix4(hands.matrixWorld).applyAxisAngle(new Vector3(0, 1, 0), -origin.yaw)
             left.scale.x = left.scale.z = grip.scale.x * 6.8
           }
         }

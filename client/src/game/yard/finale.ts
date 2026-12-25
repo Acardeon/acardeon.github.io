@@ -14,7 +14,7 @@ const contact = 0.525
 
 // Pull up out of the first-person seat, then arc towards a gap between
 // benches. The large tree is behind different corners in the two yards.
-function tableView(camera: PerspectiveCamera, actors: ReturnType<typeof man>[], winter: boolean) {
+function tableView(camera: PerspectiveCamera, actors: ReturnType<typeof man>[], winter: boolean, train = false) {
   const from = camera.position.clone()
   const orientation = camera.quaternion.clone()
   const initialFov = camera.fov
@@ -24,22 +24,22 @@ function tableView(camera: PerspectiveCamera, actors: ReturnType<typeof man>[], 
   const arc = (angle: number) => Math.atan2(Math.sin(angle - bearing), Math.cos(angle - bearing))
   const rightBenchFree = !actors.some((a) => a.root.position.x > 0.6)
   const corners = rightBenchFree && actors.length <= 3 ? [80, 100] : [54, 126, winter ? -54 : -126]
-  const turn = corners.map((deg) => arc(deg * rad)).sort((a, b) => Math.abs(a) - Math.abs(b))[0]
+  const turn = train ? arc(Math.PI / 2) : corners.map((deg) => arc(deg * rad)).sort((a, b) => Math.abs(a) - Math.abs(b))[0]
   return (t: number) => {
     const travel = ease(0.1, 0.51, t)
     const rise = ease(0.1, 0.29, t)
     const reframe = ease(0.79, 1, t)
     const orbit = ease(0.1, 0.48, t)
-    const yaw = bearing + turn * orbit + 0.105 * ease(0.46, 1, t)
-    const distance = radius + (2.31 - radius) * travel + 0.13 * reframe
+    const yaw = bearing + turn * orbit + (train ? 0 : 0.105 * ease(0.46, 1, t))
+    const distance = train ? radius + (1.48-radius)*travel : radius + (2.31 - radius) * travel + 0.13 * reframe
     camera.position.set(
       distance * Math.sin(yaw),
-      from.y + (1.84 - from.y) * rise + 0.55 * travel + 0.19 * reframe,
+      train ? from.y + (1.629-from.y)*rise : from.y + (1.84 - from.y) * rise + 0.55 * travel + 0.19 * reframe,
       distance * Math.cos(yaw)
     )
     camera.lookAt(focus)
     camera.quaternion.slerp(orientation, 1 - ease(0.1, 0.36, t))
-    const span = Math.max(2.07 + 1.08 * reframe, 2.8 / camera.aspect)
+    const span = train ? Math.max(2.24,4.2/camera.aspect) : Math.max(2.07 + 1.08 * reframe, 2.8 / camera.aspect)
     const wide = (2 * Math.atan(span / (2 * camera.position.distanceTo(focus)))) / rad
     camera.fov = initialFov + (wide - initialFov) * travel
     camera.setViewOffset(camera.aspect, 1, 0, 0.204 * reframe, camera.aspect, 1)
@@ -63,10 +63,11 @@ export function drawFinale(
   self: number,
   start: number,
   speed: number,
-  winter: boolean
+  winter: boolean,
+  train = false
 ) {
   const length = finaleTime(speed)
-  const overview = tableView(camera, actors, winter)
+  const overview = tableView(camera, actors, winter, train)
   function frame(now: number, settled = false) {
     const t = settled ? 1 : clamp((now - start) / length, 0, 1)
     const rise = overview(t)
@@ -190,7 +191,7 @@ export function finale(
   start: number,
   speed: number,
   sixes: Mesh[] = [],
-  audience?: { actors: ReturnType<typeof man>[]; viewer: number; winter: boolean },
+  audience?: { actors: ReturnType<typeof man>[]; viewer: number; winter: boolean; train?: boolean },
   hand: Mesh[] = []
 ) {
   // At the cut the table and first-person renderers give way to the actor.
@@ -210,7 +211,7 @@ export function finale(
   actor.head.add(hat.root)
   const decorated = sixes.length > 0
   const straps = shoulderFlight(actor, sixes)
-  const overview = decorated && audience ? tableView(camera, audience.actors, audience.winter) : null
+  const overview = decorated && audience ? tableView(camera, audience.actors, audience.winter, audience.train) : null
   const aim = new Vector3()
   const from = camera.position.clone(),
     orientation = camera.quaternion.clone(),

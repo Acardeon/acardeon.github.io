@@ -40,7 +40,7 @@ const rotate = (pitch: number, yaw: number, roll = 0) =>
 // returning spectator all enter the same phase without replaying the action.
 export function actionFrame(event: SeatGesture | undefined, now: number, enabled: boolean, train = false) {
   const t = !event || event.cancelled ? 1 : clamp((now - event.started) / GESTURE_MS[event.kind], 0, 1)
-  // Both drinks use the same timed room event. The room determines the prop.
+  // One timed drink event is shared even between different local scenery choices.
   const action = enabled && t < 1 ? event?.kind : undefined
   const kind = train && action === 'beer' ? 'tea' : action
   const tea = kind === 'tea'
@@ -61,14 +61,6 @@ export function actionFrame(event: SeatGesture | undefined, now: number, enabled
   }
 }
 type Frame = ReturnType<typeof actionFrame>
-
-// Looking down brings the head forward. Fade out the backward movement
-// of a puff so the hand holding the fan stays ahead of the chest.
-export function eyeAdvance(pitch: number, frame: Frame) {
-  const forward = 0.134 * clamp((-pitch - 28) / 37, 0, 1)
-  const puff = 0.058 * frame.smokeLift * step(-42, -22, pitch)
-  return forward + 0.074 * frame.lean - puff
-}
 
 type Direction = Pick<SeatGesture, 'yaw' | 'pitch'>
 // The player can look around throughout the gesture. Use the neck's
@@ -98,7 +90,7 @@ export function raisedHand(view: Direction, t: number, kind: 'like' | 'middle'):
   const pitch = clamp((view.pitch - 8.5) * rad, -1.24, 0.57)
   // When reaching across the body lift the forearm clear of the left packet.
   const forward = 0.353 * Math.cos(pitch)
-  const position = new Vector3(middle ? -0.105 : -0.083, 1.116 + 0.197 * Math.sin(pitch), forward).applyAxisAngle(
+  const position = new Vector3(middle ? -0.105 : -0.083, 1.116 + 0.288 * Math.sin(pitch), forward).applyAxisAngle(
     up,
     yaw
   )
@@ -402,10 +394,8 @@ export function seatProps(point: Bench, lite: boolean) {
         return wisp
       })
     : []
-  // Lay the filter towards the player, including the longer reach in the train.
-  const trayYaw = point.train ? -0.98 : stand.rotation.y
-  const home = new Vector3(0.009, 0.025, -0.052).applyAxisAngle(up, trayYaw).add(tray)
-  const rest = rotate(0.028, trayYaw - 0.32, -0.74)
+  const home = new Vector3(0.009, 0.025, -0.052).applyQuaternion(stand.quaternion).add(tray)
+  const rest = rotate(0.028, stand.rotation.y - 0.17, -0.88)
   function pose(
     event: SeatGesture | undefined,
     frame: Frame,
@@ -434,7 +424,7 @@ export function seatProps(point: Bench, lite: boolean) {
       const lift = frame.smokeLift
       const arc = Math.sin(lift * Math.PI)
       const target = lips()
-      let direction = rotate(0.02, 0.31)
+      let direction = rotate(0.02, 0.31, -0.39)
       if (camera) {
         // Keep the filter just inside the bottom of the view as the camera breathes.
         const depth = 0.15
@@ -447,22 +437,14 @@ export function seatProps(point: Bench, lite: boolean) {
         // The camera looks along -Z, the seated character along +Z.
         const angle = new Euler().setFromQuaternion(relative(camera).multiply(halfTurn), 'YXZ')
         direction = rotate(clamp(angle.x, -0.68, 0.85), clamp(angle.y, -0.95, 0.95), angle.z).multiply(
-          rotate(-0.15, Math.min(0.86, camera.aspect * 1.15))
+          rotate(-0.15, Math.min(0.86, camera.aspect * 1.15), 0.46)
         )
       } else if (head) {
         direction.premultiply(relative(head))
       }
-      // Keep the hand on the outside of the filter when looking over
-      // either shoulder. Rotate the whole grip, preserving lip contact.
-      const tilt = new Euler().setFromQuaternion(direction, 'YXZ')
-      direction = rotate(
-        clamp(tilt.x + (camera ? 0.11 : 0), -0.42, 0.6),
-        camera ? clamp(tilt.y, -0.74, 0.23) : clamp(tilt.y, -0.16, 0.97),
-        camera ? 0.56 : 0.19 + 0.35 * step(0, 0.9, tilt.y)
-      )
       stick.position.lerp(target, lift)
       stick.position.x -= 0.081 * arc
-      stick.position.z += (point.train ? 0.084 : camera ? 0.102 : 0.146) * arc
+      stick.position.z += (camera ? 0.102 : 0.146) * arc
       stick.position.y += (camera ? 0.022 : 0.084) * arc
       stick.quaternion.slerp(direction, lift)
       wrist = holding(

@@ -1,4 +1,4 @@
-import { Portraits } from '../game/yard/Yard.js'
+import { Portraits, LocationChoice } from '../game/yard/Yard.js'
 import { makePortrait, uploadPortrait } from '../services/photo.js'
 import type { Preview } from '../services/photo.js'
 import { useEffect, useRef, useState } from 'react'
@@ -183,6 +183,7 @@ export function SettingsPanel({ done, phoneLayout }: { done: () => void; phoneLa
         <h3>Дурак</h3>
         <Toggle label="3D-двор" checked={draft.yard} onChange={yard=>setDraft(d=>({...d,yard,oled:yard?false:d.oled}))}/>
         {draft.yard && <>
+          <LocationChoice value={draft.location} onChange={value=>put('location',value)}/>
           <div className="yard-input-choice">
             <strong>Управление в 3D</strong>
             <div className="yard-choice" role="group" aria-label="Схема управления">
