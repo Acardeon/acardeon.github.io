@@ -1,4 +1,5 @@
 import { YardLobby } from '../game/yard/Yard.js'
+import { SeatPicker } from '../game/yard/SeatPicker.js'
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
@@ -55,12 +56,13 @@ export function Lobby({ room, self, settings, summary }: {
       </div>
       <button className="button ghost" onClick={() => void request('room:leave', {})}><ArrowLeft size={17} /> Выйти из комнаты</button>
     </div>
-    {room.settings.mode==='durak' && <YardLobby room={room} self={self}/>}
+    {(room.settings.mode ?? 'durak') === 'durak' && <YardLobby room={room} self={self}/>}
     <div className="lobby-grid">
       <section className="panel lobby-seats">
         <div className="panel-heading">
           <h2><UsersRound size={20} /> Игроки</h2>
           <span className="count-chip">{players.filter(member => member.online).length} / {room.settings.maxPlayers}</span>
+          {!finished && (room.settings.mode ?? 'durak') === 'durak' && <SeatPicker players={players} self={self} />}
         </div>
         <div className="seat-grid">
           <AnimatePresence initial={false} mode="popLayout">
@@ -79,6 +81,7 @@ export function Lobby({ room, self, settings, summary }: {
                   <small className={member.ready && member.online ? 'positive' : 'muted'}>
                     {!member.online ? 'Отключён' : member.ready ? 'Готов' : 'Ожидает'}
                     {member.id === self && ' · Вы'}
+                    {member.chair !== undefined && ' · №' + (member.chair + 1)}
                     {member.bot && <span className={member.config?.style === 'cheater' ? 'bot-personality cheater-label' : 'bot-personality'}>{LEVEL_LABEL[member.config?.level ?? 'normal']}{!simple && ' · ' + labels[currentConfig(member).style]}</span>}
                   </small>
                 </div>

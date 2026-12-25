@@ -42,7 +42,7 @@ export function actionFrame(event: SeatGesture | undefined, now: number, enabled
     kind,
     t,
     used,
-    show: kind ? ease(t, 0, 0.19, 0.83, 1) : 0,
+    show: kind === 'like' ? ease(t, 0, 0.095, 0.915, 1) : kind ? ease(t, 0, 0.19, 0.83, 1) : 0,
     lean: beer ? ease(t, 0, 0.18, 0.23, 0.405) : 0,
     sip: beer ? ease(t, 0.435, 0.54, 0.625, 0.735) : 0,
     toss: beer ? ease(t, 0.717, 0.807, 0.843, 1) : 0,
@@ -52,19 +52,19 @@ export function actionFrame(event: SeatGesture | undefined, now: number, enabled
 }
 type Frame = ReturnType<typeof actionFrame>
 
-export function likePose(event: SeatGesture, t: number): WristPose {
-  const a = ease(t, 0, 0.235, 0.735, 1)
-  const yaw = -event.yaw * rad
-  const pitch = clamp((event.pitch - 8.5) * rad, -1.14, 0.57)
+type Direction = Pick<SeatGesture, 'yaw' | 'pitch'>
+export function likePose(view: Direction, t: number): WristPose {
+  const a = ease(t, 0, 0.1175, 0.8675, 1)
+  const yaw = -view.yaw * rad
+  const pitch = clamp((view.pitch - 8.5) * rad, -1.24, 0.57)
   // Keep the thumb vertical and point the curled knuckles along the view.
   // When reaching across the body lift the forearm clear of the left packet.
   const forward = 0.353 * Math.cos(pitch)
-  const position = new Vector3(-0.083, 1.116 + 0.268 * Math.sin(pitch), forward).applyAxisAngle(up, yaw)
+  const position = new Vector3(-0.083, 1.116 + 0.288 * Math.sin(pitch), forward).applyAxisAngle(up, yaw)
   position.y += 0.077 * Math.sin(a * Math.PI) * step(0, 0.27, yaw)
   position.x -= 0.219 * (1 - step(0.31, 0.93, a)) * step(0, 0.27, yaw)
   position.y += 0.012 * Math.sin(t * Math.PI * 3)
-  if (yaw > 0) position.y += Math.max(0, 1.123 - position.y) * step(0.02, 0.39, yaw)
-  const rotation = rotate(-0.05, yaw + Math.PI + 0.35, -0.09)
+  const rotation = rotate(-0.05 + pitch * 0.34, yaw + Math.PI + 0.35, -0.09)
   return {
     position,
     rotation,
@@ -73,7 +73,7 @@ export function likePose(event: SeatGesture, t: number): WristPose {
     curl: 0,
     opening: 0,
     gesture: 'like',
-    grip: ease(t, 0.04, 0.203, 0.8, 0.986),
+    grip: ease(t, 0.02, 0.1015, 0.9, 0.993),
   }
 }
 
@@ -311,7 +311,14 @@ export function seatProps(point: Bench, lite: boolean) {
   root.add(bottle)
   const home = new Vector3(0.009, 0.025, -0.052).applyQuaternion(stand.quaternion).add(tray)
   const rest = rotate(0.028, stand.rotation.y - 0.17, 1.52)
-  function pose(event: SeatGesture | undefined, frame: Frame, time: number, animated: boolean, head?: Object3D) {
+  function pose(
+    event: SeatGesture | undefined,
+    frame: Frame,
+    time: number,
+    animated: boolean,
+    head?: Object3D,
+    view?: Direction
+  ) {
     const { t, kind, lean, sip } = frame
     stick.position.copy(home)
     stick.quaternion.copy(rest)
@@ -334,7 +341,8 @@ export function seatProps(point: Bench, lite: boolean) {
         ease(t, 0.045, 0.18, 0.852, 0.98)
       )
     } else if (kind === 'like' && event) {
-      wrist = likePose(event, t)
+      // Start direction is a fallback until the first head update arrives.
+      wrist = likePose(view ?? event, t)
     } else if (kind === 'beer') {
       const lift = step(0.207, 0.439, t)
       const out = step(0.665, 0.794, t)

@@ -132,4 +132,20 @@
 .fool-portrait { width: clamp(66px, 10dvh, 92px); position: relative; margin: clamp(43px, 6.8dvh, 62px) auto 0; }
 .fool-portrait .avatar { width: 100%; height: auto; aspect-ratio: 1; box-shadow: 0 0 0 2px #e6bf78, 0 8px 26px #0006; }
 .fool-portrait .avatar svg { width: 52%; height: 52%; }
+.shoulder-six { position: absolute; bottom: -3%; width: 37%; left: -29%; rotate: -22deg; filter: drop-shadow(0 3px 4px #130a1b66); }
+.shoulder-six--1, .shoulder-six--3 { left: auto; right: -29%; rotate: 22deg; }
+.shoulder-six--2 { left: -47%; rotate: -38deg; }
+.shoulder-six--3 { right: -47%; rotate: 38deg; }
+.shoulder-six .card-art { width: 100%; height: auto; display: block; }
+@media (prefers-reduced-motion: no-preference) {
+  :where(.app-shell:not(.app-shell--still)) .shoulder-six { animation: shoulder-landing .58s .16s ease-out backwards; }
+  .shoulder-six--1 { animation-delay: .32s; }
+  .shoulder-six--2 { animation-delay: .48s; }
+  .shoulder-six--3 { animation-delay: .64s; }
+  @keyframes shoulder-landing {
+    0% { opacity: 0; transform: translateY(-145%) rotate(55deg); }
+    74% { transform: translateY(3%) rotate(-6deg); }
+    89% { transform: translateY(-8%); }
+  }
+}
 .jester-hat { width: 156%; position: absolute; left: -30%; bottom: 76%; rotate: -9deg; filter: drop-shadow(0 3px 4px #190e1c66); }

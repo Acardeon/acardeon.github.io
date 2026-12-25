@@ -30,8 +30,10 @@ export function controls(canvas: HTMLCanvasElement) {
     center()
   })
   function change(dx: number, dy: number) {
-    facing.yaw = clamp(facing.yaw + dx, -105, 105)
-    facing.pitch = clamp(facing.pitch - dy, -65, 40)
+    // At 150% a drag covers the same angle as before sensitivity was configurable.
+    const gain = useSettings.getState().cameraSensitivity / 150
+    facing.yaw = clamp(facing.yaw + dx * gain, -105, 105)
+    facing.pitch = clamp(facing.pitch - dy * gain, -65, 40)
     dirty = true
   }
   function tilt(n: number) {

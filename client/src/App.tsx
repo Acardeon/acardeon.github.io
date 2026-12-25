@@ -63,16 +63,17 @@ export function App() {
   // batch and goes straight to the results, as do an abort and reduced motion.
   const [shownResult, setShownResult] = useState<string>()
   const reduced = useReducedMotion()
-  const inYard = preferences.yard && !preferences.oled && room?.game?.result?.reason === 'fool' &&
-    !!room.game.result.foolId
-  const closeUp = inYard && batch?.cues.some(c => c.kind === 'finish')
+  const result = room?.game?.result
+  const inYard = preferences.yard && !preferences.oled &&
+    (result?.reason === 'draw' || (result?.reason === 'fool' && !!result.foolId))
+  const yardFinale = inYard && batch?.cues.some(c => c.kind === 'finish')
   const finishing = room?.game?.phase === 'FINISHED' && room.game.id !== shownResult &&
-    preferences.animated && !reduced && (closeUp || batch?.cues.some(c => c.kind === 'take' || c.kind === 'discard'))
+    preferences.animated && !reduced && (yardFinale || batch?.cues.some(c => c.kind === 'take' || c.kind === 'discard'))
   useEffect(() => {
     if (!finishing || !game) return
     let current = true
     if(preferences.yard && !preferences.oled) {
-      const timer=window.setTimeout(()=>setShownResult(game.id),closeUp ? finaleTime(preferences.animationSpeed) : 420/preferences.animationSpeed)
+      const timer=window.setTimeout(()=>setShownResult(game.id),yardFinale ? finaleTime(preferences.animationSpeed, !!result?.epaulettes) : 420/preferences.animationSpeed)
       return ()=>window.clearTimeout(timer)
     }
     const animations = document.querySelector('.card-motion-layer')?.getAnimations({ subtree: true }) ?? []
@@ -80,7 +81,7 @@ export function App() {
       if (current) setShownResult(game.id)
     })
     return () => { current = false }
-  }, [finishing, game?.id, closeUp])
+  }, [finishing, game?.id, yardFinale])
   const finished = game?.phase === 'FINISHED' && !finishing
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' })

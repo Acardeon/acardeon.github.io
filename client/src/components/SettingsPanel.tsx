@@ -71,6 +71,7 @@ export function SettingsPanel({ done, phoneLayout }: { done: () => void; phoneLa
   const signedIn = useLive(state => state.session?.mode === 'telegram' && Boolean(state.playerId))
   const [draft, setDraft] = useState<Preferences>(() => ({
     yard:saved.yard, yardControls:saved.yardControls, location:saved.location, horizon:saved.horizon, ambience:saved.ambience, yardHints:saved.yardHints,
+    cameraSensitivity: saved.cameraSensitivity,
     profile: saved.profile, sound: saved.sound, volume: saved.volume, effects: saved.effects,
     oled: saved.oled, russianRanks: saved.russianRanks, animated: saved.animated, animationSpeed: saved.animationSpeed, hints: saved.hints,
     mobileTextHints: saved.mobileTextHints,
@@ -176,6 +177,11 @@ export function SettingsPanel({ done, phoneLayout }: { done: () => void; phoneLa
               ? 'Двигайте мышью для обзора. A/D листают карты, пробел выбирает, Z/C меняют цель, E бросает карты. S выполняет доступное действие «Взять», «Пас», «Бито» или «Отбой». X открывает анимации, F возвращает взгляд к столу.'
               : 'Зажмите правую кнопку мыши для обзора. Левой кнопкой выбирайте карты и открывайте анимации.'}</small>
           </div>
+          <label className="range"><span>Чувствительность камеры</span>
+            <input type="range" min="25" max="200" step="5" aria-label="Чувствительность камеры"
+              value={draft.cameraSensitivity} onChange={e=>put('cameraSensitivity',Number(e.target.value))}/>
+            <output>{draft.cameraSensitivity}%</output>
+          </label>
           <Portraits id={draft.profile.model} select={model=>put('profile',{...draft.profile,model})}/>
           <Toggle label="Наклон горизонта" checked={draft.horizon} onChange={value=>put('horizon',value)}/>
           {!phoneLayout&&<Toggle label="Текстовые подсказки во дворе" checked={draft.yardHints} onChange={value=>put('yardHints',value)}/>}

@@ -180,7 +180,8 @@ export function Board({ room, game, self, phone = false, results = false }: { ro
     setTarget(null)
   }, [connected, game.phase])
 
-  const hand = game.hand
+  const reserved = yard && game.result?.epaulettes?.cards
+  const hand = reserved ? game.hand.filter(card => !reserved.some(six => six.id === card.id)) : game.hand
   const handById = new Map(hand.map(card => [card.id, card]))
   const roomMember = room.members.find(member => member.id === self)
   const localSeat = roomMember?.seat === 'player' ? game.players.find(player => player.id === self) : undefined

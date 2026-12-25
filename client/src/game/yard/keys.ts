@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 import type { Card, CardId, GameView } from '../../../../shared/game.js'
 
 // Chat, profile forms, reaction pickers and dialogs own their keystrokes.
-export function yardInputBlocked() {
+export function yardInputBlocked(gesturesOpen = false) {
   return (
-    !!document.querySelector('dialog[open], [role="dialog"], .reaction-panel, .chat--open, .durak-menu') ||
+    !!document.querySelector('dialog[open], [role="dialog"], .reaction-panel, .durak-menu') ||
+    (!gesturesOpen && !!document.querySelector('.chat--open')) ||
     !!document.activeElement?.matches('input,textarea,select,[contenteditable=true]')
   )
 }

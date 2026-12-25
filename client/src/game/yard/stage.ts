@@ -5,12 +5,12 @@ import { useSettings, type YardLocation } from '../../stores/settings.js'
 import { readPose, readGesture, sendGesture } from '../../services/realtime.js'
 import { deck3D, type Batch } from './cards.js'
 import { actionFrame, seatProps } from './gestures.js'
-import { finale } from './finale.js'
-import { follow } from './interpolate.js'
+import { drawFinale, finale } from './finale.js'
+import { botGaze, follow } from './interpolate.js'
 import { controls } from './look.js'
-import { forearm, restingRightArm, seatedBody, man, neutral, segment } from './men.js'
+import { eyeHeight, forearm, restingRightArm, seatedBody, man, neutral, segment } from './men.js'
 import { clamp, rad } from './mesh.js'
-import { seats } from './seats.js'
+import { seatPlan } from './seats.js'
 import { tabletop } from './hit.js'
 import { buildYard } from './world.js'
 
@@ -18,6 +18,7 @@ export interface StageState {
   results: boolean
   location: YardLocation
   models: ModelId[]
+  lobby?: { chair?: number }[]
   self: string
   game?: GameView
   batch: Batch
@@ -46,23 +47,29 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
   const players = state.game?.players ?? []
   const myIndex = players.findIndex((p) => p.id === self)
   const spectator = myIndex < 0 && !!state.game
-  const plan = seats(players.length)
+  const plan = seatPlan(players).map((point, i) => ({ ...point, height: eyeHeight(models[i]) }))
   const origin = plan[myIndex] ?? { yaw: 0.72, x: 0.846, z: 0.972 }
   const look = state.game ? controls(canvas) : null
   const cards = state.game ? deck3D(layer, camera, self, origin.yaw, models[myIndex]) : null
   if (cards) scene.add(cards.group)
-  const props = plan.slice(0, players.length).map((point) => {
+  const props = plan.map((point) => {
     const seat = seatProps(point, lite)
     scene.add(seat.root)
     return seat
   })
-  const actors = players.map((player, i) => {
-    const point = plan[i]
-    if (i === myIndex) return null
-    const actor = man(models[i], lite)
+  function placeActor(actor: ReturnType<typeof man>, point: { x: number; z: number; yaw: number }) {
     actor.root.position.set(point.x, 0, point.z)
     actor.root.rotation.y = point.yaw + Math.PI
+  }
+  function seatedActor(i: number) {
+    const actor = man(models[i], lite)
+    placeActor(actor, plan[i])
     scene.add(actor.root)
+    return actor
+  }
+  const actors = players.map((player, i) => {
+    if (i === myIndex) return null
+    const actor = seatedActor(i)
     const label = layer.querySelector<HTMLElement>('[data-seat-id="' + player.id + '"]')!
     const grip = actor.grip.clone().applyQuaternion(actor.root.quaternion).add(actor.root.position)
     cards?.grips.set(player.id, grip)
@@ -84,8 +91,30 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     right.root.rotation.y = origin.yaw
     scene.add(right.root)
   }
-  if (!state.game) {
-    // No player sits between the low lobby camera and the single support.
+  // Move the existing figures without reloading the courtyard or recreating
+  // its WebGL context on every seat change, arrival or skin selection.
+  const preview: ReturnType<typeof man>[] = []
+  function updateLobby(next: StageState) {
+    if (!next.lobby) return
+    const places = seatPlan(next.lobby)
+    for (let i = preview.length - 1; i >= 0; i--) {
+      if (preview[i].root.name === next.models[i] && i < places.length) continue
+      scene.remove(preview[i].root)
+      disposeTree(preview[i].root)
+    }
+    preview.length = places.length
+    for (const [i, point] of places.entries()) {
+      if (preview[i]?.root.name !== next.models[i]) {
+        const actor = man(next.models[i], lite)
+        actor.pose(neutral, neutral, 0, 0, 0, true)
+        scene.add(actor.root)
+        preview[i] = actor
+      }
+      placeActor(preview[i], point)
+    }
+  }
+  if (!state.game && !state.lobby) {
+    // Keep the low home-page camera clear of the near bench.
     for (const [i, id] of models.slice(0, 2).entries()) {
       const actor = man(id, lite)
       actor.root.position.set(i === 0 ? 0 : -0.9, 0, i === 0 ? -0.9 : 0)
@@ -113,9 +142,11 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
         : winter
           ? 69
           : 65
-      : winter
-        ? clamp(84 / camera.aspect, 31, 61)
-        : clamp(87 / camera.aspect, 27, 48)
+      : state.lobby
+        ? Math.max(43, (2 * Math.atan(1.46 / (3.15 * camera.aspect))) / rad)
+        : winter
+          ? clamp(84 / camera.aspect, 31, 61)
+          : clamp(87 / camera.aspect, 27, 48)
     camera.updateProjectionMatrix()
     renderer.setPixelRatio(
       Math.min(lite ? 1.45 : 1.75, devicePixelRatio, Math.sqrt((lite ? 1200000 : 3800000) / (width * height)))
@@ -140,7 +171,10 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
   function viewpoint(now: number) {
     if (!look) {
       const t = state.animate ? Math.sin(now * 0.00032) * 0.12 : 0
-      if (winter) {
+      if (state.lobby) {
+        camera.position.set(t * 0.4, 3.22, 2.45)
+        camera.lookAt(0, 0.77, 0)
+      } else if (winter) {
         const wide = clamp((camera.aspect - 1.6) / 1.2, 0, 1)
         camera.position.set(1.075 + t, 1.46, 3.54 + wide * 0.7)
         camera.lookAt(1.075, 1.34 - 0.18 * wide, -6)
@@ -178,23 +212,29 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     const resume =
       (next.connected && !state.connected) || (state.game?.phase === 'PAUSED' && next.game?.phase !== 'PAUSED')
     state = next
+    if (next.lobby) updateLobby(next)
     if (resume) look?.sync()
     if (next.game && cards) {
       const active = next.animate && next.connected && next.game.phase !== 'PAUSED' && !document.hidden
       const now = performance.now()
       cards.update(next.game, next.batch, active, now)
       const result = next.game.result
-      if (!ending && next.game.phase === 'FINISHED' && result?.reason === 'fool' && result.foolId) {
-        const i = players.findIndex((p) => p.id === result.foolId)
-        if (i < 0) return
-        const actor = actors[i]?.actor ?? man(models[i], lite)
-        if (i === myIndex) {
-          actor.root.position.set(origin.x, 0, origin.z)
-          actor.root.rotation.y = origin.yaw + Math.PI
-          scene.add(actor.root)
-        }
+      if (!ending && next.game.phase === 'FINISHED' && result) {
         look?.release()
-        ending = finale(camera, actor, i === myIndex, now, useSettings.getState().animationSpeed)
+        const speed = useSettings.getState().animationSpeed
+        if (result.reason === 'draw') {
+          const cast = actors.map((a, i) => a?.actor ?? seatedActor(i))
+          ending = drawFinale(camera, cast, myIndex, now, speed, winter)
+        } else if (result.reason === 'fool' && result.foolId) {
+          const i = players.findIndex((p) => p.id === result.foolId)
+          if (i >= 0) {
+            const audience = cards.sixes.length
+              ? { actors: actors.map((a, j) => a?.actor ?? seatedActor(j)), viewer: myIndex, winter }
+              : undefined
+            const fool = audience?.actors[i] ?? actors[i]?.actor ?? seatedActor(i)
+            ending = finale(camera, fool, i === myIndex, now, speed, cards.sixes, audience)
+          }
+        }
       }
     }
     dirty = true
@@ -257,7 +297,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       for (const [i, a] of actors.entries())
         if (a) {
           const { actor, id, grip, label } = a
-          const remote = readPose(id)
+          const remote = players[i].bot && enabled ? botGaze(game, i, plan, roomTime) : readPose(id)
           const { head, gaze, shoulder } = a.tracker(remote, now, dt, !state.animate)
           const { reach, sweep } = cardReach(id, now)
           const event = readGesture(id)
@@ -281,7 +321,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
             f.lean,
             f.show
           )
-          const wrist = props[i].pose(event, f, roomTime / 1000, enabled, actor.head)
+          const wrist = props[i].pose(event, f, roomTime / 1000, enabled, actor.head, remote ? head : undefined)
           if (wrist) actor.play(wrist)
           if (label.dataset.gesture !== (f.kind ?? '')) label.dataset.gesture = f.kind ?? ''
           grip.copy(actor.grip).applyQuaternion(actor.root.quaternion).add(actor.root.position)
@@ -305,7 +345,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
         const motion = cards.render(now, game, changed || seated, proof, seated || (spectator && state.animate))
         if (right) {
           const seat = props[myIndex]
-          const pose = seat.pose(personal, local, roomTime / 1000, enabled)
+          const pose = seat.pose(personal, local, roomTime / 1000, enabled, undefined, look.facing)
           right.pose(motion ?? seat.world(pose))
         }
         let elbow: Vector3 | undefined
@@ -323,6 +363,16 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       }
     }
     renderer.render(scene, camera)
+    const overlay = cards?.fan?.overlay
+    if (overlay) {
+      // Discard only the world's depth. Each card still occludes the ones behind it.
+      renderer.autoClear = false
+      renderer.clearDepth()
+      overlay.visible = true
+      renderer.render(overlay, camera)
+      overlay.visible = false
+      renderer.autoClear = true
+    }
     dirty = false
   }
   function visibility() {

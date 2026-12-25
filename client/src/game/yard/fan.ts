@@ -21,7 +21,10 @@ export function firstPersonHand(
   shared?: ReturnType<typeof cardKit>
 ) {
   const root = new Group()
-  camera.add(root)
+  // The small return-to-table fan is a HUD, independent of the seated body.
+  const mini = new Group()
+  mini.visible = false
+  camera.add(root, mini)
   const { grip, thumb, pinch } = cardGrip(model)
   root.add(grip)
   const wrist = new Vector3()
@@ -106,19 +109,20 @@ export function firstPersonHand(
     const tilt = new Quaternion().setFromEuler(
       new Euler((portrait ? -0.085 : -0.156) + 0.002 * sway, portrait ? 0 : -0.045, 0.0036 * drift, 'YXZ')
     )
-    const down = clamp((-gaze / rad - 46) / 40, 0, 1)
+    const down = away ? 0 : clamp((-gaze / rad - 46) / 40, 0, 1)
+    const shift = away ? 0 : aside
     const liftView = away || portrait ? 0 : clamp((-gaze / rad - 25.5) * 0.0085, 0, 0.137)
     const offset =
       0.5 -
-      (portrait ? 0.047 : 0.051) * factor -
+      (away ? 0.036 : portrait ? 0.047 : 0.051) -
       (pixels / height) * (0.73 + (rows - 1) * step) -
       liftView -
       down * (portrait ? 0.34 : 0.27)
     main.style.setProperty('--packet-height', Math.round(height * (0.5 - offset) + pixels * 0.94 + 8) + 'px')
     const x = away ? 0 : portrait ? -0.026 - 0.06 * down : -0.085 - 0.16 * down
     anchor.set(
-      (x - aside * (portrait ? 0.062 : 0.14)) * unit(depth) + 0.00036 * drift,
-      -(offset + aside * 0.105) * unit(depth) + 0.00055 * sway,
+      (x - shift * (portrait ? 0.062 : 0.14)) * unit(depth) + 0.00036 * drift,
+      -(offset + shift * 0.105) * unit(depth) + 0.00055 * sway,
       -depth
     )
     const point = (x: number, y: number, z: number) =>
@@ -138,8 +142,10 @@ export function firstPersonHand(
     wrist.copy(point(pinchX - 0.49 * handScale, pinchY - 0.32 * handScale, -top - 0.59 * handScale))
     posed.clear()
     dirty = false
+    const parent = away ? mini : root
     for (const [i, sheet] of cards.entries()) {
       const { node, mesh, material } = sheet
+      if (mesh.parent !== parent) parent.add(mesh)
       const id = node.dataset.handCard!
       const lane = Number(node.style.getPropertyValue('--lane')) - 0.5
       const row = Number(node.style.getPropertyValue('--row'))
@@ -255,6 +261,7 @@ export function firstPersonHand(
     const { mesh, edge, material } = sheet
     mesh.visible = !!pose
     if (!pose) return
+    if (mesh.parent !== root) root.add(mesh)
     mesh.position.copy(pose.position)
     mesh.quaternion.copy(pose.rotation)
     mesh.scale.set(pose.size, pose.size, pose.size * depth)
@@ -272,7 +279,7 @@ export function firstPersonHand(
     }
   }
   function dispose() {
-    camera.remove(root)
+    camera.remove(root, mini)
     preview.material.dispose()
     main.style.removeProperty('--packet-height')
     for (const { material } of sheets.values()) {
@@ -305,6 +312,9 @@ export function firstPersonHand(
     thaw,
     show,
     root,
+    get overlay() {
+      return away && !frozen && cards.length && root.visible ? mini : null
+    },
     dispose,
   }
 }

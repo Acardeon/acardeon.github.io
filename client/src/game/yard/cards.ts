@@ -41,6 +41,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     depthWrite: false,
   })
   const pool: Mesh[] = []
+  const sixes: Mesh[] = []
   const shadows: Mesh[] = []
   const flying: Flight[] = []
   let drawn = 0,
@@ -270,6 +271,23 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       poses.set(pair.attack.id, slot(i))
       if (pair.defense) poses.set(pair.defense.id, slot(i, true))
     }
+    // Reserve the winning cards through the pickup. At the camera cut the
+    // same print and placement pass to the actor, including on reconnect.
+    const straps = game.result?.epaulettes
+    if (straps)
+      for (const [i, card] of straps.cards.entries()) {
+        const source = slot(straps.firstSlot + i)
+        old.delete(card.id)
+        poses.set(card.id, source)
+        if (sixes[i]) continue
+        const front = kit.ink(card.id, layer.querySelector('[data-yard-six="' + card.id + '"]'))
+        const sheet = new Mesh(kit.paper, [front, back])
+        sheet.name = card.id
+        sheet.position.copy(source)
+        sheet.quaternion.copy(attack)
+        sheet.scale.setScalar(size)
+        sixes.push(sheet)
+      }
     layer.querySelectorAll<HTMLElement>('[data-played]').forEach((el) => labels.set(el.dataset.played!, el))
     for (const key of ['deck', 'discard', 'slot']) {
       const el = layer.querySelector<HTMLElement>(key === 'slot' ? '[data-transfer-slot]' : '.table-pile--' + key)
@@ -584,6 +602,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
   }
   function dispose() {
     clear()
+    for (const sheet of sixes) sheet.removeFromParent()
     fan?.dispose()
     kit.dispose()
     for (const edge of rims) edge.geometry.dispose()
@@ -593,5 +612,19 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     }
     shadowMat.dispose()
   }
-  return { group, grips, actors, throws, resize, update, render, fan, action, clear, dispose, playing: () => !!play }
+  return {
+    group,
+    grips,
+    actors,
+    throws,
+    resize,
+    update,
+    render,
+    fan,
+    action,
+    clear,
+    dispose,
+    sixes,
+    playing: () => !!play,
+  }
 }

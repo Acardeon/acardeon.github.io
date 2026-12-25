@@ -1,5 +1,5 @@
 import type { WristPose } from './throw.js'
-import { Group, Object3D, Quaternion, Vector3 } from 'three'
+import { Euler, Group, Object3D, Quaternion, Vector3 } from 'three'
 import { MODELS, type ModelId } from '../../../../shared/game.js'
 import { Blocks, clamp, rad, random, Sculpture } from './mesh.js'
 
@@ -123,6 +123,7 @@ const people = [
 ]
 type Person = (typeof people)[number]
 const leftRight = [-1, 1]
+export const eyeHeight = (model: ModelId) => people[MODELS.indexOf(model)].height
 function group(name: string, parent?: Object3D) {
   const part = new Group()
   part.name = name
@@ -535,6 +536,9 @@ export function man(id: ModelId, lite = false) {
   }
   fan.add(holding.mesh('Curled fingers'))
   fan.rotation.set(0.095, -0.16, -0.115, 'YXZ')
+  const fanOffset = fan.position.clone()
+  const fanRest = fan.quaternion.clone()
+  const swing = new Euler(0, 0, 0, 'YXZ')
   const grip = new Vector3()
   let articulated = false
   function connect(arm: (typeof arms)[number], shoulder: Vector3, hand: Vector3, side: number) {
@@ -608,8 +612,18 @@ export function man(id: ModelId, lite = false) {
         (rest ? 0.173 : j ? 0.251 : 0.218) + move * 0.258
       )
       if (j) {
-        hand.x += 0.094 * aside
-        hand.y -= 0.088 * aside
+        // Move the entire packet (including the curled fingers) in the same
+        // frame as the head. Limit the reach to an arc the elbow can follow.
+        const yaw = rest ? 0 : clamp(-a.yaw * 0.68, -42, 44) * rad
+        const pitch = rest ? 0 : clamp(a.pitch - neutral.pitch, -32, 45) * rad
+        const roll = rest ? 0 : a.roll * rad * 0.72
+        swing.set(-pitch * 0.47, yaw, roll, 'YXZ')
+        fan.quaternion.setFromEuler(swing)
+        fan.position.copy(fanOffset).applyQuaternion(fan.quaternion)
+        fan.quaternion.multiply(fanRest)
+        hand.x += 0.2 * Math.sin(yaw) + 0.094 * aside
+        hand.y += Math.max(-0.027, 0.113 * Math.sin(pitch)) - 0.06 * aside
+        hand.z -= 0.051 * (1 - Math.cos(yaw))
         arm.wrist.rotation.set(-0.53, -side * 0.56, -0.72)
         arm.fingers.rotation.x = 0.76 + Math.sin(t * 2.35 + j) * 0.04
         connect(arm, shoulder, hand, side)
@@ -627,8 +641,33 @@ export function man(id: ModelId, lite = false) {
     holdingWrist.position.copy(arms[1].wrist.position)
     grip.copy(fan.position).add(holdingWrist.position)
   }
+  // Both palm pads meet in the same vertical plane. The open left hand
+  // points along +Z, while the articulated right hand points along -Z.
+  function applaud(amount: number, spread: number, time: number, phase: number) {
+    const nod = amount * Math.sin(phase * 2)
+    const glance = {
+      yaw: 9 * Math.sin(phase * 0.41) * amount,
+      pitch: -6 + 3.2 * nod,
+      roll: 2 * Math.cos(phase * 0.59) * amount,
+    }
+    pose(glance, glance, 0, time, 0, true)
+    const height = p.height - 0.236 + 0.017 * nod
+    const sideways = 0.023 * Math.sin(phase * 0.57)
+    for (const [j, arm] of arms.entries()) {
+      const side = leftRight[j]
+      const hand = arm.wrist
+      const gap = spread * 0.163
+      const target = new Vector3(sideways + side * (gap + (j ? 0.027 : 0.001)), height, 0.325 - spread * 0.068)
+      const palm = new Quaternion().setFromEuler(new Euler(-1.04 + 0.12 * spread, j ? 0 : Math.PI, -Math.PI / 2))
+      hand.position.lerp(target, amount)
+      hand.quaternion.slerp(palm, amount)
+      if (j) arm.fingers.rotation.x *= 1 - amount
+      const shoulder = new Vector3(side * p.shoulder, 0.94, 0).add(chest.position)
+      connect(arm, shoulder, j ? hand.position : cuff(), side)
+    }
+  }
   pose(neutral, neutral, 0, 0)
-  return { root, head, eyes, fan, pose, play, grip, height: p.height }
+  return { root, chest, head, eyes, fan, pose, play, applaud, grip, height: p.height, shoulder: p.shoulder }
 }
 
 // Left hand viewed from the player's eyes. The palm and fingers run behind

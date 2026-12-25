@@ -15,7 +15,7 @@ import {
   Sun,
 } from 'lucide-react'
 import { useReducedMotion } from 'framer-motion'
-import { MODELS, type ModelId, type RoomView, type YardAction } from '../../../../shared/game.js'
+import { MODEL_NAMES, MODELS, type ModelId, type RoomView, type YardAction } from '../../../../shared/game.js'
 import { useLive } from '../../stores/live.js'
 import { useSettings, type YardLocation } from '../../stores/settings.js'
 import { request } from '../../services/realtime.js'
@@ -79,7 +79,6 @@ export function SwitchView({ compact = false }: { compact?: boolean }) {
     </div>
   )
 }
-const names = ['Вова Адидас', 'Вован', 'Кащей', 'Комментатор', 'Свидетель', 'Скуфьин']
 export function Portraits({
   id,
   select,
@@ -91,18 +90,18 @@ export function Portraits({
 }) {
   return (
     <div className="yard-portraits" role="group" aria-label="Внешность за столом">
-      {MODELS.map((k, i) => (
+      {MODELS.map((k) => (
         <button
           type="button"
           key={k}
-          aria-label={names[i]}
-          title={names[i]}
+          aria-label={MODEL_NAMES[k]}
+          title={MODEL_NAMES[k]}
           aria-pressed={id === k}
           disabled={disabled}
           onClick={() => select(k)}
         >
           <img width="74" height="74" src={import.meta.env.BASE_URL + 'yard/' + k + '.webp'} alt="" />
-          <span>{names[i]}</span>
+          <span>{MODEL_NAMES[k]}</span>
         </button>
       ))}
     </div>
@@ -158,7 +157,15 @@ function GestureMenu({ perform, onOpen }: { perform: (kind: YardAction) => void;
       if (!menu.current?.contains(e.target as Node)) close()
     }
     const key = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.repeat || e.isComposing || yardInputBlocked())
+      if (
+        e.defaultPrevented ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.metaKey ||
+        e.repeat ||
+        e.isComposing ||
+        yardInputBlocked(open)
+      )
         return
       if (keyboard && e.code === 'KeyX') {
         toggle()
@@ -232,14 +239,17 @@ export function YardCanvas({
   const reduced = useReducedMotion()
   const game = room?.game ?? undefined
   const members = room?.members.filter((m) => m.seat === 'player') ?? []
+  const lobby = room && !game ? members : undefined
+  const skins = cast(members)
   const models = game
-    ? cast(game.players.map((p) => members.find((m) => m.id === p.id) ?? p))
+    ? cast(game.players.map((p) => ({ model: skins[members.findIndex((m) => m.id === p.id)] ?? p.model })))
     : members.length
-      ? cast(members)
+      ? skins
       : ([prefs.profile.model ?? 'M03', prefs.profile.model === 'M01' ? 'M05' : 'M01'] as ModelId[])
   const data: StageState = {
     results,
     models,
+    lobby,
     location: prefs.location,
     self,
     game,
@@ -252,8 +262,7 @@ export function YardCanvas({
     latest.current = data
     runtime.current?.update(data)
   })
-  const appearance =
-    (game ? models : models.slice(0, 2)).join() + prefs.russianRanks + prefs.back + prefs.scale + prefs.location
+  const appearance = (lobby ? 'lobby' : models.join()) + prefs.russianRanks + prefs.back + prefs.scale + prefs.location
   useLayoutEffect(() => {
     let canceled = false
     const failed = () => {
@@ -340,6 +349,11 @@ export function YardCanvas({
             <div data-yard-back>
               <CardBack theme={prefs.back} />
             </div>
+            {game.result?.epaulettes?.cards.map((card) => (
+              <div key={card.id} data-yard-six={card.id}>
+                <CardFace card={card} />
+              </div>
+            ))}
             {game.trumpCard && (
               <div data-yard-trump>
                 <CardFace card={game.trumpCard} />
@@ -415,7 +429,7 @@ export function YardCanvas({
           <span className="yard-cursor-hint">Двигать камерой · Esc</span>
           <span className="yard-free-hint">Свободный взгляд · Esc</span>
           <button className="yard-return" type="button" data-center onClick={() => runtime.current?.center()}>
-            К картам · {game.hand.length}
+            <span>К картам · {game.hand.length}</span>
           </button>
         </>
       )}

@@ -28,6 +28,9 @@ const snow = 0xcadcf4,
   rust = 0x9a5941
 const lampX = 2.66,
   lampZ = -14.62
+const playLamp = [10.35, 0.37, -Math.PI / 2] as const
+const bench = [7.05, 8.05] as const
+const sidePath = (x: number) => 1.65 + 0.48 * Math.sin(x * 0.67 + 0.2) + Math.max(0, x - 12) * 0.43
 
 function paint(size: number) {
   const page = document.createElement('canvas')
@@ -109,6 +112,28 @@ function ground(lite: boolean) {
     ctx.fillStyle = rand() < 0.5 ? '#abbfdb68' : '#dae5fa40'
     ctx.fillRect(x, z, 0.035 + rand() * 0.26, 0.044 + rand() * 0.147)
   }
+  // A trampled shortcut from the wheel ruts past the playground.
+  for (let i = 0; i < 4100; i++) {
+    const x = 4.9 + rand() * 21
+    const d = (rand() + rand() - 1) * 1.12
+    ctx.fillStyle = Math.abs(d) > 0.72 ? '#c1d9fa68' : i % 2 ? '#202e4957' : '#5557695e'
+    ctx.fillRect(x, sidePath(x) + d, 0.13 + rand() * 0.23, 0.055 + rand() * 0.13)
+  }
+  pool(playLamp[0], playLamp[1] + 0.95, 6.65, '#ffb162b5')
+  for (let i = 0; i < 54; i++) {
+    const x = 5.4 + i * 0.36
+    ctx.fillStyle = '#28375180'
+    ctx.fillRect(x, sidePath(x) + (i % 2 ? 0.06 : -0.17) + rand() * 0.08, 0.23, 0.093)
+  }
+  for (const [x, z, r] of [
+    [11.7, 4.1, 2.64],
+    [...bench, 1.64],
+    [playLamp[0], playLamp[1], 0.7],
+    [13.1, 10.1, 2.4],
+    [16.4, -0.88, 2.7],
+    [-20.25, 6.69, 2.8],
+  ])
+    pool(x, z, r, '#16223bcd')
   const map = new CanvasTexture(ctx.canvas)
   map.colorSpace = SRGBColorSpace
   map.anisotropy = 8
@@ -237,6 +262,53 @@ function swings(g: Blocks) {
   }
   box(0, 2.267, 0, 3.11, 0.1, 0.105, metal)
   box(0, 2.33, 0, 3.145, 0.05, 0.106, snow)
+}
+
+function playground(g: Blocks) {
+  const box = g.box.bind(g)
+  const blue = 0x327d96,
+    red = 0xb44e36,
+    ochre = 0xe9a957
+  // Steel slide, plank steps, handrails and a shallow run-out.
+  g.frame(11.65, 4.14, -2.04)
+  for (const s of [-1, 1]) {
+    const z = s * 0.407
+    for (const x of [-0.46, 0.46]) box(x, 1.22, z, 0.093, 2.46, 0.098, blue)
+    for (const x of [-0.24, 0, 0.24]) box(x, 2.04, z, 0.067, 0.68, 0.074, ochre)
+    box(0, 2.39, z, 1.05, 0.094, 0.12, red)
+    box(0, 2.47, z, 1.04, 0.074, 0.108, snow)
+    g.beam([-1.83, 0.04, z], [-0.46, 1.65, z], 0.102, blue)
+    g.beam([-1.83, 0.76, z], [-0.46, 2.39, z], 0.087, red)
+    box(-1.83, 0.39, z, 0.085, 0.82, 0.086, blue)
+    g.beam([0.46, 1.81, z], [2.91, 0.39, z], 0.149, red)
+    box(3.21, 0.39, z, 0.68, 0.142, 0.142, red)
+    box(2.94, 0.146, z, 0.12, 0.302, 0.124, blue)
+  }
+  box(0, 1.619, 0, 1.04, 0.105, 0.92, ochre)
+  box(0, 1.693, 0, 1, 0.056, 0.77, snow)
+  for (let i = 1; i <= 7; i++) {
+    const x = -0.46 - 0.17 * i
+    box(x, 1.62 - 0.2 * i, 0, 0.175, 0.088, 0.8, ochre)
+    box(x, 1.682 - 0.2 * i, 0, 0.169, 0.046, 0.74, snow)
+  }
+  for (let i = 0; i < 30; i++) {
+    const t = (i + 0.5) / 30
+    box(0.47 + t * 2.44, 1.648 - t * 1.42, 0, 0.085, 0.133, 0.75, 0xa2b9cb)
+  }
+  box(3.21, 0.227, 0, 0.676, 0.122, 0.77, 0xb0cbdf)
+  // Slatted bench facing the path.
+  g.frame(...bench, -2.82)
+  for (const s of [-1, 1]) {
+    box(s * 0.84, 0.46, -0.22, 0.086, 0.944, 0.079, blue)
+    box(s * 0.84, 0.2, 0.21, 0.083, 0.46, 0.083, blue)
+    box(s * 0.84, 0.388, 0, 0.08, 0.082, 0.553, iron)
+  }
+  for (let i = 0; i < 3; i++) {
+    box(0, 0.46, i * 0.16 - 0.14, 2.16, 0.07, 0.142, 0x894637)
+    box(0, 0.652 + i * 0.126, -0.16, 2.16, 0.106, 0.064, 0x994e37)
+  }
+  box(0, 0.537, 0.02, 2.15, 0.094, 0.458, snow)
+  box(0, 0.989, -0.17, 2.152, 0.078, 0.124, snow)
 }
 
 // Irregular forks stay crisp against the sky. Build the angular branches
@@ -392,35 +464,38 @@ export function winterCourt(scene: Scene, lite: boolean) {
   housing(g, lights, -22.3, -6.8, 1.48, 234)
   housing(g, lights, -16.3, 17.4, 2.68, 27)
   housing(g, lights, 8.48, 20.78, Math.PI, 12)
+  housing(g, lights, 37.2, 11.6, -1.97, 427)
   const outer = new Mesh(new PlaneGeometry(138, 138), new MeshBasicMaterial({ color: 0x627591 }))
   outer.rotation.x = -Math.PI / 2
   outer.position.y = -0.086
   scene.add(outer)
   sedan(g)
   swings(g)
+  playground(g)
   const aura = halo()
-  g.frame()
-  lights.frame()
-  for (const [x, z] of [
-    [lampX, lampZ],
-    [-7.3, 9.3],
-  ]) {
-    const lift = 2.49
-    box(x, 1.263 + lift * 0.5, z, 0.106, 2.59 + lift, 0.11, iron)
-    box(x, 0.332, z, 0.162, 0.683, 0.161, 0x423e47)
-    g.beam([x, 2.54 + lift, z], [x + 0.28, 2.735 + lift, z], 0.081, iron)
-    box(x + 0.58, 2.735 + lift, z, 0.69, 0.066, 0.081, iron)
-    box(x + 0.949, 2.706 + lift, z, 0.432, 0.096, 0.237, 0x433745)
-    box(x + 0.949, 2.769 + lift, z, 0.426, 0.04, 0.221, snow)
-    lights.box(x + 0.944, 2.626 + lift, z, 0.31, 0.079, 0.212, 0xffca74, 3.1)
+  for (const placement of [[lampX, lampZ, 0], [-7.3, 9.3, Math.PI / 2], playLamp]) {
+    const [x, z, yaw] = placement
+    g.frame(x, z, yaw)
+    lights.frame(x, z, yaw)
+    box(0, 2.508, 0, 0.106, 5.08, 0.11, iron)
+    box(0, 0.332, 0, 0.162, 0.683, 0.161, 0x423e47)
+    g.beam([0, 5.03, 0], [0.28, 5.225, 0], 0.081, iron)
+    box(0.58, 5.225, 0, 0.69, 0.066, 0.081, iron)
+    box(0.949, 5.196, 0, 0.432, 0.096, 0.237, 0x433745)
+    box(0.949, 5.259, 0, 0.426, 0.04, 0.221, snow)
+    lights.box(0.944, 5.116, 0, 0.31, 0.079, 0.212, 0xffca74, 3.1)
     const glow = new Sprite(aura)
-    glow.position.set(x + 0.935, 2.59 + lift, z + 0.018)
+    glow.position.set(x + 0.935 * Math.cos(yaw), 5.08, z - 0.935 * Math.sin(yaw))
     glow.scale.set(6.25, 6.25, 1)
     scene.add(glow)
+    if (lite && placement === playLamp) continue
     const lamp = new PointLight(0xff9a3e, 38, 10)
-    lamp.position.set(x + 0.906, 2.41 + lift, z)
+    lamp.position.copy(glow.position)
+    lamp.position.y = 4.9
     scene.add(lamp)
   }
+  g.frame()
+  lights.frame()
   const welcome = new PointLight(0xffedb5, 8, 4.1)
   welcome.position.set(12.31, 2.35, -14.08)
   scene.add(welcome)
@@ -485,6 +560,24 @@ export function winterCourt(scene: Scene, lite: boolean) {
     tree.scale.set(0.52 * size, 1.1 * size, 0.52 * size)
     tree.rotation.y = rand() * Math.PI
     scene.add(tree)
+  }
+  // Keep the walk to the far entrance open. The west tree is framed by
+  // the two doorways seen from the opposite end of the table.
+  for (const [x, z, size, angle] of [
+    [-20.25, 6.69, 1.86, 2.2],
+    [16.4, -0.88, 1.82, 0.76],
+    [13.1, 10.1, 1.67, 1.56],
+    [20.4, 8.84, 1.37, 2.93],
+    [24.9, 3.1, 1.69, 4.78],
+    [28.2, 15.1, 1.93, 1.96],
+    [31.3, 6.35, 1.19, 0.17],
+    [31.7, 18.9, 1.41, 5.42],
+  ]) {
+    const clone = distant.clone()
+    clone.position.set(x, 0, z)
+    clone.scale.set(size * 0.66, size, size * 0.66)
+    clone.rotation.y = angle
+    scene.add(clone)
   }
   // Patchy snow banks along the track, kept low and away from the table.
   for (let i = 0; i < (lite ? 105 : 240); i++) {

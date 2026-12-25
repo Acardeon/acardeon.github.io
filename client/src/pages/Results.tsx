@@ -3,6 +3,7 @@ import { ArrowLeft, Bot, Clock3, RotateCcw, Shield, Trophy } from 'lucide-react'
 import { cheaters } from '../../../shared/game.js'
 import type { PlayerResult, RoomView } from '../../../shared/game.js'
 import { JesterHat } from '../components/JesterHat.js'
+import { CardFace } from '../game/CardFace.js'
 import { Avatar } from '../components/Avatar.js'
 import { request } from '../services/realtime.js'
 
@@ -14,6 +15,8 @@ export function Results({ room, self, showLobby, inYard }: { room: RoomView; sel
   const result = room.game?.result
   if (!result) return null
   const loser = result.players.find(player => player.id === result.foolId)
+  const straps = result.epaulettes
+  const title = straps ? 'Дурак с погонами' : 'Дурак этой партии'
   const fullInfo = cheaters(room.members)
   const optedIn = room.rematch.includes(self)
   const available = room.members.filter(member => member.seat === 'player' && member.online)
@@ -24,13 +27,16 @@ export function Results({ room, self, showLobby, inYard }: { room: RoomView; sel
   const Container = inYard ? 'aside' : 'main'
   return <Container className={inYard ? 'results-main yard-results' : 'results-main'} aria-label="Итоги партии">
     <motion.section className="panel results-panel" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
-      {inYard && loser ? <h1><span>{loser.name}</span> <small>Дурак этой партии</small></h1> : <>
+      {inYard ? <h1>{loser ? <><span>{loser.name}</span> <small>{title}</small></> : 'Ничья'}</h1> : <>
       {loser ? <div className="fool-portrait">
         <Avatar name={loser.avatar} />
         <JesterHat />
+        {straps?.cards.map((card, i) => <span key={card.id} className={'shoulder-six shoulder-six--' + i}>
+          <CardFace card={card} />
+        </span>)}
       </div> : <span className="result-symbol"><Trophy size={25} /></span>}
       <h1>{loser ? loser.name : result.reason === 'draw' ? 'Ничья' : 'Партия завершена'}</h1>
-      <p className="result-detail">{loser ? 'Дурак этой партии' : result.reason === 'technical'
+      <p className="result-detail">{loser ? title : result.reason === 'technical'
         ? 'Зафиксировано техническое поражение' : result.reason === 'aborted' ? 'Партия завершена досрочно' : 'Оставшиеся игроки вышли в одном раунде'}</p>
       </>}
       <div className="result-facts"><span><Clock3 size={17} /> {minutes} мин {seconds} с</span>
