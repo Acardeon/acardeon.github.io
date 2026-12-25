@@ -507,13 +507,14 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     if (looking || layoutDirty) targets(game)
     const pending = new Set<CardId>()
     let wrist = animatePlay(now, pending)
+    let trumpPosition: Vector3 | undefined
     if (shown && proof !== undefined && game.attackerId === self && fan) {
       const packet = fan.collect([shown], false)
       if (packet) {
         const motion = showTrump(packet.cards[0], packet.tilt, packet.center, proof, true)
         const card = motion.card
-        place([kit.ink(shown), back], card.position.applyMatrix4(camera.matrixWorld),
-          card.rotation.premultiply(camera.quaternion), card.size, false, card.depth)
+        trumpPosition = card.position.applyMatrix4(camera.matrixWorld)
+        place([kit.ink(shown), back], trumpPosition, card.rotation.premultiply(camera.quaternion), card.size, false, card.depth)
         wrist = motion.wrist
         wrist.position.applyMatrix4(camera.matrixWorld)
         wrist.rotation.premultiply(camera.quaternion)
@@ -617,8 +618,8 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       if (presenting) {
         const { card, wrist } = opponentTrump(actor.grip, actor.fan.quaternion, count, proof)
         actor.play(wrist)
-        place([kit.ink(shown), back], card.position.applyQuaternion(actor.root.quaternion).add(actor.root.position),
-          card.rotation.premultiply(actor.root.quaternion), card.size, false, card.depth)
+        trumpPosition = card.position.applyQuaternion(actor.root.quaternion).add(actor.root.position)
+        place([kit.ink(shown), back], trumpPosition, card.rotation.premultiply(actor.root.quaternion), card.size, false, card.depth)
       }
       const settle = move ? step(0.45, 0.62, (now - move.start) / move.duration) : 1
       for (let i = presenting ? 1 : 0; i < count; i++) {
@@ -630,6 +631,14 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
           card.depth += (old.depth - card.depth) * (1 - settle)
         }
         place(hiddenFan, card.position, card.rotation, card.size, false, card.depth)
+      }
+    }
+    if (trumpPosition && proof !== undefined) {
+      // Use the rendered card itself as the target, including when its
+      // owner sees the first-person hand. Release back to live head poses.
+      const focus = step(0, 0.14, Math.min(proof, 1 - proof))
+      for (const [id, actor] of actors) {
+        if (id !== game.attackerId) actor.watchCard(trumpPosition, focus)
       }
     }
     for (let i = drawn; i < pool.length; i++) pool[i].visible = false

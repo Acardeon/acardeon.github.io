@@ -21,7 +21,7 @@ export const poseSchema = z.strictObject({
 
 export const gestureSchema = z.strictObject({
   gameId: z.string().min(1).max(100),
-  kind: z.enum(['smoke', 'like', 'beer']),
+  kind: z.enum(['smoke', 'like', 'beer', 'middle']),
   yaw: poseSchema.shape.yaw,
   pitch: poseSchema.shape.pitch,
 })

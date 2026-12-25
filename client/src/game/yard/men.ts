@@ -642,6 +642,25 @@ export function man(id: ModelId, lite = false) {
     holdingWrist.position.copy(arms[1].wrist.position)
     grip.copy(fan.position).add(holdingWrist.position)
   }
+  // Applied after the normal pose so the shoulders and the cards in the
+  // observer's own hand keep their resting position. +Z is face forward.
+  function watchCard(world: Vector3, weight: number) {
+    if (weight <= 0) return
+    const target = chest.worldToLocal(world.clone())
+    const aim = (d: Vector3, share: number) => {
+      const yaw = clamp(Math.atan2(d.x, d.z), -1.32, 1.32)
+      const pitch = Math.atan2(-d.y, Math.hypot(d.x, d.z))
+      return new Quaternion().setFromEuler(new Euler(pitch * share, yaw * share, 0, 'YXZ'))
+    }
+    const pivot = new Vector3(0, p.height, 0.025)
+    neck.quaternion.slerp(aim(target.clone().sub(pivot), 0.31), weight)
+    // The neck turn also moves the eye line. Recompute it before aiming
+    // the head so neighbours at the same bench look at the raised card.
+    pivot.copy(head.position).applyQuaternion(neck.quaternion).add(neck.position)
+    const facing = aim(target.sub(pivot), 1)
+    head.quaternion.slerp(neck.quaternion.clone().invert().multiply(facing), weight)
+    eyes.position.multiplyScalar(1 - weight)
+  }
   // Both palm pads meet in the same vertical plane. The open left hand
   // points along +Z, while the articulated right hand points along -Z.
   function applaud(amount: number, spread: number, time: number, phase: number) {
@@ -668,7 +687,7 @@ export function man(id: ModelId, lite = false) {
     }
   }
   pose(neutral, neutral, 0, 0)
-  return { root, chest, head, eyes, fan, pose, play, applaud, grip, height: p.height, shoulder: p.shoulder }
+  return { root, chest, head, eyes, fan, pose, watchCard, play, applaud, grip, height: p.height, shoulder: p.shoulder }
 }
 
 // Left hand viewed from the player's eyes. The palm and fingers run behind
@@ -784,7 +803,21 @@ function rightHand(id: ModelId) {
         // the paper tube, while the other poses wrap around a glass or a fist.
         const y = 0.051 - (i - 1) * 0.021
         let knuckle: Vector3, end: Vector3
-        if (kind === 'smoke' && (i === 1 || i === 2)) {
+        if (kind === 'middle') {
+          // Palm stays flat in the wrist frame. Fold the three shorter
+          // digits into the palm and close the thumb across the index.
+          if (i === 2) {
+            knuckle = new Vector3(x, 0.019, -0.108)
+            end = new Vector3(x, 0.015, -0.151)
+          } else if (thumb) {
+            knuckle = new Vector3(-0.051, -0.019, -0.043)
+            end = new Vector3(-0.021, -0.048, -0.058)
+          } else {
+            const length = i === 4 ? 0.011 : 0
+            knuckle = new Vector3(x, -0.019, -0.086 + length)
+            end = new Vector3(x, -0.026, -0.049 + length)
+          }
+        } else if (kind === 'smoke' && (i === 1 || i === 2)) {
           const top = i === 1
           knuckle = new Vector3(-0.027, top ? 0.058 : 0.022, -0.079)
           end = new Vector3(-0.064, top ? 0.055 : 0.025, -0.075)
@@ -804,6 +837,11 @@ function rightHand(id: ModelId) {
         tip.position.copy(joint)
         tip.scale.z = final.length()
         tip.quaternion.setFromUnitVectors(forward, final.normalize())
+        if (kind === 'middle') {
+          // Keep the two blocks joined as the fingertip folds back.
+          tip.position.addScaledVector(final, -0.003 * amount)
+          tip.scale.z += 0.003 * amount
+        }
       }
       const to = joint.clone().sub(base)
       proximal.position.copy(base)
@@ -817,7 +855,8 @@ function rightHand(id: ModelId) {
     }
   })
   function bend(motion?: WristPose) {
-    hand.rotation.z = 0.78 * (motion?.curl ?? 0) - ((motion?.grip ?? 0) * Math.PI) / 2
+    const turn = motion?.gesture === 'middle' ? 0 : (motion?.grip ?? 0)
+    hand.rotation.z = 0.78 * (motion?.curl ?? 0) - (turn * Math.PI) / 2
     hand.position.set(0.022 * Math.sin(hand.rotation.z), 0.022 * (1 - Math.cos(hand.rotation.z)), 0)
     for (const digit of digits) digit(motion?.curl ?? 0, motion?.opening ?? 0, motion)
   }
@@ -864,12 +903,13 @@ export function restingRightArm(id: ModelId, lite: boolean) {
     // the wrist. Otherwise the sleeve can sweep through a wide second row.
     if (a > 0) {
       const outside = new Vector3(-0.081, -0.033, 0.193).applyQuaternion(wrist.quaternion).add(cuff)
-      if (motion?.gesture === 'like') {
+      if (motion?.gesture === 'like' || motion?.gesture === 'middle') {
         // Keep the cuff below the knuckles even when looking across the left shoulder.
-        const axis = new Vector3(0, 0, 1).applyQuaternion(wrist.quaternion)
+        const middle = motion.gesture === 'middle'
+        const axis = (middle ? new Vector3(0, -1, 0) : new Vector3(0, 0, 1)).applyQuaternion(wrist.quaternion)
         outside
           .set(0.156, -0.18, 0.086)
-          .applyAxisAngle(up, Math.atan2(axis.x, axis.z) - 0.35)
+          .applyAxisAngle(up, Math.atan2(axis.x, axis.z) - (middle ? 0.24 : 0.35))
           .add(cuff)
       } else if (motion?.gesture) outside.copy(cuff).add(new Vector3(0.115, -0.144, 0.16))
       elbow.lerp(outside, a * 0.8)

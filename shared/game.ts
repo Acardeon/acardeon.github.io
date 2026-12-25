@@ -71,7 +71,7 @@ export type Variant = 'throwIn' | 'transfer'
 
 export const BOT_DELAYS = [650, 1500, 2500, 4000, 6000] as const
 export const DEFAULT_BOT_DELAY = 2500
-export const PROOF_MS = 2600
+export const PROOF_MS = 5200
 
 export const QUIZ_TOPICS = ['Литература', 'Математика', 'История', 'Кино', 'Музыка', 'Игры', 'География', 'Химия', 'Спорт', 'Астрономия', 'Россия', 'Советское кино', 'Наука', 'Природа', 'Русский язык', 'Разное'] as const
 export type QuizTopic = typeof QUIZ_TOPICS[number]
@@ -123,7 +123,7 @@ export type Phase =
   | 'ROUND_RESOLUTION' | 'DRAWING' | 'PAUSED' | 'FINISHED'
 export type LivePhase = 'DEALING' | 'ATTACK' | 'DEFENSE' | 'TAKING' | 'ROUND_RESOLUTION'
 // Gestures run on the room clock, regardless of each viewer's card speed.
-export const GESTURE_MS = { smoke: 4600, like: 4800, beer: 5400 } as const
+export const GESTURE_MS = { smoke: 4600, like: 4800, beer: 5400, middle: 3600 } as const
 export const PUFFS_PER_CIGARETTE = 6
 export type YardAction = keyof typeof GESTURE_MS
 export interface GestureInput { gameId: string; kind: YardAction; yaw: number; pitch: number }

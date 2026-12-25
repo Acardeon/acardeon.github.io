@@ -54,18 +54,23 @@ export function actionFrame(event: SeatGesture | undefined, now: number, enabled
 type Frame = ReturnType<typeof actionFrame>
 
 type Direction = Pick<SeatGesture, 'yaw' | 'pitch'>
-export function likePose(view: Direction, t: number): WristPose {
-  const a = ease(t, 0, 0.1175, 0.8675, 1)
+export function raisedHand(view: Direction, t: number, kind: 'like' | 'middle'): WristPose {
+  const middle = kind === 'middle'
+  const a = middle ? ease(t, 0, 0.18, 0.82, 1) : ease(t, 0, 0.1175, 0.8675, 1)
   const yaw = -view.yaw * rad
   const pitch = clamp((view.pitch - 8.5) * rad, -1.24, 0.57)
-  // Keep the thumb vertical and point the curled knuckles along the view.
   // When reaching across the body lift the forearm clear of the left packet.
   const forward = 0.353 * Math.cos(pitch)
-  const position = new Vector3(-0.083, 1.116 + 0.288 * Math.sin(pitch), forward).applyAxisAngle(up, yaw)
+  const position = new Vector3(middle ? -0.105 : -0.083, 1.116 + 0.288 * Math.sin(pitch), forward).applyAxisAngle(up, yaw)
+  if (middle) position.y -= 0.028
   position.y += 0.077 * Math.sin(a * Math.PI) * step(0, 0.27, yaw)
   position.x -= 0.219 * (1 - step(0.31, 0.93, a)) * step(0, 0.27, yaw)
   position.y += 0.012 * Math.sin(t * Math.PI * 3)
-  const rotation = rotate(-0.05 + pitch * 0.34, yaw + Math.PI + 0.35, -0.09)
+  // With the back of the hand facing out, the straight middle finger
+  // points up. Give the wrist a small flick as the other fingers close.
+  const rotation = middle
+    ? rotate(Math.PI / 2 + pitch * 0.65 + 0.14 * ease(t, 0.1, 0.19, 0.19, 0.29), yaw + 0.24, 0.06)
+    : rotate(-0.05 + pitch * 0.34, yaw + Math.PI + 0.35, -0.09)
   return {
     position,
     rotation,
@@ -73,8 +78,8 @@ export function likePose(view: Direction, t: number): WristPose {
     scale: 1,
     curl: 0,
     opening: 0,
-    gesture: 'like',
-    grip: ease(t, 0.02, 0.1015, 0.9, 0.993),
+    gesture: kind,
+    grip: middle ? ease(t, 0.015, 0.125, 0.855, 0.985) : ease(t, 0.02, 0.1015, 0.9, 0.993),
   }
 }
 
@@ -389,9 +394,9 @@ export function seatProps(point: Bench, lite: boolean) {
         ease(t, 0, 0.163, 0.859, 1),
         ease(t, 0.045, 0.18, 0.852, 0.98)
       )
-    } else if (kind === 'like' && event) {
+    } else if ((kind === 'like' || kind === 'middle') && event) {
       // Start direction is a fallback until the first head update arrives.
-      wrist = likePose(view ?? event, t)
+      wrist = raisedHand(view ?? event, t, kind)
     } else if (kind === 'beer') {
       const lift = step(0.207, 0.439, t)
       const out = step(0.665, 0.794, t)

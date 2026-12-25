@@ -133,10 +133,20 @@ function Ambience({ enabled }: { enabled: boolean }) {
   return <audio loop preload="none" ref={ref} src={import.meta.env.BASE_URL + 'yard/linden.mp3'} />
 }
 
+function MiddleFinger() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5 14V9.5a2 2 0 0 1 4 0v2-8a2 2 0 0 1 4 0v8-2a2 2 0 0 1 4 0v3-1a2 2 0 0 1 4 0v4a7 7 0 0 1-7 7h-3a7 7 0 0 1-6-3.4l-2.7-4.5a2 2 0 0 1 3.2-2.3l2.5 2.8" />
+    </svg>
+  )
+}
+
 const gestures = [
   { kind: 'like', label: 'Лайк', icon: ThumbsUp },
   { kind: 'smoke', label: 'Затяжка', icon: Cigarette },
   { kind: 'beer', label: 'Выпить пиво', icon: Beer },
+  { kind: 'middle', label: 'Средний палец', icon: MiddleFinger },
 ] as const
 
 function GestureMenu({ perform, onOpen }: { perform: (kind: YardAction) => void; onOpen: () => void }) {
@@ -172,8 +182,10 @@ function GestureMenu({ perform, onOpen }: { perform: (kind: YardAction) => void;
       } else if (open && e.code === 'Escape') {
         close()
         menu.current?.querySelector('button')?.focus({ preventScroll: true })
-      } else if (open && /^(Digit|Numpad)[1-3]$/.test(e.code)) {
-        choose(gestures[Number(e.code.slice(-1)) - 1].kind)
+      } else if (open && /^(Digit|Numpad)\d$/.test(e.code)) {
+        const gesture = gestures[Number(e.code.slice(-1)) - 1]
+        if (!gesture) return
+        choose(gesture.kind)
       } else return
       e.preventDefault()
       e.stopPropagation()
@@ -451,7 +463,7 @@ export function YardCanvas({
                   <span>V включает свободный взгляд. Esc или клик освобождает курсор.</span>
                 </>
               )}
-              <span>Выбирайте анимацию мышью или клавишами 1, 2, 3.</span>
+              <span>Выбирайте анимацию мышью или клавишами 1–4.</span>
             </aside>
           )}
           <span className="yard-cursor-hint">Двигать камерой · Esc</span>

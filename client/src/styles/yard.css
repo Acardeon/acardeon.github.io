@@ -1173,7 +1173,7 @@
   --dial-bottom: max(12px, env(safe-area-inset-bottom));
 }
 .yard-gestures {
-  --radius: 126px;
+  --radius: 162px;
   position: absolute;
   z-index: 10;
   bottom: var(--dial-bottom);
@@ -1221,8 +1221,10 @@
 }
 .yard-gesture-list button { pointer-events: auto; }
 .yard-gesture-list button:nth-child(1) { bottom: var(--radius); }
-.yard-gesture-list button:nth-child(2) { bottom: calc(var(--radius) * .707); right: calc(var(--radius) * .707); }
-.yard-gesture-list button:nth-child(3) { right: var(--radius); bottom: 14px; }
+.yard-gesture-list button:nth-child(2) { bottom: calc(var(--radius) * .866); right: calc(var(--radius) * .5); }
+.yard-gesture-list button:nth-child(3) { bottom: calc(var(--radius) * .5); right: calc(var(--radius) * .866); }
+.yard-gesture-list button:nth-child(4) { right: var(--radius); bottom: 16px; }
+.yard-gesture-list button:nth-child(3) span { top: 50%; right: calc(100% + 5px); translate: 0 -50%; }
 .yard-gesture-list span {
   position: absolute;
   top: calc(100% + 2px);
@@ -1270,7 +1272,7 @@
     --dial-right: max(8px, env(safe-area-inset-right));
     --dial-bottom: max(10px, env(safe-area-inset-bottom));
   }
-  .yard-gestures { --radius: 111px; }
+  .yard-gestures { --radius: 143px; }
 }
 @media (max-width: 700px) and (orientation: portrait) {
   .yard-key-guide { top: 6px; min-width: 130px; }

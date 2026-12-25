@@ -313,11 +313,21 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       const opener = proof !== undefined ? cards.actors.get(game.attackerId) : undefined
       const shot = proof === undefined ? '' : opener ? 'remote' : 'self'
       if (layer.dataset.proof !== shot) layer.dataset.proof = shot
+      const progress = proof === undefined ? 0 : Math.min(proof, 1 - proof)
+      const focus = step(0, 0.14, progress)
       if (opener && proof !== undefined) {
         const root = opener.root
+        // First turn from the viewer's seat with the rest of the table.
+        // Move in only as the card clears the hand, then retrace the shot.
+        const facing = camera.quaternion.clone()
+        const approach = step(0.13, 0.37, progress)
         const push = Math.sin(proof * Math.PI) ** 2
-        camera.position.set(-0.075, 1.126, 1.19 - 0.097 * push).applyQuaternion(root.quaternion).add(root.position)
-        camera.lookAt(new Vector3(-0.045, 1.028, 0.15).applyQuaternion(root.quaternion).add(root.position))
+        const close = new Vector3(-0.075, 1.126, 1.19 - 0.097 * push).applyQuaternion(root.quaternion).add(root.position)
+        camera.position.lerp(close, approach)
+        camera.position.y += 0.085 * Math.sin(approach * Math.PI)
+        const aim = new Vector3(-0.045 * approach, 0.985 + 0.043 * approach, 0.32 - 0.17 * approach)
+        camera.lookAt(aim.applyQuaternion(root.quaternion).add(root.position))
+        camera.quaternion.slerp(facing, 1 - focus)
         camera.updateMatrixWorld()
       }
       const { yaw, pitch, roll } = look.facing
@@ -348,7 +358,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
                 roll: head.roll * (1 - center) + 5 * f.lean,
               }
             : head
-          const present = actor === opener && proof !== undefined ? step(0, 0.12, Math.min(proof, 1 - proof)) : 0
+          const present = actor === opener ? focus : 0
           actor.pose(
             present ? {
               yaw: tilt.yaw * (1 - present),
@@ -356,7 +366,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
               roll: tilt.roll * (1 - present),
             } : tilt,
             gaze,
-            shoulder * (1 - center) * (1 - present),
+            shoulder * (1 - center) * (1 - focus),
             t,
             f.kind ? 0 : reach,
             game.players[i].out && !cards.throws.has(id),
