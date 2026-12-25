@@ -7,7 +7,7 @@ const quizNotes = {
   hit:[142,86], arrow:[1330,920,540], tower:[119,78,59], build:[115,172,345,518],
   occupy:[293,440,587], correct:[587,740,880], miss:[277,196], fanfare:[392,523,659,784,659,784,1046],
 }
-type AudioCue = keyof typeof quizNotes | CueKind | 'message' | 'join' | 'win' | 'lose'
+type AudioCue = keyof typeof quizNotes | CueKind | 'cup' | 'message' | 'join' | 'win' | 'lose'
 let context: AudioContext | undefined
 let noise: AudioBuffer | undefined
 
@@ -107,6 +107,28 @@ export function sound(cue: AudioCue, roomSound = true): void {
   noise ??= context.createBuffer(1, Math.ceil(context.sampleRate * 0.12), context.sampleRate)
   const values = noise.getChannelData(0)
   if (!values[0]) for (let i = 0; i < values.length; i++) values[i] = Math.random() * 2 - 1
+  if (cue === 'cup') {
+    // A broad impact through the wood followed by the holder and spoon rattling.
+    for (const [hz, delay, decay, level, q] of [
+      [185, 0, .106, 1.8, 2], [690, 0, .044, .75, 1.5],
+      [2740, .003, .095, .48, 16], [3720, .032, .077, .38, 21], [2660, .079, .039, .27, 16],
+    ]) {
+      const source = context.createBufferSource()
+      const filter = context.createBiquadFilter()
+      const gain = context.createGain()
+      source.buffer = noise
+      filter.type = 'bandpass'
+      filter.frequency.value = hz
+      filter.Q.value = q
+      const at = start + delay
+      gain.gain.setValueAtTime(level * volume, at)
+      gain.gain.exponentialRampToValueAtTime(.0001, at + decay)
+      source.connect(filter).connect(gain).connect(context.destination)
+      source.start(at)
+      source.stop(at + decay)
+    }
+    return
+  }
   if (cue === 'chips' || cue === 'award') {
     // Layer short, slightly detuned ceramic resonances over a filtered contact transient.
     for (let i = 0; i < (cue === 'chips' ? 3 : 7); i++) {

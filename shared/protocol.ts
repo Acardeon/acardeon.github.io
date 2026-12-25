@@ -8,7 +8,7 @@ export interface ActionMeta {
 }
 
 export interface ClientCommands {
-  'room:create': { settings: RoomSettings; password?: string; profile: Profile }
+  'room:create': { location?: YardLocation; settings: RoomSettings; password?: string; profile: Profile }
   'room:join': { code: string; password?: string; profile: Profile; spectate: boolean }
   'room:leave': Record<string, never>
   'room:sync': Record<string, never>

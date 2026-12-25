@@ -19,7 +19,7 @@ import {
   type Object3D,
   type PerspectiveCamera,
 } from 'three'
-import { GESTURE_MS, PUFFS_PER_CIGARETTE, type SeatGesture } from '../../../../shared/game.js'
+import { GESTURE_MS, PUFFS_PER_CIGARETTE, TEA_SIPS, TEA_IMPACT, TEA_SWALLOW, type SeatGesture } from '../../../../shared/game.js'
 import { teaGlass } from './tea.js'
 import { Blocks, clamp, rad } from './mesh.js'
 import { step, type WristPose } from './throw.js'
@@ -44,6 +44,15 @@ export function actionFrame(event: SeatGesture | undefined, now: number, enabled
   const action = enabled && t < 1 ? event?.kind : undefined
   const kind = train && action === 'beer' ? 'tea' : action
   const tea = kind === 'tea'
+  const sips = event?.teaSips ?? 0
+  // The packet already counts the current sip. Remove it gradually while
+  // the glass is at the lips, even if a spectator joins during the gesture.
+  const remaining = tea && sips ? 1 - step(TEA_SWALLOW - 0.075, TEA_SWALLOW + 0.075, t) : 0
+  const fill = 1 - (sips - remaining) / TEA_SIPS
+  const slam = tea && sips === TEA_SIPS
+  const anger = slam ? ease(t, 0.59, 0.748, 0.895, 1) : 0
+  const hit = slam ? Math.max(0, t - TEA_IMPACT) * GESTURE_MS.beer / 1000 : 0
+  const jolt = Math.sin(hit * 51) * Math.exp(-hit * 16)
   const beer = kind === 'beer'
   const puff = event?.kind === 'smoke' && !event.cancelled
   const used = (event?.puffs ?? 0) - (puff ? 1 - step(0.39, 0.625, t) : 0)
@@ -51,6 +60,10 @@ export function actionFrame(event: SeatGesture | undefined, now: number, enabled
     kind,
     t,
     used,
+    fill,
+    slam,
+    anger,
+    jolt,
     show: kind === 'like' ? ease(t, 0, 0.095, 0.915, 1) : kind ? ease(t, 0, 0.19, 0.83, 1) : 0,
     lean: beer ? ease(t, 0, 0.18, 0.23, 0.405) : 0,
     drink: tea ? ease(t, 0.21, 0.39, 0.668, 0.837) : beer ? ease(t, 0.252, 0.403, 0.68, 0.794) : 0,
@@ -78,8 +91,8 @@ export function gestureLook(head: Direction & { roll: number }, f: Frame) {
     // Look over the rim when sipping. The spectator sees the neck follow
     // only part of a free camera turn while the cup touches the lips.
     return {
-      yaw: head.yaw * (1 - 0.91 * f.drink),
-      pitch: head.pitch * (1 - f.drink) + 17 * f.sip,
+      yaw: head.yaw * (1 - 0.91 * f.drink) * (1 - f.anger) + 23 * f.anger,
+      pitch: (head.pitch * (1 - f.drink) + 17 * f.sip) * (1 - f.anger) - 25 * f.anger - 7 * f.jolt,
       roll: head.roll * (1 - f.drink),
     }
   }
@@ -419,7 +432,7 @@ export function seatProps(point: Bench, lite: boolean) {
     stick.position.copy(home)
     stick.quaternion.copy(rest)
     if (bottle) bottle.visible = false
-    if (tea && kind !== 'tea') tea.pose(cupHome, 1)
+    if (tea && kind !== 'tea') tea.pose(cupHome, 1, frame.fill)
     let wrist: WristPose | undefined
     const lips = () => {
       if (!head) return new Vector3(0, 1.123, 0.111)
@@ -486,7 +499,7 @@ export function seatProps(point: Bench, lite: boolean) {
         const eye = root.worldToLocal(camera.getWorldPosition(new Vector3()))
         mouth.set(0, -0.076, 0.136).applyQuaternion(turn).add(eye)
       }
-      wrist = tea.pose(cupHome, t, mouth, turn)
+      wrist = tea.pose(cupHome, t, frame.fill, mouth, turn, frame.slam)
     } else if (kind === 'beer' && bottle) {
       const lift = step(0.207, 0.439, t)
       const out = step(0.665, 0.794, t)
@@ -541,7 +554,7 @@ export function seatProps(point: Bench, lite: boolean) {
     }
     if (tea)
       steam.forEach((s, i) => {
-        s.visible = animated && !frame.drink
+        s.visible = animated && !frame.drink && frame.fill > 0
         if (!s.visible) return
         const u = (time * 0.62 + i / steam.length + point.x + 1) % 1
         s.position.copy(tea.cup.position)

@@ -78,6 +78,7 @@ export type QuizTopic = typeof QUIZ_TOPICS[number]
 
 export const YARD_LOCATIONS = ['summer', 'winter', 'train'] as const
 export type YardLocation = (typeof YARD_LOCATIONS)[number]
+export const YARD_NAMES = { summer: 'Двор под липой', winter: 'Зимний двор', train: 'Купе' } as const
 
 export interface RoomSettings {
   topics?: QuizTopic[]
@@ -128,12 +129,17 @@ export type LivePhase = 'DEALING' | 'ATTACK' | 'DEFENSE' | 'TAKING' | 'ROUND_RES
 // Gestures run on the room clock, regardless of each viewer's card speed.
 export const GESTURE_MS = { smoke: 4600, like: 4800, beer: 5400, middle: 3600 } as const
 export const PUFFS_PER_CIGARETTE = 6
+export const TEA_SIPS = 4
+export const TEA_SWALLOW = 0.53
+export const TEA_IMPACT = 0.856
 export type YardAction = keyof typeof GESTURE_MS
 export interface GestureInput { gameId: string; kind: YardAction; yaw: number; pitch: number }
 export interface SeatGesture extends GestureInput {
   sender: string
   started: number
   puffs: number
+  /** Includes the sip in progress. Only the server allocates sips. */
+  teaSips?: number
   /** Finished cigarettes before the current one, counted by the server. */
   butts?: number
   cancelled?: true

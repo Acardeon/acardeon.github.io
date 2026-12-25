@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowRight, Check, Eye, EyeOff, LockKeyhole, Save } from 'lucide-react'
-import { QUIZ_TOPICS, BOT_DELAYS, DEFAULT_BOT_DELAY, DEFAULT_ROOM, TURN_OPTIONS } from '../../../shared/game.js'
+import { YARD_LOCATIONS, YARD_NAMES, type YardLocation, QUIZ_TOPICS, BOT_DELAYS, DEFAULT_BOT_DELAY, DEFAULT_ROOM, TURN_OPTIONS } from '../../../shared/game.js'
 import type { QuizTopic, GameMode, DeckSize, Profile, RoomSettings, RoomView, TurnTime } from '../../../shared/game.js'
 import { passwordSchema, profileSchema, settingsSchema } from '../../../shared/schemas.js'
 import { useSettings } from '../stores/settings.js'
@@ -72,7 +72,9 @@ export function RoomForm({ room, done, mode = 'durak' }: { room?: RoomView; done
   const titles={frontier:'Квизарион',checkers:'Русские шашки',blackjack:'Блэкджек',durak:DEFAULT_ROOM.name,holdem:DEFAULT_ROOM.name}
   const [settings, setSettings] = useState<RoomSettings>(room?.settings ?? { ...DEFAULT_ROOM, mode, name:titles[mode],
     ...(mode==='checkers'&&{maxPlayers:2}), ...(mode === 'frontier' && {maxPlayers: 3, turnSeconds: 15 }) })
-  const train = room?.location === 'train' && (settings.mode ?? 'durak') === 'durak'
+  const [location, setLocation] = useState<YardLocation>(() => useSettings.getState().location)
+  const durak = (settings.mode ?? 'durak') === 'durak'
+  const train = durak && (room ? room.location : location) === 'train'
   const quiz = settings.mode === 'frontier'
   const blackjack=settings.mode==='blackjack'
   const checkers=settings.mode==='checkers'
@@ -89,7 +91,7 @@ export function RoomForm({ room, done, mode = 'durak' }: { room?: RoomView; done
   return <form className="dialog-form" onSubmit={async event => {
     event.preventDefault()
     if (busy) return
-    const validated = settingsSchema.safeParse(settings)
+    const validated = settingsSchema.safeParse(train ? { ...settings, maxPlayers: 4 } : settings)
     const identity = profileSchema.safeParse({ ...profile, name })
     if (!validated.success || !identity.success
       || (requirePassword && (mustEnterPassword || password) && !passwordSchema.safeParse(password).success)) {
@@ -101,7 +103,7 @@ export function RoomForm({ room, done, mode = 'durak' }: { room?: RoomView; done
     const newPassword = requirePassword && password ? password : undefined
     const result = room
       ? await request('room:settings', { settings: validated.data, password: requirePassword ? newPassword : null }, false)
-      : await request('room:create', { settings: validated.data, password: newPassword, profile: identity.data }, false)
+      : await request('room:create', { ...(durak && { location }), settings: validated.data, password: newPassword, profile: identity.data }, false)
     if (result.ok) {
       if (!room) patch({ profile: identity.data })
       done()
@@ -124,7 +126,12 @@ export function RoomForm({ room, done, mode = 'durak' }: { room?: RoomView; done
       <label className="field"><span>Название комнаты</span><input value={settings.name} onChange={event => change('name', event.target.value)} required minLength={2} maxLength={40} /></label>
       {!room && <label className="field"><span>Имя создателя</span><input value={name} onChange={event => setName(event.target.value)} required minLength={2} maxLength={24} /></label>}
       {requirePassword && <Password password={password} onChange={setPassword} required={mustEnterPassword} changing={room?.passwordRequired} />}
-      <label className="field"><span>{quiz ? 'Участники' : 'Мест за столом'}</span><select disabled={quiz||checkers||train} value={settings.maxPlayers}
+      {!room && durak && <label className="field"><span>Локация</span>
+        <select value={location} onChange={event => setLocation(event.target.value as YardLocation)}>
+          {YARD_LOCATIONS.map(key => <option key={key} value={key}>{YARD_NAMES[key]}</option>)}
+        </select>
+      </label>}
+      <label className="field"><span>{quiz ? 'Участники' : 'Мест за столом'}</span><select disabled={quiz||checkers||train} value={train ? 4 : settings.maxPlayers}
         onChange={event => change('maxPlayers', Number(event.target.value))}>
         {(train ? [4] : [2, 3, 4, 5, 6]).map(count => <option key={count} value={count}>{count}</option>)}
       </select></label>

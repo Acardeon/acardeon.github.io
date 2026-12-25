@@ -1230,6 +1230,7 @@
   border-top-left-radius: 100%;
 }
 .yard-gesture-list button { pointer-events: auto; }
+.yard-gesture-list button:disabled { filter: grayscale(1); cursor: default; opacity: .8; }
 .yard-gesture-list button:nth-child(1) { bottom: var(--radius); }
 .yard-gesture-list button:nth-child(2) { bottom: calc(var(--radius) * .866); right: calc(var(--radius) * .5); }
 .yard-gesture-list button:nth-child(3) { bottom: calc(var(--radius) * .5); right: calc(var(--radius) * .866); }

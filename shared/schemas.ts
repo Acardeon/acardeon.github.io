@@ -69,7 +69,7 @@ const ready = z.strictObject({ ready: z.boolean(), acceptCheaters: z.array(z.str
 const cards = z.array(card).min(1).max(6).refine(list => new Set(list).size === list.length)
 
 export const schemas = {
-  'room:create': z.strictObject({ settings: settingsSchema, password: passwordSchema.optional(), profile: profileSchema }),
+  'room:create': z.strictObject({ location: z.enum(YARD_LOCATIONS).optional(), settings: settingsSchema, password: passwordSchema.optional(), profile: profileSchema }),
   'room:join': z.strictObject({ code, password: passwordSchema.optional(), profile: profileSchema, spectate: z.boolean() }),
   'room:leave': empty,
   'room:sync': empty,

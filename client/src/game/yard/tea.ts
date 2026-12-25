@@ -15,6 +15,7 @@ import {
   type Material,
 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { GESTURE_MS, TEA_IMPACT } from '../../../../shared/game.js'
 import { step, type WristPose } from './throw.js'
 
 const pi = Math.PI
@@ -104,17 +105,55 @@ export function teaGlass(lite: boolean) {
     ],
     new MeshPhongMaterial({ color: 0x571900, specular: 0xffbc56, shininess: 21, side: DoubleSide })
   )
-  // Keep the liquid level under gravity. Both the meniscus and the
-  // cylinder share the sloped cut, so nothing protrudes through the glass.
-  function level(slope: number) {
-    const depth = Math.max(0.022, 0.0356 * Math.abs(slope))
-    for (const mesh of [liquid, surface]) {
-      const p = mesh.geometry.attributes.position
-      for (let j = mesh === liquid ? 1 : 0; j < p.count; j += mesh === liquid ? 2 : 1)
-        p.setY(j, -depth - p.getZ(j) * slope)
-      p.needsUpdate = true
+  liquid.name = 'Black tea'
+  surface.name = 'Tea surface'
+  const top = surface.geometry.attributes.position
+  const side = liquid.geometry.attributes.position
+  const disk = top.clone()
+  const normal = new Vector3()
+  let previousFill = -1
+  const previousRotation = new Quaternion()
+  function level(rotation: Quaternion, fill: number) {
+    if (previousFill === fill && rotation.equals(previousRotation)) return
+    previousRotation.copy(rotation)
+    previousFill = fill
+    liquid.visible = surface.visible = fill > 0
+    if (!fill) return
+
+    // Express the horizontal surface in the glass frame. For a shallow
+    // drink the plane cuts the bottom: solve for the same volume over the
+    // remaining circular segment and trim the dry part of the top disk.
+    normal.copy(up).applyQuaternion(rotation.clone().invert())
+    const dx = -normal.x / normal.y, dz = -normal.z / normal.y
+    const radius = 0.0356, bottom = -0.112
+    const slope2 = dx * dx + dz * dz
+    const rise = radius * Math.sqrt(slope2)
+    const depth = 0.09 * fill
+    let h = depth
+    if (rise > depth) {
+      let lo = -rise, hi = depth
+      for (let i = 0; i < 12; i++) {
+        const mid = (lo + hi) / 2
+        const k = mid / rise
+        const chord = Math.sqrt(1 - k * k)
+        const mean = (mid * (Math.acos(-k) + k * chord) + 2 * rise * chord ** 3 / 3) / pi
+        if (mean < depth) lo = mid
+        else hi = mid
+      }
+      h = (lo + hi) / 2
     }
+    h = Math.min(h, -bottom - rise)
+    for (let j = 1; j < side.count; j += 2)
+      side.setY(j, bottom + Math.max(0, h + dx * side.getX(j) + dz * side.getZ(j)))
+    for (let j = 0; j < top.count; j++) {
+      const x = disk.getX(j), z = disk.getZ(j)
+      const y = h + dx * x + dz * z
+      const trim = y < 0 ? -y / slope2 : 0
+      top.setXYZ(j, x + trim * dx, bottom + Math.max(0, y), z + trim * dz)
+    }
+    side.needsUpdate = top.needsUpdate = true
     surface.geometry.computeVertexNormals()
+    surface.geometry.computeBoundingSphere()
   }
   const relief: TubeGeometry[] = []
   const tube = (points: Vector3[], radius: number, segments: number) =>
@@ -178,12 +217,11 @@ export function teaGlass(lite: boolean) {
     new CylinderGeometry(0.052, 0.052, 0.0003, 24),
     new MeshBasicMaterial({ color: 0x180b08, transparent: true, opacity: 0.56, depthWrite: false })
   )
-  let lastSlope = 0
-  function pose(home: Vector3, t: number, mouth?: Vector3, face?: Quaternion): WristPose | undefined {
-    const lift = mouth ? ease(t, 0.18, 0.415, 0.668, 0.852) : 0
+  function pose(home: Vector3, t: number, fill = 1, mouth?: Vector3, face?: Quaternion, slam = false): WristPose | undefined {
+    const lift = mouth ? ease(t, 0.18, 0.415, 0.668, slam ? 0.788 : 0.852) : 0
     const tip = mouth ? ease(t, 0.395, 0.514, 0.603, 0.718) : 0
     const close = mouth ? ease(t, 0.273, 0.445, 0.64, 0.78) : 0
-    const tilt = 0.23 * lift + 0.27 * tip
+    const tilt = 0.23 * lift + (0.27 + 0.53 * (1 - fill)) * tip
     const rotation = cup.quaternion.setFromAxisAngle(right, -tilt)
     if (face) rotation.premultiply(new Quaternion().slerp(face, close))
     const pos = cup.position.copy(home)
@@ -195,16 +233,24 @@ export function teaGlass(lite: boolean) {
       pos.x -= 0.056 * Math.sin(lift * pi)
       pos.z += 0.049 * Math.sin(lift * pi)
     }
+    // Pull back from the face, lift the empty cup above its place, then
+    // accelerate into the table. The handle drives the wrist through impact.
+    const impact = slam ? Math.max(0, t - TEA_IMPACT) * GESTURE_MS.beer / 1000 : 0
+    if (slam) {
+      const windup = 0.116 * step(0.668, 0.751, t) + 0.072 * step(0.766, 0.813, t)
+      const strike = Math.min(1, Math.max(0, (t - 0.813) / (TEA_IMPACT - 0.813)))
+      pos.y += windup * (1 - strike * strike)
+      pos.y += 0.006 * Math.sin(Math.PI * Math.min(1, impact / 0.072))
+    }
+    teaspoon.rotation.z = Math.sin(impact * 103) * Math.exp(-impact * 13) * 0.095
     shadow.position.set(home.x, 0.758, home.z)
-    shadow.material.opacity = 0.56 * (1 - step(0, 0.27, lift))
-    const { x, y, z, w } = rotation
-    const slope = (2 * (y * z - w * x)) / (1 - 2 * (x * x + z * z))
-    if (slope !== lastSlope) level((lastSlope = slope))
+    shadow.material.opacity = 0.56 * (1 - step(0, 0.13, pos.y - home.y))
+    level(rotation, fill)
     // Swing the loop slightly forward on pickup so the forearm clears
     // the chest. Spin the holder about the glass, preserving its lip.
     filigree.rotation.y = -1.09 + 1.72 * lift
     if (!mouth) return
-    const reach = ease(t, 0, 0.155, 0.872, 1)
+    const reach = ease(t, 0, 0.155, slam ? 0.9 : 0.872, 1)
     const grip = rotation.clone().multiply(filigree.quaternion)
     const wristRotation = grip.clone().multiply(new Quaternion().setFromAxisAngle(up, pi))
     const handle = new Vector3(-0.092, -0.079, 0).applyQuaternion(grip).add(pos)
@@ -215,7 +261,7 @@ export function teaGlass(lite: boolean) {
       scale: 1,
       reach,
       gesture: 'tea',
-      grip: ease(t, 0.077, 0.179, 0.854, 0.961),
+      grip: ease(t, 0.077, 0.179, slam ? 0.897 : 0.854, 0.961),
       curl: 0,
       opening: 0,
     }

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   X,
   Clapperboard,
@@ -15,16 +15,15 @@ import {
   Sun,
 } from 'lucide-react'
 import { useReducedMotion } from 'framer-motion'
-import { YARD_LOCATIONS, MODEL_NAMES, MODELS, RANK_TEXT, RU_RANK_TEXT, type ModelId, type RoomView, type YardAction } from '../../../../shared/game.js'
+import { YARD_LOCATIONS, YARD_NAMES as yards, TEA_SIPS, MODEL_NAMES, MODELS, RANK_TEXT, RU_RANK_TEXT, type ModelId, type RoomView, type YardAction } from '../../../../shared/game.js'
 import { useLive } from '../../stores/live.js'
 import { useSettings, type YardLocation } from '../../stores/settings.js'
-import { request } from '../../services/realtime.js'
+import { readGesture, request, subscribeGestures } from '../../services/realtime.js'
 import type { stage, StageState } from './stage.js'
 import { CardBack, CardFace, SuitMark } from '../CardFace.js'
 import { yardInputBlocked } from './keys.js'
 import { cast } from './seats.js'
 
-const yards = { summer: 'Двор под липой', winter: 'Зимний двор', train: 'Купе' }
 const icons = { summer: Sun, winter: Snowflake, train: TrainFront }
 
 function LocationChoice({ value, onChange, count, busy }: {
@@ -52,7 +51,7 @@ export function CurrentLocation() {
   return <LocationChoice value={location} onChange={(value) => patch({ location: value })} />
 }
 export function LocationTitle() {
-  return <strong><small>Предпросмотр</small>{useSettings((s) => yards[s.location])}</strong>
+  return <strong><small>Для новой комнаты</small>{useSettings((s) => yards[s.location])}</strong>
 }
 export function SwitchView({ compact = false }: { compact?: boolean }) {
   const { yard, patch } = useSettings()
@@ -161,15 +160,18 @@ const gestures = [
   { kind: 'middle', label: 'Средний палец', icon: MiddleFinger },
 ] as const
 
-function GestureMenu({ train, perform, onOpen }: { train: boolean; perform: (kind: YardAction) => void; onOpen: () => void }) {
+function GestureMenu({ self, train, perform, onOpen }: { self: string; train: boolean; perform: (kind: YardAction) => void; onOpen: () => void }) {
   const [open, setOpen] = useState(false)
   const keyboard = useSettings((s) => s.yardControls === 'free')
   const menu = useRef<HTMLDivElement>(null)
+  const sips = useSyncExternalStore(subscribeGestures, () => readGesture(self)?.teaSips ?? 0)
+  const empty = train && sips >= TEA_SIPS
   function toggle() {
     if (!open) onOpen()
     setOpen(!open)
   }
   function choose(kind: YardAction) {
+    if (kind === 'beer' && empty) return
     setOpen(false)
     perform(kind)
   }
@@ -232,18 +234,19 @@ function GestureMenu({ train, perform, onOpen }: { train: boolean; perform: (kin
           {gestures.map(({ kind, label, icon }, i) => {
             const tea = train && kind === 'beer'
             const Icon = tea ? Coffee : icon
-            const text = tea ? 'Выпить чай' : label
+            const text = tea ? (empty ? 'Чай закончился' : 'Выпить чай') : label
             return (
             <button
               type="button"
               key={kind}
               aria-label={text}
+              disabled={tea && empty}
               aria-keyshortcuts={String(i + 1)}
               onClick={() => choose(kind)}
             >
               <Icon />
               <kbd>{i + 1}</kbd>
-              <span>{text}</span>
+              <span>{text}{tea && !empty && ` · ${TEA_SIPS - sips}/${TEA_SIPS}`}</span>
             </button>
             )
           })}
@@ -431,7 +434,7 @@ export function YardCanvas({
           {game.players.some((p) => p.id === self && !p.technical) &&
             data.connected &&
             !['FINISHED', 'PAUSED', 'DEALING'].includes(game.phase) && (
-              <GestureMenu train={train}
+              <GestureMenu self={self} train={train}
                 onOpen={() => {
                   setHelp(false)
                   runtime.current?.release()

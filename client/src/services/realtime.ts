@@ -197,6 +197,10 @@ const gestures = new Map<string, SeatGesture>()
 socket.on('yard:gesture', event => {
   if (event.gameId === useLive.getState().room?.game?.id) gestures.set(event.sender, event)
 })
+export function subscribeGestures(changed: () => void) {
+  socket.on('yard:gesture', changed)
+  return () => { socket.off('yard:gesture', changed) }
+}
 export function readGesture(id: string) { return gestures.get(id) }
 export function sendGesture(event: GestureInput) {
   if (socket.connected) socket.emit('yard:gesture', event)

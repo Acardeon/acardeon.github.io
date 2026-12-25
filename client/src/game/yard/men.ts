@@ -220,6 +220,7 @@ function sculpture(m: number, p: Person, lite: boolean) {
   grid.build(b)
   const box = b.box.bind(b)
   const eyes = group('Eyes')
+  const brows: Object3D[] = []
   const pupil = new Blocks()
   const spacing = m === 4 ? 0.039 : m === 0 ? 0.033 : 0.036
   for (const s of leftRight) {
@@ -235,9 +236,13 @@ function sculpture(m: number, p: Person, lite: boolean) {
     pupil.box(x, 0, 0.104, 0.008, 0.013, 0.004, 0x211c23)
     if (!lite) pupil.box(x - 0.003, 0.004, 0.106, 0.004, 0.004, 0.002, 0xfffce0)
     const rise = cap ? 0.001 : old || messy ? -0.004 : 0.006
-    box(x - s * 0.01, 0.021, 0.097, 0.03, 0.01, 0.012, p.brow)
-    box(x + s * 0.014, 0.021 + rise, 0.095, 0.021, 0.008, 0.012, p.brow)
-    box(x + s * 0.026, 0.018 + rise, 0.09, 0.009, 0.007, 0.01, p.brow)
+    const hair = new Blocks()
+    hair.box(-s * 0.01, 0, 0.097, 0.03, 0.01, 0.012, p.brow)
+    hair.box(s * 0.014, rise, 0.095, 0.021, 0.008, 0.012, p.brow)
+    hair.box(s * 0.026, rise - 0.003, 0.09, 0.009, 0.007, 0.01, p.brow)
+    const brow = hair.mesh('Eyebrow')
+    brow.position.set(x, 0.021, 0)
+    brows.push(brow)
     box(x, -0.017, 0.09, 0.038, 0.006, 0.007, messy ? 0x945844 : p.tan)
     if ((old || messy || m === 4) && !lite) {
       box(x + s * 0.026, -0.01, 0.087, 0.015, 0.004, 0.006, p.tan)
@@ -307,11 +312,11 @@ function sculpture(m: number, p: Person, lite: boolean) {
     }
   }
   const head = group('Head')
-  head.add(b.mesh('Face'), eyes)
+  head.add(b.mesh('Face'), eyes, ...brows)
   head.scale.setScalar(1.13)
   group('Lips', head).position.set(-0.006, -0.066, cap ? 0.1 : 0.097)
   group('Chin', head).position.set(0, -p.chin * 0.01, 0.083)
-  return { head, eyes }
+  return { head, eyes, brows }
 }
 
 function torso(m: number, p: Person, lite: boolean) {
@@ -554,7 +559,7 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
     spine = group('Spine', pelvis)
   const chest = group('Chest', spine),
     neck = group('Neck', chest)
-  const { head, eyes } = sculpture(m, p, lite)
+  const { head, eyes, brows } = sculpture(m, p, lite)
   const neckMesh = new Blocks()
   neckMesh.box(0, -0.035, 0, 0.128, 0.135, 0.128, p.tan)
   neck.add(neckMesh.mesh('Nape'), head)
@@ -638,7 +643,8 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
     lean = 0,
     aside = 0,
     smoking = 0,
-    drink = 0
+    drink = 0,
+    anger = 0
   ) {
     const y = (clamp(Math.abs(bodyYaw) - 30, 0, 75) / 3) * Math.sign(bodyYaw) * (1 - 0.8 * lean - 0.6 * drink)
     const breath = Math.sin(t * 1.62 + m) * 0.003
@@ -660,6 +666,11 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
       clamp((look.pitch - a.pitch) * 0.0004, -0.004, 0.004),
       0
     )
+    eyes.scale.y = 1 - 0.35 * anger
+    for (const brow of brows) {
+      brow.rotation.z = Math.sign(brow.position.x) * anger * 0.42
+      brow.position.y = 0.021 - 0.004 * anger
+    }
     eyes.visible = !t || (t + m * 0.77) % (3.19 + m * 0.21) > 0.135
     for (let j = 0; j < 2; j++) {
       const side = leftRight[j],

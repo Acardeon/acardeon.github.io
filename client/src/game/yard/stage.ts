@@ -1,5 +1,6 @@
 import { Group, InstancedMesh, Mesh, Points, Sprite, PerspectiveCamera, Vector3, WebGLRenderer, type Object3D } from 'three'
-import { PROOF_MS, type GameView, type ModelId, type YardAction } from '../../../../shared/game.js'
+import { GESTURE_MS, TEA_IMPACT, PROOF_MS, type GameView, type ModelId, type YardAction } from '../../../../shared/game.js'
+import { sound } from '../../services/audio.js'
 import { useLive } from '../../stores/live.js'
 import { useSettings, type YardLocation } from '../../stores/settings.js'
 import { readPose, readGesture, sendGesture } from '../../services/realtime.js'
@@ -248,8 +249,8 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
           0.555 * lean * (1 - down) +
           0.35 * sip +
           0.091 * local.smokeLift +
-          0.181 * toss,
-        origin.yaw - yaw * rad - 1.03 * lean - 0.7 * toss,
+          0.181 * toss - 0.16 * local.anger - 0.052 * local.jolt,
+        origin.yaw - yaw * rad - 1.03 * lean - 0.7 * toss - 0.12 * local.anger,
         -0.16 * lean + 0.055 * toss,
         'YXZ'
       )
@@ -318,6 +319,14 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       sweep: info.kind === 'discard' ? -0.23 : info.kind === 'throw' ? -0.115 : 0.082,
     }
   }
+  // Cross the impact on the room clock, once per cup. A late viewer
+  // should see an empty cup without hearing a blow from the past.
+  const struck = new Map<string, number>()
+  function cupSound(id: string, f: ReturnType<typeof actionFrame>, started?: number) {
+    if (!f.slam || f.t < TEA_IMPACT || started === undefined || struck.get(id) === started) return
+    struck.set(id, started)
+    if ((f.t - TEA_IMPACT) * GESTURE_MS.beer < 220) sound('cup', !!useLive.getState().room?.settings.sound)
+  }
   function frame(now: number) {
     if (disposed || document.hidden) return
     raf = requestAnimationFrame(frame)
@@ -338,6 +347,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     const proof = enabled && game.phase === 'DEALING' && until > 0 && until <= PROOF_MS ? 1 - until / PROOF_MS : undefined
     const personal = readGesture(self)
     local = actionFrame(personal, roomTime, seated && enabled, train)
+    cupSound(self, local, personal?.started)
     if (!ending) viewpoint(now)
     if (game && look && cards) {
       // Frame the opener from across the table, including for a neighbour
@@ -382,6 +392,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
           const { reach, sweep } = cardReach(id, now)
           const event = readGesture(id)
           const f = actionFrame(event, roomTime, enabled && !cards.throws.has(id), train)
+          cupSound(id, f, event?.started)
           const tilt = gestureLook(head, f)
           const present = actor === opener ? focus : 0
           actor.pose(
@@ -399,7 +410,8 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
             f.lean,
             f.show,
             f.smokeLift,
-            f.drink
+            f.drink,
+            f.anger
           )
           const wrist = props[i].pose(event, f, roomTime / 1000, enabled, actor.head, remote ? head : undefined)
           if (wrist) actor.play(wrist)
