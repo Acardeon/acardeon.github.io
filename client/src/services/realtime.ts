@@ -1,5 +1,6 @@
 import { io } from 'socket.io-client'
 import type { Socket } from 'socket.io-client'
+import type { GestureInput, SeatGesture } from '../../../shared/game.js'
 import type { HeadPose, SeatPose, ActionMeta, ClientCommands, ClientEvents, Command, Reply, ServerEvents, SessionBootstrap } from '../../../shared/protocol.js'
 import type { GameView } from '../../../shared/game.js'
 import { useLive } from '../stores/live.js'
@@ -97,6 +98,7 @@ socket.on('connect', () => {
 })
 socket.on('disconnect', reason => {
   poses.clear()
+  gestures.clear()
   useLive.setState({ connected: false, unavailable: true, latency: null, batch: null })
   if (reason === 'io server disconnect') scheduleConnect()
 })
@@ -191,6 +193,15 @@ function chatSound(message: ChatMessage) {
 }
 socket.on('error', ({ message }) => useLive.getState().report(message))
 
+const gestures = new Map<string, SeatGesture>()
+socket.on('yard:gesture', event => {
+  if (event.gameId === useLive.getState().room?.game?.id) gestures.set(event.sender, event)
+})
+export function readGesture(id: string) { return gestures.get(id) }
+export function sendGesture(event: GestureInput) {
+  if (socket.connected) socket.emit('yard:gesture', event)
+}
+
 const poses = new Map<string, SeatPose>()
 let sequence = 0
 socket.on('yard:pose', pose => {
@@ -198,7 +209,10 @@ socket.on('yard:pose', pose => {
   poses.set(pose.sender, pose)
 })
 useLive.subscribe((state, last) => {
-  if (state.room?.game?.id !== last.room?.game?.id) poses.clear()
+  if (state.room?.game?.id !== last.room?.game?.id) {
+    poses.clear()
+    gestures.clear()
+  }
   else if (state.room !== last.room) {
     for (const id of poses.keys()) if (!state.room?.members.some(m => m.id === id && m.online)) poses.delete(id)
   }
