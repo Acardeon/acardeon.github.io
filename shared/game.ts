@@ -131,6 +131,8 @@ export interface SeatGesture extends GestureInput {
   sender: string
   started: number
   puffs: number
+  /** Finished cigarettes before the current one, counted by the server. */
+  butts?: number
   cancelled?: true
 }
 export const CARD_PLAY_MS = 245
@@ -208,6 +210,27 @@ export function yardChairs(players: Pick<RoomMember, 'chair'>[]): number[] {
   return players.map((player, i) => player.chair ?? autoPlaces[players.length][i])
 }
 
+// Keep the stored clockwise order when switching between four and six places.
+// Choose the rotation that preserves as many original benches as possible.
+export function yardSlots(players: Pick<RoomMember, 'chair'>[]): number[] {
+  if (players.length !== 4) return [...autoPlaces[YARD_PLACES]]
+  const chairs = yardChairs(players).sort((a, b) => a - b)
+  const bench = [0, 0, 1, 2, 2, 3]
+  const matches = (start: number) => chairs.filter((chair, i) => bench[chair] === (i + 4 - start) % 4).length
+  let first = 0
+  for (let i = 1; i < 4; i++) if (matches(i) > matches(first)) first = i
+  return [...chairs.slice(first), ...chairs.slice(0, first)]
+}
+
+export interface SeatSwap {
+  id: string
+  senderId: string
+  targetId: string
+  from: number
+  to: number
+  expiresAt: number
+}
+
 export function cheaters(members: RoomMember[]): string[] {
   return members.filter(m => m.bot && m.config?.style === 'cheater').map(m => m.id).sort()
 }
@@ -250,6 +273,7 @@ export interface GameView {
 }
 
 export interface RoomView {
+  seatSwap?: SeatSwap | null
   audit?: DealAudit | null
   code: string
   passwordRequired: boolean

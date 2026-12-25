@@ -22,6 +22,9 @@ export interface ClientCommands {
   'poker:end': ActionMeta
   'player:profile': Profile
   'player:seat': { chair: number; swapBotId?: string }
+  'player:seatRequest': { targetId: string; from: number; to: number }
+  'player:seatReply': { requestId: string; accept: boolean }
+  'room:moveSeat': { playerId: string; from: number; to: number; occupantId: string | null }
   'player:ready': { ready: boolean; acceptCheaters?: string[] }
   'player:kick': { playerId: string }
   'player:transfer': { playerId: string }

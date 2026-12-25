@@ -55,6 +55,7 @@ export const passwordSchema = z.string().min(4).max(96).refine(value =>
 
 const code = z.string().trim().toUpperCase().regex(ROOM_CODE_PATTERN)
 const playerId = z.uuid()
+const chair = z.number().int().min(0).lt(YARD_PLACES)
 const card = z.custom<ClientCommands['game:defend']['card']>((value) =>
   typeof value === 'string' && /^(spades|clubs|diamonds|hearts)-([2-9]|1[0-4])$/.test(value),
 )
@@ -88,7 +89,10 @@ export const schemas = {
   ]) }),
   'poker:end': z.strictObject(action),
   'player:profile': profileSchema,
-  'player:seat': z.strictObject({ chair: z.number().int().min(0).lt(YARD_PLACES), swapBotId: playerId.optional() }),
+  'player:seat': z.strictObject({ chair, swapBotId: playerId.optional() }),
+  'player:seatRequest': z.strictObject({ targetId: playerId, from: chair, to: chair }),
+  'player:seatReply': z.strictObject({ requestId: z.uuid(), accept: z.boolean() }),
+  'room:moveSeat': z.strictObject({ playerId, from: chair, to: chair, occupantId: playerId.nullable() }),
   'player:ready': ready,
   'player:kick': z.strictObject({ playerId }),
   'player:transfer': z.strictObject({ playerId }),
