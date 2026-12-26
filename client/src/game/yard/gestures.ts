@@ -20,6 +20,7 @@ import {
   type PerspectiveCamera,
 } from 'three'
 import { GESTURE_MS, PUFFS_PER_CIGARETTE, TEA_SIPS, TEA_IMPACT, TEA_SWALLOW, type SeatGesture } from '../../../../shared/game.js'
+import { shotFrame, shotGlass } from './drinks.js'
 import { teaGlass } from './tea.js'
 import { Blocks, clamp, rad } from './mesh.js'
 import { step, type WristPose } from './throw.js'
@@ -39,7 +40,9 @@ const rotate = (pitch: number, yaw: number, roll = 0) =>
 // Sample absolute time so a delayed packet, a newly opened 3D view and a
 // returning spectator all enter the same phase without replaying the action.
 export function actionFrame(event: SeatGesture | undefined, now: number, enabled: boolean, train = false) {
-  const t = !event || event.cancelled ? 1 : clamp((now - event.started) / GESTURE_MS[event.kind], 0, 1)
+  const shot = train ? shotFrame(event, now, enabled) : undefined
+  const duration = event?.vodka ? event.vodka.endAt - event.started : event && GESTURE_MS[event.kind]
+  const t = !event || !duration || event.cancelled ? 1 : clamp((now - event.started) / duration, 0, 1)
   // Both drinks use the same timed room event. The room determines the prop.
   const action = enabled && t < 1 ? event?.kind : undefined
   const kind = train && action === 'beer' ? 'tea' : action
@@ -58,16 +61,17 @@ export function actionFrame(event: SeatGesture | undefined, now: number, enabled
   const used = (event?.puffs ?? 0) - (puff ? 1 - step(0.39, 0.625, t) : 0)
   return {
     kind,
+    shot,
     t,
     used,
     fill,
     slam,
     anger,
     jolt,
-    show: kind === 'like' ? ease(t, 0, 0.095, 0.915, 1) : kind ? ease(t, 0, 0.19, 0.83, 1) : 0,
+    show: shot ? Math.max(shot.rise, shot.reach) : kind === 'like' ? ease(t, 0, 0.095, 0.915, 1) : kind ? ease(t, 0, 0.19, 0.83, 1) : 0,
     lean: beer ? ease(t, 0, 0.18, 0.23, 0.405) : 0,
-    drink: tea ? ease(t, 0.21, 0.39, 0.668, 0.837) : beer ? ease(t, 0.252, 0.403, 0.68, 0.794) : 0,
-    sip: tea ? 0.41 * ease(t, 0.408, 0.514, 0.603, 0.718) : beer ? ease(t, 0.435, 0.54, 0.625, 0.735) : 0,
+    drink: shot ? shot.lips : tea ? ease(t, 0.21, 0.39, 0.668, 0.837) : beer ? ease(t, 0.252, 0.403, 0.68, 0.794) : 0,
+    sip: shot ? 1.08 * shot.tilt : tea ? 0.41 * ease(t, 0.408, 0.514, 0.603, 0.718) : beer ? ease(t, 0.435, 0.54, 0.625, 0.735) : 0,
     toss: beer ? ease(t, 0.717, 0.807, 0.843, 1) : 0,
     smokeLift: kind === 'smoke' ? ease(t, 0.182, 0.371, 0.668, 0.839) : 0,
     drag: kind === 'smoke' ? ease(t, 0.371, 0.431, 0.594, 0.668) : 0,
@@ -87,6 +91,15 @@ type Direction = Pick<SeatGesture, 'yaw' | 'pitch'>
 // The player can look around throughout the gesture. Use the neck's
 // range of motion for the avatar, without restricting the view camera.
 export function gestureLook(head: Direction & { roll: number }, f: Frame) {
+  if (f.shot) {
+    const { rise, lips, tilt, contact, toastRise } = f.shot
+    const free = 1 - Math.max(rise, lips, toastRise)
+    return {
+      yaw: head.yaw * free,
+      pitch: head.pitch * free - rise * 27 + 22 * tilt - 14 * (toastRise - contact),
+      roll: head.roll * free,
+    }
+  }
   if (f.kind === 'tea') {
     // Look over the rim when sipping. The spectator sees the neck follow
     // only part of a free camera turn while the cup touches the lips.
@@ -400,6 +413,7 @@ export function seatProps(point: Bench, lite: boolean) {
   const bottle = point.train ? null : glass()
   if (bottle) root.add(bottle)
   const tea = point.train ? teaGlass(lite) : null
+  const shot = point.train ? shotGlass(root, new Vector3(-.378, .8398, tray.z + .052), lite) : null
   const cupHome = new Vector3(-0.477, 0.8967, tray.z < 0.5 ? 0.466 : 0.603)
   if (tea) {
     tea.pose(cupHome, 1)
@@ -443,6 +457,7 @@ export function seatProps(point: Bench, lite: boolean) {
     }
     const relative = (part: Object3D) =>
       root.getWorldQuaternion(new Quaternion()).invert().multiply(part.getWorldQuaternion(new Quaternion()))
+    if (shot) wrist = shot.pose(event, frame.shot, lips, camera)
     if (kind === 'smoke') {
       const lift = frame.smokeLift
       const arc = Math.sin(lift * Math.PI)
@@ -589,5 +604,5 @@ export function seatProps(point: Bench, lite: boolean) {
     wrist.rotation.premultiply(root.quaternion)
     return wrist
   }
-  return { root, pose, world }
+  return { root, pose, world, shot, tea, cupHome }
 }

@@ -1,6 +1,8 @@
 import * as T from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { Blocks, random } from './mesh.js'
+import { instruments, supper } from './trainProps.js'
 
 // +X faces the corridor, -X the window. The train moves along the Z axis.
 const pi = Math.PI
@@ -88,6 +90,7 @@ function tabletop(scene: T.Scene, rand: () => number) {
       c.fillRect(rand() * 1280, rand() * 790, rand() ** 3 * 108 + 1, rand() * 2)
     }
     pool(c, 185, 390, 430, '#a0bfe745')
+    for (const z of [235, 555]) pool(c, 95, z, 156, '#260d0aee')
     for (const x of [248, 1032])
       for (const y of [20, 770]) {
         pool(c, x, y, 220, '#2a0d0891')
@@ -223,81 +226,6 @@ function windowFrame(scene: T.Scene, rand: () => number) {
   curtains(scene, rand)
 }
 
-// The book and the tea biscuits sit beyond the playing surface.
-function windowEnd(scene: T.Scene, rand: () => number) {
-  const book = new T.Group()
-  scene.add(book)
-  book.position.set(-0.904, 0.759, -0.149)
-  book.rotation.y = 1.28
-  const cover = new Blocks()
-  cover.box(0, 0.004, 0, 0.346, 0.008, 0.221, 0x293329)
-  cover.box(0, 0.011, 0.106, 0.346, 0.007, 0.004, 0xb0925a)
-  cover.box(-0.008, 0.01, 0.111, 0.011, 0.004, 0.094, 0x902822)
-  book.add(cover.mesh('Cloth binding'))
-  for (const s of [-1, 1]) {
-    const stack = upholstery(book, 0xd4b990, 0.086 * s, 0.021, 0, 0.166, 0.024, 0.208, 0.004)
-    stack.rotation.z = -s * 0.065
-    const map = texture(196, 250, (c) => {
-      const g = c.createLinearGradient(0, 0, 196, 0)
-      g.addColorStop(0, s > 0 ? '#94704c' : '#d7bc94')
-      g.addColorStop(0.33, '#f3d9b4')
-      g.addColorStop(1, s > 0 ? '#e7d6b4' : '#836a4a')
-      c.fillStyle = g
-      c.fillRect(0, 0, 196, 250)
-      c.fillStyle = '#77573c'
-      c.font = '13px serif'
-      c.textAlign = 'center'
-      c.fillText(s > 0 ? '48' : '47', 98, 234)
-      if (s < 0) c.fillText('VII', 98, 39)
-      for (let y = s < 0 ? 59 : 25; y < 221; y += 7) {
-        for (let x = 22; x < 164; ) {
-          const w = 3 + rand() * 19
-          c.fillRect(x, y, w, 1.9)
-          x += w + 2 + rand() * 3
-        }
-      }
-    })
-    const page = panel(book, new T.MeshLambertMaterial({ map }), s * 0.086, 0.035, 0, 0.166, 0.204, 0, -pi / 2)
-    page.rotateY(-s * 0.065)
-  }
-  const cloth = texture(192, 192, (c) => {
-    c.fillStyle = '#ddc5a3'
-    c.fillRect(7, 7, 178, 178)
-    for (let i = 0; i < 4; i++) {
-      for (let x = 7; x < 186; x += 10) {
-        c.beginPath()
-        c.arc(x, 7, 5, 0, 2 * pi)
-        c.fill()
-      }
-      c.translate(192, 0)
-      c.rotate(pi / 2)
-    }
-    c.strokeStyle = '#9d6044'
-    c.strokeRect(16, 16, 160, 160)
-    c.strokeRect(20, 20, 152, 152)
-  })
-  const mat = panel(
-    scene,
-    new T.MeshLambertMaterial({ map: cloth, transparent: true }),
-    -0.884,
-    0.759,
-    0.186,
-    0.266,
-    0.266,
-    0.23,
-    -pi / 2
-  )
-  mat.name = 'Linen napkin'
-  for (let i = 0; i < 3; i++) {
-    const ring = new T.Mesh(
-      new T.TorusGeometry(0.042, 0.012, 8, 24),
-      new T.MeshPhongMaterial({ color: i === 2 ? 0xd08639 : 0xb1682f, shininess: 30 })
-    )
-    ring.position.set(-0.895 + i * 0.017, i === 2 ? 0.796 : 0.773, i === 2 ? 0.179 : 0.128 + 0.111 * i)
-    ring.rotation.x = pi / 2 + (i === 2 ? 0.21 : 0)
-    scene.add(ring)
-  }
-}
 function interior(scene: T.Scene, glow: T.SpriteMaterial, rand: () => number) {
   const blocks = new Blocks(),
     box = blocks.box.bind(blocks)
@@ -384,27 +312,202 @@ function interior(scene: T.Scene, glow: T.SpriteMaterial, rand: () => number) {
   box(-1.307, 0.74, 0, 0.074, 0.009, 2.06, brass)
   box(-1.291, 2.054, 0, 0.053, 0.073, 0.281, iron)
   box(-1.252, 2.044, 0, 0.035, 0.031, 0.213, brass)
-  panel(scene, veneer, 1.77, 1.25, 0, 2.74, 2.5, -pi / 2)
-  box(1.735, 1.09, 0, 0.057, 2.18, 1.114, trim)
-  box(1.7, 1.079, 0, 0.024, 2.12, 1.025, 0x69412a)
-  box(1.676, 1.52, 0, 0.031, 0.814, 0.777, brass)
-  box(1.651, 1.52, 0, 0.024, 0.769, 0.731, 0x263346)
-  for (const z of [-0.286, -0.143, 0, 0.143, 0.286]) box(1.63, 1.52, z, 0.021, 0.767, 0.008, 0x968164)
-  box(1.66, 0.974, 0.414, 0.061, 0.282, 0.043, brass)
-  box(1.62, 0.974, 0.414, 0.032, 0.144, 0.031, iron)
-  box(1.673, 0.514, 0, 0.015, 0.643, 0.766, 0x4e2f23)
-  for (const z of [-0.101, 0.101]) box(1.672, 2.032, z, 0.024, 0.113, 0.025, brass)
+  // The door slides inside the partition, leaving a one-metre clear aisle.
+  for (const sign of [-1, 1]) {
+    panel(scene, veneer, 1.77, 1.25, sign * .935, .87, 2.5, -pi / 2)
+    box(1.784, 1.064, sign * .524, .144, 2.128, .048, trim)
+    box(1.706, 1.067, sign * .534, .015, 2.134, .011, brass)
+  }
+  panel(scene, veneer, 1.77, 2.31, 0, 1, .38, -pi / 2)
+  box(1.784, 2.148, 0, .144, .056, 1.104, trim)
+  box(1.71, 2.148, 0, .012, .012, 1.098, brass)
+  box(1.795, .004, 0, .152, .008, 1.002, brass)
+  const leaf = new Blocks()
+  leaf.box(1.812, 1.08, 0, .047, 2.16, 1.044, 0x69412a)
+  leaf.box(1.783, 1.52, 0, .011, .814, .777, brass)
+  leaf.box(1.774, 1.52, 0, .009, .769, .731, 0x263346)
+  for (const z of [-.286, -.143, 0, .143, .286]) leaf.box(1.764, 1.52, z, .011, .767, .008, 0x968164)
+  leaf.box(1.785, .974, .414, .015, .282, .043, brass)
+  leaf.box(1.773, .974, .414, .013, .144, .031, iron)
+  leaf.box(1.785, .514, 0, .013, .643, .766, 0x4e2f23)
+  for (const z of [-.101, .101]) leaf.box(1.785, 2.032, z, .012, .113, .025, brass)
+  const door = leaf.mesh('Sliding door')
+  door.position.x = .018 // The handle must clear the veneer as the door slides.
+  scene.add(door)
   scene.add(blocks.mesh('Sleeper compartment'))
   windowFrame(scene, rand)
   tabletop(scene, rand)
-  windowEnd(scene, rand)
+  supper(scene)
+  instruments(scene)
+  return door
 }
 
-function landscape(scene: T.Scene, rand: () => number, glow: T.SpriteMaterial, lite: boolean) {
+function corridor(root: T.Group) {
+  const b = new Blocks()
+  const bronze = 0xc49962, trim = 0x403136
+  b.box(2.42, -.055, 0, 1.28, .11, 17, trim)
+  b.box(2.42, .003, 0, .93, .006, 17, 0x294059)
+  b.box(2.42, 2.45, 0, 1.28, .1, 17, 0xd8c6ab)
+  for (const s of [-1, 1]) {
+    b.box(1.927, 1.2, s * 4.52, .11, 2.4, 8, 0x795442)
+    for (const dx of [.397, .424]) b.box(2.42 + dx * s, .007, 0, .009, .002, 17, bronze)
+    b.box(2.42 + s * .47, 2.37, 0, .04, .09, 17, bronze)
+    b.box(2.42, 1.2, s * 8.44, 1.28, 2.4, .1, 0x705048)
+  }
+  b.box(3.043, .392, 0, .108, .784, 17, 0x90654b)
+  b.box(3.043, 2.239, 0, .108, .398, 17, 0xae855e)
+  b.box(2.978, .092, 0, .037, .184, 17, trim)
+  for (let j = -4; j <= 4; j++) {
+    const z = j * 1.86
+    for (const h of [.81, 2.02]) {
+      b.box(3.022, h, z, .14, .061, 1.86, trim)
+      b.box(2.973, h, z, .075, .017, 1.86, bronze)
+    }
+    b.box(3.026, 1.407, z + .93, .114, 1.224, .123, 0xb18a61)
+    b.box(3.02, 1.407, z + .93, .128, 1.224, .191, trim)
+    b.box(2.947, 1.407, z + .93, .022, 1.24, .083, bronze)
+    b.box(2.915, .94, z + .93, .163, .042, .046, trim)
+    b.box(2.416, 2.367, z, .32, .073, 1.297, trim)
+    b.box(2.416, 2.322, z, .243, .021, 1.23, 0xfff0cc)
+  }
+  for (let j = -21; j <= 21; j++) b.box(2.981, .433, j * .39, .02, .512, .013, 0x73402b)
+  b.box(2.936, .781, 0, .167, .046, 17, 0x533f39)
+  b.box(2.831, .94, 0, .038, .038, 17, bronze)
+  root.add(b.mesh('Carpet, windows and brass handrail'))
+}
+
+// Each layer travels at the same speed as the view from the compartment.
+// The corridor's windows face the open, snow-covered side of the tracks.
+function fields(
+  root: T.Group,
+  rand: () => number,
+  repeat: (section: T.Group, length: number, root: T.Object3D) => void,
+  lite: boolean
+) {
+  const sky = texture(1536, 384, (c) => {
+    const g = c.createLinearGradient(0, 0, 0, 384)
+    g.addColorStop(0, '#112037')
+    g.addColorStop(.64, '#4e6d91')
+    g.addColorStop(.85, '#a68d98')
+    g.addColorStop(1, '#ffc999')
+    c.fillStyle = g
+    c.fillRect(0, 0, 1536, 384)
+    for (let i = 0; i < 630; i++) {
+      const x = rand() * 1536, y = 110 + rand() * 250
+      c.fillStyle = i % 3 === 1 ? '#33456917' : '#f7b98410'
+      c.beginPath()
+      c.ellipse(x, y, 13 + 190 * rand(), 3 * rand(), 0, 0, 2 * pi)
+      c.fill()
+    }
+    for (let x = 0; x < 1536; x++) {
+      const y = 362 + Math.sin(x / 54) * 5 + Math.cos(x / 31) * 3 - rand() * 3
+      c.fillStyle = '#565976'
+      c.fillRect(x, y, 1, 42)
+      c.fillStyle = '#384866'
+      c.fillRect(x, 373 + Math.sin(x / 23) * 3 - rand() * 5, 1, 21)
+      if (rand() > .955) {
+        c.fillStyle = '#ffc079'
+        c.fillRect(x, 378 - rand() * 4, 1.7, 1.6)
+      }
+    }
+  })
+  panel(root, new T.MeshBasicMaterial({ map: sky, fog: false }), 87, 30.65, 0, 350, 64, -pi / 2)
+  panel(root, new T.MeshBasicMaterial({ color: 0x94aacc }), 45, -1.34, 0, 85, 350, 0, -pi / 2)
+
+  const meadow = new T.Group()
+  const snow = texture(512, 768, (c) => {
+    const g = c.createLinearGradient(0, 0, 512, 0)
+    g.addColorStop(0, '#657d9c')
+    g.addColorStop(.51, '#a8bed6')
+    g.addColorStop(1, '#d6c3be')
+    c.fillStyle = g
+    c.fillRect(0, 0, 512, 768)
+    for (let i = 0; i < 80; i++) {
+      const x = 18 + i * 6
+      c.strokeStyle = i % 11 === 0 ? '#3d587d66' : '#44567725'
+      c.lineWidth = i % 11 === 0 ? 2 : 1
+      c.beginPath()
+      for (let j = 0; j <= 768; j += 12) {
+        const bend = Math.sin(j * pi / 384) * 13 + Math.cos(j * pi / 96) * 2
+        c.lineTo(x + bend, j)
+      }
+      c.stroke()
+    }
+  })
+  panel(meadow, new T.MeshBasicMaterial({ map: snow }), 39, -1.32, 0, 72, 96, 0, -pi / 2)
+  repeat(meadow, 96, root)
+
+  for (const far of [true, false]) {
+    const grove = new T.Group()
+    const trees = texture(lite ? 1024 : 2048, 256, (c) => {
+      c.scale(c.canvas.width / 2048, 1)
+      for (let i = 0; i < (far ? 86 : 11); i++) {
+        const h = (far ? 46 : 84) + rand() * (far ? 114 : 144)
+        c.fillStyle = far ? '#354466' : '#22364d'
+        const x = 56 + rand() * 1936
+        c.fillRect(x - 3, 256 - h, 6, h)
+        for (let k = 1; k < 15; k++) {
+          const y = 256 - h * (1 - k / 18), width = h * (.032 + k * .011)
+          c.beginPath()
+          c.moveTo(x, y - .125 * h)
+          for (let j = -6; j <= 6; j++)
+            c.lineTo(x + j * width / 6, y + .021 * h * (Math.abs(j) + rand()))
+          c.fill()
+        }
+      }
+    })
+    panel(grove, new T.MeshBasicMaterial({ map: trees, alphaTest: .5 }), far ? 53 : 15, far ? 3.64 : 2.64, 0, 86, far ? 10 : 8, -pi / 2)
+    repeat(grove, 86, root)
+  }
+
+  const pylons = new T.Group()
+  const length = 38, x = 31
+  const members: T.BufferGeometry[] = []
+  type Point = [number, number, number]
+  const bar = (a: Point, b: Point, width: number) => {
+    const pos = new T.Vector3(...a), end = new T.Vector3(...b)
+    const axis = end.clone().sub(pos)
+    const shape = new T.BoxGeometry(width, width, axis.length())
+    shape.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 0, 1), axis.normalize()))
+    pos.lerp(end, .5)
+    members.push(shape.translate(pos.x, pos.y, pos.z))
+  }
+  members.push(new T.BoxGeometry(1.4, .7, 1.81).translate(x, -.99, 0))
+  for (const s of [-1, 1]) {
+    const a = x + s * .43
+    for (const side of [-1, 1]) {
+      bar([a, -.64, side * .72], [a, 7.31, side * .185], .115)
+      for (let j = 0; j < 5; j++) {
+        const w = .72 - j * .107, y = -.64 + j * 1.59
+        bar([a, y, side * w], [a, y + 1.59, -side * (w - .107)], .074)
+      }
+    }
+  }
+  for (const y of [5.47, 7.16]) {
+    members.push(new T.BoxGeometry(3.81, .137, .465).translate(x, y, 0))
+    for (const side of [-1, 1]) {
+      bar([x + side * .43, y - .7, 0], [x + side * 1.73, y, 0], .095)
+      const cable = x + side * 1.75
+      members.push(new T.BoxGeometry(.144, .38, .182).translate(cable, y - .155, 0))
+      // Sag between pylons, with a low point at both repeat seams.
+      const wire = new T.CatmullRomCurve3(Array.from({ length: 17 }, (_, i) => {
+        const u = i / 8 - 1
+        return new T.Vector3(cable, y - .317 - .92 * (1 - (1 - Math.abs(u)) ** 2), length * u / 2)
+      }))
+      members.push(new T.TubeGeometry(wire, 16, .038, 4))
+    }
+  }
+  const tower = new T.Mesh(mergeGeometries(members), new T.MeshBasicMaterial({ color: 0x142039 }))
+  tower.name = 'Power line pylons'
+  pylons.add(tower)
+  repeat(pylons, length, root)
+}
+
+function landscape(scene: T.Scene, rand: () => number, glow: T.SpriteMaterial, lite: boolean, passage: T.Group) {
   // All scenery advances the same number of metres per second. It is the
   // perspective of the window, not a texture scroll, that gives parallax.
   const scenery: { group: T.Group; length: number }[] = []
-  function repeat(section: T.Group, length: number) {
+  function repeat(section: T.Group, length: number, root: T.Object3D = scene) {
     const group = new T.Group()
     for (let i = -1; i <= 1; i++) {
       const copy = i === 0 ? section : section.clone()
@@ -412,7 +515,7 @@ function landscape(scene: T.Scene, rand: () => number, glow: T.SpriteMaterial, l
       group.add(copy)
     }
     scenery.push({ group, length })
-    scene.add(group)
+    root.add(group)
   }
   const sky = texture(768, 512, (c) => {
     const g = c.createLinearGradient(0, 0, 0, 512)
@@ -590,6 +693,7 @@ function landscape(scene: T.Scene, rand: () => number, glow: T.SpriteMaterial, l
   const drift = new T.Group()
   drift.add(snow)
   repeat(drift, 38)
+  fields(passage, rand, repeat, lite)
   return (time: number) => {
     for (const { group, length } of scenery) {
       group.position.z = ((time * 10.4 + length / 2) % length) - length / 2
@@ -624,7 +728,16 @@ export function buildCompartment(lite: boolean) {
     blending: T.AdditiveBlending,
     depthWrite: false,
   })
-  interior(scene, glow, random(62049))
-  const wind = landscape(scene, random(82062), glow, lite)
-  return { scene, wind }
+  const door = interior(scene, glow, random(62049))
+  const passage = new T.Group()
+  passage.name = 'Corridor'
+  passage.visible = false
+  scene.add(passage)
+  corridor(passage)
+  const wind = landscape(scene, random(82062), glow, lite, passage)
+  function openDoor(fraction: number) {
+    door.position.z = -1.032 * T.MathUtils.clamp(fraction, 0, 1)
+    passage.visible = door.position.z < 0
+  }
+  return { scene, wind, openDoor }
 }

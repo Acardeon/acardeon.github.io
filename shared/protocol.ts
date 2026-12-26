@@ -68,6 +68,7 @@ export type ClientEvents = {
 }
 
 export interface ServerEvents {
+  'yard:train': (state: import('./game.js').TrainState) => void
   'yard:gesture': (gesture: SeatGesture) => void
   'yard:pose': (pose: SeatPose) => void
   'room:patch': (patch: import('./updates.js').RoomPatch) => void

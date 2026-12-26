@@ -48,7 +48,7 @@
  .durak-main .round-controls {height:48px}
  .durak-main .hand-card--cover:not(.hand-card--focus,.hand-card--selected) .card-art {translate:0 calc(-5px - 10px * var(--neighbour))}
 }
-@media(prefers-reduced-motion:reduce){.durak-main .hand-fan .hand-card {transition:none}}
+@media(prefers-reduced-motion:reduce){.durak-main:not(.yard) .hand-fan .hand-card {transition:none}}
 .poker-main .winning-card {outline:3px solid #fff;box-shadow:0 0 13px 2px #ffffffe0}
 .poker-main .winning-card>rect:first-child {fill:#fff}
 .poker-main .made-card {outline:3px solid #ffdb3d;box-shadow:0 0 0 5px #fff,0 0 15px 5px #ffcd40b0}

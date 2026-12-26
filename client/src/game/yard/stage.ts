@@ -3,7 +3,7 @@ import { GESTURE_MS, TEA_IMPACT, PROOF_MS, type GameView, type ModelId, type Yar
 import { sound } from '../../services/audio.js'
 import { useLive } from '../../stores/live.js'
 import { useSettings, type YardLocation } from '../../stores/settings.js'
-import { readPose, readGesture, sendGesture } from '../../services/realtime.js'
+import { readPose, readGesture, readTrain, sendGesture } from '../../services/realtime.js'
 import { deck3D, type Batch } from './cards.js'
 import type { Landings } from '../landings.js'
 import { actionFrame, eyeAdvance, gestureLook, seatProps } from './gestures.js'
@@ -15,6 +15,8 @@ import { clamp, rad } from './mesh.js'
 import { step } from './throw.js'
 import { compartmentSeats, seatPlan } from './seats.js'
 import { tabletop } from './hit.js'
+import { teaService } from './attendant.js'
+import { drinks, shakeFactor } from './drinks.js'
 import { buildCompartment } from './train.js'
 import { buildYard } from './world.js'
 
@@ -46,7 +48,8 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' })
   const winter = state.location === 'winter'
   const train = state.location === 'train'
-  const { scene, wind } = train ? buildCompartment(lite) : buildYard(lite, winter, !!state.lobby)
+  const compartment = train ? buildCompartment(lite) : null
+  const { scene, wind } = compartment ?? buildYard(lite, winter, !!state.lobby)
   const camera = new PerspectiveCamera(60, 1, 0.072, train ? 115 : winter ? 80 : 52)
   const layer = canvas.parentElement!
   const main = canvas.closest('main')!
@@ -66,6 +69,10 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     scene.add(seat.root)
     return seat
   })
+  const bar = compartment ? drinks(scene, lite, props) : null
+  const service = compartment && state.game ? teaService(scene, compartment.openDoor, lite, props) : null
+  const visit = layer.querySelector<HTMLButtonElement>('.yard-visit')
+  let watching = false, focusVisit = 0, lastClink = 0
   function placeActor(actor: ReturnType<typeof man>, point: { x: number; z: number; yaw: number }) {
     actor.root.position.set(point.x, 0, point.z)
     actor.root.rotation.y = point.yaw + Math.PI
@@ -255,6 +262,35 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
         'YXZ'
       )
     }
+    if (local.shot?.rise && bar) {
+      const amount = local.shot.rise
+      const facing = camera.quaternion.clone()
+      camera.position.y += .192 * amount
+      camera.position.z -= Math.sign(origin.z) * .172 * amount
+      const focus = bar.bottle.position.clone().lerp(props[myIndex].root.localToWorld(props[myIndex].shot!.home.clone()),.33)
+      focus.y += .122
+      camera.lookAt(focus)
+      camera.quaternion.slerp(facing,1 - .86 * amount)
+    }
+    if (local.shot?.toastRise) {
+      const { toastRise, contact } = local.shot
+      const facing = camera.quaternion.clone()
+      camera.position.y += 0.281 * toastRise
+      camera.position.x -= 0.298 * contact * Math.sin(origin.yaw)
+      camera.position.z -= 0.298 * contact * Math.cos(origin.yaw)
+      camera.lookAt(props[myIndex].shot!.contact)
+      camera.quaternion.slerp(facing, 1 - contact)
+    }
+    if (focusVisit && service) {
+      const facing = camera.quaternion.clone()
+      if (spectator) camera.position.x -= 1.52 * focusVisit
+      const target = service.root.position.clone()
+      target.y = 1.235
+      target.x = Math.min(1.81,target.x)
+      target.z *= .65
+      camera.lookAt(target)
+      camera.quaternion.slerp(facing, 1 - focusVisit)
+    }
     if (train && sway) {
       camera.position.x += .009 * sway
       camera.rotateZ(.009 * sway)
@@ -294,8 +330,8 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     dirty = true
   }
   const toolbar = main.querySelector('.game-toolbar')
-  function projectName(label: HTMLElement, root: Object3D) {
-    const v = new Vector3(0, 1.464, 0).applyQuaternion(root.quaternion).add(root.position).project(camera)
+  function projectName(label: HTMLElement, root: Object3D, lift = 0) {
+    const v = new Vector3(0, 1.464 + lift * 0.297, 0).applyQuaternion(root.quaternion).add(root.position).project(camera)
     const x = ((v.x + 1) * width) / 2,
       y = ((1 - v.y) * height) / 2
     const margin = Math.min(width / 2, label.offsetWidth / 2 + 7)
@@ -337,15 +373,34 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     if (state.lobby) changeBenches(now)
     const t = state.animate ? now / 1000 : 0
     if (state.animate && (!lite || winter || train)) wind(t)
-    const seated = !!game && !spectator && state.animate && state.connected && game.phase !== 'PAUSED' && !ending
-    sway = seated && train ? .72 * Math.sin(t*1.78) + .28 * Math.sin(t*3.09+.5) : 0
-    breath = seated ? 0.005 * Math.sin(now * 0.00134) : 0
-    if (train && seated) breath += .0038*Math.sin(t*2.82)+.0014*Math.sin(t*7.64)
     const roomTime = Date.now() + useLive.getState().clockOffset
+    const personal = readGesture(self)
+    const seated = !!game && !spectator && state.animate && state.connected && game.phase !== 'PAUSED' && !ending
+    const factor = train && seated ? shakeFactor(personal, roomTime) : 1
+    sway = seated && train ? (.72 * Math.sin(t*1.78) + .28 * Math.sin(t*3.09+.5)) * factor : 0
+    breath = seated ? 0.005 * Math.sin(now * 0.00134) : 0
+    if (train && seated) breath += (.0038*Math.sin(t*2.82)+.0014*Math.sin(t*7.64)) * factor
     const enabled = !!game && state.connected && state.animate && game.phase !== 'FINISHED' && game.phase !== 'PAUSED'
     const until = (game?.proof?.until ?? 0) - roomTime
     const proof = enabled && game.phase === 'DEALING' && until > 0 && until <= PROOF_MS ? 1 - until / PROOF_MS : undefined
-    const personal = readGesture(self)
+    if (bar) {
+      const trainState = readTrain()
+      const clink = bar.frame(players, readGesture, roomTime, enabled, trainState?.bottle)
+      if (clink && clink !== lastClink && roomTime >= clink + 490) {
+        if (roomTime - clink < 730) sound('clink', !!useLive.getState().room?.settings.sound)
+        lastClink = clink
+      }
+      const serving = service?.frame(enabled ? trainState?.service : undefined, players, roomTime)
+      if (!serving) watching = false
+      if (visit) {
+        if (visit.hidden !== (!serving || spectator)) visit.hidden = !serving || spectator
+        if (visit.getAttribute('aria-pressed') !== String(watching)) visit.setAttribute('aria-pressed',String(watching))
+      }
+      const delta = dt / 420
+      focusVisit = enabled ? clamp(focusVisit + (serving && (spectator || watching) ? delta : -delta),0,1) : 0
+      if (canvas.dataset.shake !== String(factor)) canvas.dataset.shake = String(factor)
+      if (canvas.dataset.serving !== (serving ?? '')) canvas.dataset.serving = serving ?? ''
+    }
     local = actionFrame(personal, roomTime, seated && enabled, train)
     cupSound(self, local, personal?.started)
     if (!ending) viewpoint(now)
@@ -374,8 +429,8 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       }
       const { yaw, pitch, roll } = look.facing
       const angle = yaw + ',' + pitch + ',' + roll
-      const view = angle + (local.kind ?? '') + shot
-      const changed = prevLook !== view || dirty || !!local.kind
+      const view = angle + (local.kind ?? '') + shot + focusVisit
+      const changed = prevLook !== view || dirty || !!local.kind || !!focusVisit || factor > 1
       prevLook = view
       if (canvas.dataset.gesture !== (local.kind ?? '')) canvas.dataset.gesture = local.kind ?? ''
       if (changed) {
@@ -391,7 +446,10 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
           const { head, gaze, shoulder } = a.tracker(remote, now, dt, !state.animate)
           const { reach, sweep } = cardReach(id, now)
           const event = readGesture(id)
-          const f = actionFrame(event, roomTime, enabled && !cards.throws.has(id), train)
+          const tossing = cards.throws.has(id)
+          const f = actionFrame(event, roomTime, enabled && (!tossing || !!event?.vodka), train)
+          const help = bar?.wrists.get(i) ?? service?.wrists.get(i)
+          const hold = !f.kind || f.shot ? help : undefined
           cupSound(id, f, event?.started)
           const tilt = gestureLook(head, f)
           const present = actor === opener ? focus : 0
@@ -411,13 +469,16 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
             f.show,
             f.smokeLift,
             f.drink,
-            f.anger
+            f.anger,
+            f.shot?.rise ?? 0,
+            hold ? hold.position.clone().multiplyScalar(hold.reach) : undefined,
+            f.shot
           )
           const wrist = props[i].pose(event, f, roomTime / 1000, enabled, actor.head, remote ? head : undefined)
-          if (wrist) actor.play(wrist)
+          if (!tossing && (wrist || hold)) actor.play((wrist ?? hold)!)
           if (label.dataset.gesture !== (f.kind ?? '')) label.dataset.gesture = f.kind ?? ''
           grip.copy(actor.grip).applyQuaternion(actor.root.quaternion).add(actor.root.position)
-          if (changed) projectName(label, actor.root)
+          if (changed || f.shot) projectName(label, actor.root, f.shot?.toastRise)
           if (remote && label.dataset.pose !== String(remote.seq)) {
             label.dataset.pose = String(remote.seq)
             label.dataset.angles = [remote.yaw, remote.pitch, remote.roll].join(',')
@@ -432,12 +493,13 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       if (right) right.root.visible = hands.visible
       cards.group.visible = !closing
       if (!closing) {
-        cards.fan?.shift(local.show)
+        cards.fan?.shift(Math.max(local.show, focusVisit * 2.45))
         const motion = cards.render(now, game, changed || seated, proof, seated || (spectator && state.animate))
         if (right) {
           const seat = props[myIndex]
           const pose = seat.pose(personal, local, roomTime / 1000, enabled, undefined, look.facing, camera)
-          right.pose(motion ?? seat.world(pose), local.lean)
+          const help = bar?.wrists.get(myIndex) ?? service?.wrists.get(myIndex)
+          right.pose(motion ?? seat.world(pose ?? help), local.lean, local.shot)
         }
         let elbow: Vector3 | undefined
         if (left && body && cards.fan) {
@@ -447,12 +509,12 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
             // Solve at the shoulder in seat space, then draw both sleeves
             // up to that same elbow even when the camera rolls or leans.
             const target = body.root.worldToLocal(hands.localToWorld(wrist.clone()))
-            elbow = body.leftElbow(target, local.lean)
+            elbow = body.leftElbow(target, local.lean, local.shot)
             segment(left, hands.worldToLocal(body.root.localToWorld(elbow.clone())), wrist)
             left.scale.x = left.scale.z = grip.scale.x * 6.8
           }
         }
-        if (body && right) body.pose(0.65 * breath, elbow, right.elbow, local.lean)
+        if (body && right) body.pose(0.65 * breath, elbow, right.elbow, local.lean, local.shot)
       }
     }
     renderer.render(scene, camera)
@@ -502,11 +564,12 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
   return {
     update,
     release: () => look?.release(),
-    center: () => look?.center(),
+    center: () => { watching = false; look?.center() },
+    watchTea: () => { watching = !watching; look?.release() },
     perform(kind: YardAction) {
       if (!look || !state.game || spectator || !state.connected || ending) return
       if (!state.animate)
-        return useLive.getState().report('Чтобы увидеть жесты, включите анимации и разрешите движение в системе.')
+        return useLive.getState().report('Чтобы увидеть жесты, включите «Анимации» в настройках игры.')
       if (local.kind || cards?.playing()) return useLive.getState().report('Правая рука пока занята.')
       const { yaw, pitch } = look.facing
       sendGesture({ gameId: state.game.id, kind, yaw, pitch })

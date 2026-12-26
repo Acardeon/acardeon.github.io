@@ -292,6 +292,11 @@ button.seat-avatar:not(:disabled):hover, button.seat-avatar[aria-expanded=true] 
   to { transform: translate(var(--side), var(--lift)) scale(2); }
 }
 @keyframes hide-emotion { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .app-shell[data-yard-motion] .reaction-face {
+    animation: show-emotion calc(.72s / var(--speed)) ease-in-out both, hide-emotion .25s 4.75s forwards;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   .app-shell:not(.app-shell--still) .reaction-face {
     animation: show-emotion calc(.72s / var(--speed)) ease-in-out both, hide-emotion .25s 4.75s forwards;

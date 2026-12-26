@@ -30,7 +30,8 @@ function useSeatMotion(enabled: boolean) {
   const ref = useRef<HTMLDivElement>(null)
   const previous = useRef(new Map<string, { x: number; y: number }>())
   const animated = useSettings((s) => s.animated)
-  const reduced = useReducedMotion()
+  const yard = useSettings(s => s.yard && !s.oled)
+  const reduced = useReducedMotion() && !yard
   useLayoutEffect(() => {
     if (!enabled || !ref.current) return
     const next = new Map<string, { x: number; y: number }>()

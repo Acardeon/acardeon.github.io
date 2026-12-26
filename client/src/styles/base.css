@@ -222,7 +222,10 @@ input::placeholder { color: #879388; }
   input:not([type="checkbox"], [type="range"]), select { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; }
+  *, *::before, *::after { scroll-behavior: auto !important; }
+  :where(*:not([data-yard-motion], [data-yard-motion] *)) { transition-duration: 0s !important; }
+  :where(*:not([data-yard-motion], [data-yard-motion] *))::before,
+  :where(*:not([data-yard-motion], [data-yard-motion] *))::after { transition-duration: 0s !important; }
 }
 .app-shell--still *, .app-shell--still *::before, .app-shell--still *::after { transition-duration: 0s !important; }
 .avatar--photo { overflow: hidden; }

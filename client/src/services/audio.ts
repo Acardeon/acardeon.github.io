@@ -7,7 +7,7 @@ const quizNotes = {
   hit:[142,86], arrow:[1330,920,540], tower:[119,78,59], build:[115,172,345,518],
   occupy:[293,440,587], correct:[587,740,880], miss:[277,196], fanfare:[392,523,659,784,659,784,1046],
 }
-type AudioCue = keyof typeof quizNotes | CueKind | 'cup' | 'message' | 'join' | 'win' | 'lose'
+type AudioCue = keyof typeof quizNotes | CueKind | 'clink' | 'cup' | 'message' | 'join' | 'win' | 'lose'
 let context: AudioContext | undefined
 let noise: AudioBuffer | undefined
 
@@ -107,6 +107,31 @@ export function sound(cue: AudioCue, roomSound = true): void {
   noise ??= context.createBuffer(1, Math.ceil(context.sampleRate * 0.12), context.sampleRate)
   const values = noise.getChannelData(0)
   if (!values[0]) for (let i = 0; i < values.length; i++) values[i] = Math.random() * 2 - 1
+  if (cue === 'clink') {
+    // Short, bright contact followed by two slightly different glass resonances.
+    const impact = context.createBufferSource(), edge = context.createBiquadFilter(), tap = context.createGain()
+    impact.buffer = noise
+    edge.type = 'highpass'
+    edge.frequency.value = 3900
+    tap.gain.setValueAtTime(.17 * volume, start)
+    tap.gain.exponentialRampToValueAtTime(.00001, start + .018)
+    impact.connect(edge).connect(tap).connect(context.destination)
+    impact.start(start)
+    impact.stop(start + .019)
+    for (const [frequency, delay, decay, level] of [
+      [2180,0,.56,.105], [3480,.002,.32,.067], [2250,.022,.47,.093], [5190,.023,.18,.04],
+    ]) {
+      const glass = context.createOscillator(), gain = context.createGain()
+      glass.frequency.value = frequency
+      const at = start + delay
+      gain.gain.setValueAtTime(level * volume, at)
+      gain.gain.exponentialRampToValueAtTime(.00001, at + decay)
+      glass.connect(gain).connect(context.destination)
+      glass.start(at)
+      glass.stop(at + decay)
+    }
+    return
+  }
   if (cue === 'cup') {
     // A broad impact through the wood followed by the holder and spoon rattling.
     for (const [hz, delay, decay, level, q] of [

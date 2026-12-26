@@ -62,7 +62,8 @@ export function App() {
   // Keep the board mounted for the last pickup. A reconnect has no cue
   // batch and goes straight to the results, as do an abort and reduced motion.
   const [shownResult, setShownResult] = useState<string>()
-  const reduced = useReducedMotion()
+  const yardView = preferences.yard && !preferences.oled && (room?.settings.mode ?? mode) === 'durak'
+  const reduced = useReducedMotion() && !yardView
   const result = room?.game?.result
   const inYard = preferences.yard && !preferences.oled &&
     (result?.reason === 'draw' || (result?.reason === 'fool' && !!result.foolId))
@@ -128,9 +129,10 @@ export function App() {
   const phone = phoneLayout && !!room?.game && !!playerId && !finished && !oled
   const visibleModal = (modal === 'join' || modal === 'create') && !playerId ? null : modal
 
-  return <MotionConfig reducedMotion={preferences.animated ? 'user' : 'always'}
+  return <MotionConfig reducedMotion={!preferences.animated ? 'always' : yardView ? 'never' : 'user'}
     transition={{ duration: preferences.animated ? .22 / preferences.animationSpeed : 0, ease: 'easeOut' }}>
     <div style={{ '--speed': preferences.animationSpeed } as React.CSSProperties} className={preferences.animated ? 'app-shell' : 'app-shell app-shell--still'}
+      data-yard-motion={yardView && preferences.animated || undefined}
       data-durak-phone={phone || undefined}
       data-oled={oled && !room?.frontier || undefined} data-night-map={oled && !!room?.frontier || undefined}
       onClick={event => {

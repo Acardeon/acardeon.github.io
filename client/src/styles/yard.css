@@ -1302,10 +1302,58 @@
   .yard:has(.game-toolbar) .yard-key-guide { top: 49px; }
   .yard-key-guide strong { display: none; }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .yard-gesture-list { animation: yard-open .16s ease-out; }
-  @keyframes yard-open { from { opacity: 0; transform: scale(.64); } }
+.app-shell:not(.app-shell--still) .yard-gesture-list { animation: yard-open .16s ease-out; }
+@keyframes yard-open { from { opacity: 0; transform: scale(.64); } }
+.yard-gestures .train-menu {
+  inset: auto 0 calc(100% + 10px) auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(335px, 100vw - 2 * var(--dial-right));
+  gap: 6px;
+  padding: 9px;
+  border: 1px solid #e5bf796b;
+  border-radius: 17px;
+  background: #102122f5;
+  box-shadow: 0 6px 26px #01131487;
+  pointer-events: auto;
 }
+.train-menu::before { display: none; }
+.yard-gestures .train-menu button {
+  position: relative;
+  inset: auto;
+  display: flex;
+  gap: 7px;
+  padding: 5px 8px;
+  width: auto;
+  height: clamp(40px, 7vh, 52px);
+  text-align: left;
+  border: 1px solid #ffdc9538;
+  border-radius: 10px;
+  background: #294041;
+  box-shadow: none;
+}
+.yard-gestures .train-menu button svg { width: 20px; height: 20px; flex-shrink: 0; }
+.yard-gestures .train-menu button span {
+  position: static;
+  translate: none;
+  padding: 0;
+  white-space: normal;
+  background: none;
+  color: inherit;
+}
+.yard-gestures .train-menu kbd { font-size: 10px; right: 0; top: 0; min-width: 13px; padding: 1px; }
+.train-menu small { grid-column: 1 / -1; color: #efe3cd; display: flex; justify-content: space-between; padding: 3px 4px; font-size: 12px; }
+.train-menu small b { color: #ffda95; }
+.yard-gestures .toast-invite {
+  width: max-content;
+  height: 36px;
+  bottom: calc(100% + 9px);
+  padding: 0 12px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: bold;
+}
+.yard .game-workspace:has(.toast-invite) .hand-options { visibility: hidden; }
 .yard-key-guide .yard-target-keys { color: var(--gold); }
 .yard-key-guide .yard-target-keys kbd { background: var(--gold); color: #302619; }
 .yard-key-guide .yard-round-key[aria-disabled="true"] { opacity: .62; }
@@ -1501,4 +1549,27 @@
 @media (max-width: 490px) {
   .yard-choice.yard-location button { font-size: 12px; padding: 8px 4px; gap: 3px; }
   .yard-location button:not([data-location='train']) svg { display: none; }
+}
+.yard-visit:not([hidden]) {
+  position: absolute;
+  z-index: 8;
+  top: max(85px, 17%);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 13px;
+  background: #102122ed;
+  border: 1px solid #e8bc78;
+  color: #ffda95;
+  border-radius: 20px;
+  cursor: pointer;
+  pointer-events: auto;
+  font: 650 13px var(--sans);
+}
+.yard-visit:not([aria-pressed=true]) span:last-child, .yard-visit[aria-pressed=true] span:first-of-type { display: none; }
+/* Keep both printed corners and the suit visible while scrubbing the fan. */
+.yard .game-workspace:has(.hand-card[data-touch-focus]) .round-controls {
+  visibility: hidden;
 }

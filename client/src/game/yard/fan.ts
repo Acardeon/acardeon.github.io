@@ -5,9 +5,21 @@ import { packetTop, type Packet } from './throw.js'
 import { cardKit } from './stock.js'
 import { cardGrip } from './men.js'
 import { clamp, rad } from './mesh.js'
-import { thickness, projectFace, edgeMaterial, edgePlane } from './paper.js'
+import { aspect, thickness, projectFace, edgeMaterial, edgePlane } from './paper.js'
 
 const pickupDepth = 0.189
+// Coordinates in pixels from the top left. Even a very dense fan should
+// produce a readable preview, with the whole print clear of the screen edges.
+export function touchPreview(width: number, height: number, pixels: number, x: number, y: number) {
+  const size = clamp(pixels * 1.95, Math.min(width * .36, height * .23), Math.min(width * .48, height * .29))
+  const half = size / 2
+  const margin = Math.min(width, height) * .025
+  return {
+    x: clamp(x, half + margin, width - half - margin),
+    y: clamp(y - half * aspect, half * aspect + margin, height - half * aspect - margin),
+    size,
+  }
+}
 // Grow one continuous fan up to the side controls. For very long hands
 // preserve a readable card size and compress the step between neighbours.
 export function fanDimensions(total: number, width: number, height: number, scale: number, away: boolean) {
@@ -174,8 +186,18 @@ export function firstPersonHand(
       const dy = -0.38 * (angle * angle) - 0.04 * lane
       const pos = point(dx - sheet.lift * Math.sin(angle), dy + sheet.lift * Math.cos(angle), z)
       const rotation = tilt.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), angle))
-      const w = size * (inspect ? 1.15 : focus ? (node.dataset.browse ? 1.05 : 1.13) : 1)
+      let w = size * (inspect ? 1.15 : focus ? (node.dataset.browse ? 1.05 : 1.13) : 1)
       const sheetDepth = Math.min(1, spacing / (thickness + 0.005))
+      if (!away && focus && node.dataset.touchFocus) {
+        // Bring this sheet above the finger and face it towards the camera.
+        // Keep the fan and the original touch slots stationary during a flick.
+        const zoom = touchPreview(width, height, pixels, width / 2 + anchor.x * height / unit(depth) + dx * pixels,
+          height * (.5 + offset) - pixels * .08)
+        const world = unit(pickupDepth) / height
+        pos.set((zoom.x - width / 2) * world, (height / 2 - zoom.y) * world, -pickupDepth)
+        rotation.identity()
+        w = zoom.size * world
+      }
       // Hover must not move its own hit target out from under the pointer.
       if (dense && !focus && !ghost && !away) {
         const rest = point(dx, dy, i * spacing - top)

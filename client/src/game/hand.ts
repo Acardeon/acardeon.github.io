@@ -30,10 +30,29 @@ export function touchRow<T extends { rect: Bounds; row?: number }>(slots: T[], s
 
 export function touchIntent<T extends { rect: Bounds }>(
   range: { row: T[]; middle: number }, x: number, y: number, lowestY: number,
+  anchor?: { x: number; y: number; lifting?: boolean },
 ) {
   // Keep the last preview on an upward flick, even when the next event is
   // already over the table. Small movements near the midpoint are finger jitter.
   if (y < range.middle && lowestY - y >= 7) return 'pickup'
+  if (anchor) {
+    // A diagonal lift can cross several narrow slots before it reaches
+    // the midpoint. Keep the preview until the finger comes back down.
+    const up = anchor.y - y
+    const across = Math.abs(anchor.x - x)
+    if (up > 0 && up >= across * .65) {
+      if (up >= 4) anchor.lifting = true
+      return
+    }
+    if (anchor.lifting && up > 3) return
+    anchor.lifting = false
+    if (across < 2) {
+      if (up < 0) anchor.y = y
+      return
+    }
+    anchor.x = x
+    anchor.y = y
+  }
   return range.row.find(({ rect }) => x >= rect.left && x <= rect.right)
 }
 

@@ -200,6 +200,11 @@ html:has(.game-main), body:has(.game-main) { overflow: hidden; overscroll-behavi
   .orientation-hint { display: flex; position: absolute; left: 50%; translate: -50% 0; bottom: max(0px, env(safe-area-inset-bottom)); font-size: 10px; margin: 0; white-space: nowrap; }
   .durak-main { padding-bottom: calc(15px + env(safe-area-inset-bottom)); }
 }
+.durak-main:not(.yard) .hand-card[data-touch-focus] { z-index: 7; }
+.durak-main:not(.yard) .hand-card[data-touch-focus] .card-art {
+  transform-origin: var(--origin) 100%; scale: 1.95; translate: 0 -46%; rotate: 0deg;
+  outline: 2px solid var(--gold); outline-offset: -2px; transition-duration: .08s;
+}
 @media (max-width: 760px) and (orientation: portrait), (max-width: 559px) {
   .game-workspace:has(> .chat--open) { display: block; }
   .game-workspace:has(> .chat--open) .game-core { display: none; }

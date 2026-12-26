@@ -51,7 +51,7 @@ export function ReactionAvatar({ player, gameId }: { player: Seat; gameId: strin
       document.body.append(sprite)
       flying.add(sprite)
       const prefs = useSettings.getState()
-      const animate = !reduced && prefs.animated
+      const animate = prefs.animated && (!reduced || !!button.current.closest(".yard"))
       const frames = animate ? [
         { transform: 'translate(' + x + 'px,' + y + 'px) rotate(-35deg) scale(.6)' },
         { transform: 'translate(' + x/2 + 'px,' + (y/2 - arc) + 'px) rotate(10deg) scale(1.35)', offset: .24 },

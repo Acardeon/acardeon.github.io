@@ -5,7 +5,7 @@ import {
   Cigarette,
   ThumbsUp,
   Beer,
-  Coffee,
+  Coffee, Wine, Martini,
   TrainFront,
   Box,
   Grid2X2,
@@ -14,11 +14,10 @@ import {
   Snowflake,
   Sun,
 } from 'lucide-react'
-import { useReducedMotion } from 'framer-motion'
-import { YARD_LOCATIONS, YARD_NAMES as yards, TEA_SIPS, MODEL_NAMES, MODELS, RANK_TEXT, RU_RANK_TEXT, type ModelId, type RoomView, type YardAction } from '../../../../shared/game.js'
+import { YARD_LOCATIONS, YARD_NAMES as yards, TEA_SIPS, VODKA_SHOTS, MODEL_NAMES, MODELS, RANK_TEXT, RU_RANK_TEXT, type ModelId, type RoomView, type YardAction } from '../../../../shared/game.js'
 import { useLive } from '../../stores/live.js'
 import { useSettings, type YardLocation } from '../../stores/settings.js'
-import { readGesture, request, subscribeGestures } from '../../services/realtime.js'
+import { readGesture, readTrain, request, subscribeGestures } from '../../services/realtime.js'
 import type { stage, StageState } from './stage.js'
 import { CardBack, CardFace, SuitMark } from '../CardFace.js'
 import { yardInputBlocked } from './keys.js'
@@ -153,25 +152,50 @@ function MiddleFinger() {
   )
 }
 
-const gestures = [
+const yardGestures = [
   { kind: 'like', label: 'Лайк', icon: ThumbsUp },
   { kind: 'smoke', label: 'Затяжка', icon: Cigarette },
   { kind: 'beer', label: 'Выпить пиво', icon: Beer },
   { kind: 'middle', label: 'Средний палец', icon: MiddleFinger },
 ] as const
 
+const trainGestures = [
+  ...yardGestures,
+  { kind: 'vodka', label: 'Выпить водку', icon: Wine },
+  { kind: 'toast', label: 'Чокнуться', icon: Martini },
+] as const
+
+function ToastInvite({ until, joined, join }: { until: number; joined: boolean; join: () => void }) {
+  const remaining = () => Math.ceil((until - Date.now() - useLive.getState().clockOffset) / 1000)
+  const [seconds, setSeconds] = useState(remaining)
+  useEffect(() => {
+    const id = window.setInterval(() => setSeconds(remaining()), 150)
+    return () => window.clearInterval(id)
+  }, [until])
+  if (seconds <= 0) return null
+  return <button className="toast-invite" type="button" disabled={joined} onClick={join}>
+    {joined ? 'Ждём остальных' : 'Чокнуться'} · {seconds} с
+  </button>
+}
+
 function GestureMenu({ self, train, perform, onOpen }: { self: string; train: boolean; perform: (kind: YardAction) => void; onOpen: () => void }) {
   const [open, setOpen] = useState(false)
   const keyboard = useSettings((s) => s.yardControls === 'free')
   const menu = useRef<HTMLDivElement>(null)
-  const sips = useSyncExternalStore(subscribeGestures, () => readGesture(self)?.teaSips ?? 0)
+  const gestures = train ? trainGestures : yardGestures
+  const mine = useSyncExternalStore(subscribeGestures, () => readGesture(self))
+  const state = useSyncExternalStore(subscribeGestures, readTrain)
+  const animated = useSettings(s => s.animated)
+  const sips = mine?.teaSips ?? 0
+  const left = state?.bottle ?? VODKA_SHOTS
+  const dry = !left && mine?.shotFull === false
   const empty = train && sips >= TEA_SIPS
   function toggle() {
     if (!open) onOpen()
     setOpen(!open)
   }
   function choose(kind: YardAction) {
-    if (kind === 'beer' && empty) return
+    if ((kind === 'beer' && empty) || (dry && (kind === 'vodka' || kind === 'toast'))) return
     setOpen(false)
     perform(kind)
   }
@@ -229,8 +253,11 @@ function GestureMenu({ self, train, perform, onOpen }: { self: string; train: bo
         {open ? <X /> : <Clapperboard />}
         {keyboard && <kbd>X</kbd>}
       </button>
+      {train && !open && animated && !dry && state?.toastUntil && <ToastInvite key={state.toastUntil}
+        until={state.toastUntil} joined={(mine?.kind === 'toast' && !mine.cancelled && (mine.vodka?.endAt ?? 0) >= state.toastUntil)}
+        join={() => choose('toast')} />}
       {open && (
-        <div role="group" aria-label="Выбрать анимацию" className="yard-gesture-list">
+        <div role="group" aria-label="Выбрать анимацию" className={'yard-gesture-list' + (train ? ' train-menu' : '')}>
           {gestures.map(({ kind, label, icon }, i) => {
             const tea = train && kind === 'beer'
             const Icon = tea ? Coffee : icon
@@ -240,7 +267,7 @@ function GestureMenu({ self, train, perform, onOpen }: { self: string; train: bo
               type="button"
               key={kind}
               aria-label={text}
-              disabled={tea && empty}
+              disabled={(tea && empty) || ((kind === 'vodka' || kind === 'toast') && dry)}
               aria-keyshortcuts={String(i + 1)}
               onClick={() => choose(kind)}
             >
@@ -250,6 +277,7 @@ function GestureMenu({ self, train, perform, onOpen }: { self: string; train: bo
             </button>
             )
           })}
+          {train && <small>В бутылке · {left}/{VODKA_SHOTS} <b>{mine?.shotFull === false ? 'Рюмка пуста' : 'Рюмка полна'}</b></small>}
         </div>
       )}
     </div>
@@ -270,7 +298,6 @@ export function YardCanvas({
   const canvas = useRef<HTMLCanvasElement>(null)
   const runtime = useRef<ReturnType<typeof stage> | null>(null)
   const prefs = useSettings()
-  const reduced = useReducedMotion()
   const game = room?.game ?? undefined
   const members = room?.members.filter((m) => m.seat === 'player') ?? []
   const lobby = room && !game ? members : undefined
@@ -292,7 +319,7 @@ export function YardCanvas({
     game,
     batch: useLive((s) => s.batch),
     connected: useLive((s) => s.connected),
-    animate: prefs.animated && !reduced,
+    animate: prefs.animated,
   }
   const latest = useRef(data)
   useLayoutEffect(() => {
@@ -442,6 +469,9 @@ export function YardCanvas({
                 perform={(kind) => runtime.current?.perform(kind)}
               />
             )}
+          {train && <button className="yard-visit" type="button" hidden onClick={() => runtime.current?.watchTea()}>
+            <Coffee size={16}/> <span>Проводница</span><span>К столу</span>
+          </button>}
           <div className="yard-view-tools">
             <button type="button" aria-label="Управление обзором" aria-expanded={help} onClick={() => setHelp(!help)}>
               <HelpCircle />
@@ -473,7 +503,8 @@ export function YardCanvas({
                   <span>V включает свободный взгляд. Esc или клик освобождает курсор.</span>
                 </>
               )}
-              <span>Выбирайте анимацию мышью или клавишами 1–4.</span>
+              <span>Выбирайте анимацию мышью или клавишами 1–{train ? 6 : 4}.</span>
+              {train && <span>5 — выпить, 6 — чокнуться. На общий тост есть 5 секунд. После рюмки камера сильнее качается минуту.</span>}
             </aside>
           )}
           <span className="yard-cursor-hint">Двигать камерой · Esc</span>

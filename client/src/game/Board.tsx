@@ -209,8 +209,8 @@ export function Board({ room, game, self, phone = false, results = false }: { ro
   const reduced = useReducedMotion()
   const batch = useLive(state => state.batch)
   useEffect(()=>{
-    if (batch && (!yard || reduced || !prefs.animated) && game.phase==='DEALING') seenDeal.add(batch)
-  }, [batch,yard,reduced,prefs.animated,game.phase])
+    if (batch && (!yard || !prefs.animated) && game.phase==='DEALING') seenDeal.add(batch)
+  }, [batch,yard,prefs.animated,game.phase])
 
   function moveCard(id: CardId, beforeOrAfter: CardId) {
     if (id === beforeOrAfter) return
@@ -382,7 +382,7 @@ export function Board({ room, game, self, phone = false, results = false }: { ro
             </div>
             <Piles game={game} />
             <div className={`table-center ${game.table.length ? 'table-center--cards' : ''}`}>
-              {game.phase === 'DEALING' ? game.proof && (!yard || reduced || !prefs.animated) && <TrumpProof proof={game.proof} playerId={game.attackerId} self={self} />
+              {game.phase === 'DEALING' ? game.proof && (!yard || !prefs.animated) && <TrumpProof proof={game.proof} playerId={game.attackerId} self={self} />
               : game.table.length ? <div className={`table-pairs pairs--${game.table.length + Number(canTransfer)}`} aria-label="Карты на столе">
                 {game.table.map(pair => <CardPairView key={pair.attack.id} pair={pair} selected={(drag.target ?? keys.active ?? activeTarget) === pair.attack.id}
                   challenge={game.legal.challenge && !busy && connected ? id => void special('game:challenge', id) : undefined}
@@ -460,7 +460,7 @@ export function Board({ room, game, self, phone = false, results = false }: { ro
               <div className="hand-scroll">
                 <div className="hand-fan">
                   {ordered.map((card, index) => <button type="button" key={card.id}
-                    data-hand-card={card.id} data-browse={keys.focus === card.id || undefined} className={`hand-card ${focus === card.id ? 'hand-card--focus' : ''} ${drag.id === card.id ? 'hand-card--gap' : ''} ${chosen.includes(card.id) ? 'hand-card--selected' : ''} ${prefs.hints ? covers.has(card.id) ? 'hand-card--legal hand-card--cover' : !pendingAttack && legal.has(card.id) ? 'hand-card--legal' : 'hand-card--dim' : ''}`}
+                    data-hand-card={card.id} data-touch-focus={drag.focus === card.id || undefined} data-browse={keys.focus === card.id || undefined} className={`hand-card ${focus === card.id ? 'hand-card--focus' : ''} ${drag.id === card.id ? 'hand-card--gap' : ''} ${chosen.includes(card.id) ? 'hand-card--selected' : ''} ${prefs.hints ? covers.has(card.id) ? 'hand-card--legal hand-card--cover' : !pendingAttack && legal.has(card.id) ? 'hand-card--legal' : 'hand-card--dim' : ''}`}
                     style={{ ...fanSlot(index, visible, focusIndex),
                       '--angle': Math.max(-9, Math.min(9, (index - (visible - 1) / 2) * 3)) + 'deg' } as CSSProperties}
                     aria-pressed={chosen.includes(card.id)} aria-label={cardName(card)}

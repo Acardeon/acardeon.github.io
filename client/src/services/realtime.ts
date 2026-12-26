@@ -1,6 +1,6 @@
 import { io } from 'socket.io-client'
 import type { Socket } from 'socket.io-client'
-import type { GestureInput, SeatGesture } from '../../../shared/game.js'
+import type { GestureInput, SeatGesture, TrainState } from '../../../shared/game.js'
 import type { HeadPose, SeatPose, ActionMeta, ClientCommands, ClientEvents, Command, Reply, ServerEvents, SessionBootstrap } from '../../../shared/protocol.js'
 import type { GameView } from '../../../shared/game.js'
 import { useLive } from '../stores/live.js'
@@ -100,6 +100,7 @@ socket.on('connect', () => {
 socket.on('disconnect', reason => {
   poses.clear()
   gestures.clear()
+  trainState = undefined
   useLive.setState({ connected: false, unavailable: true, latency: null, batch: null })
   if (reason === 'io server disconnect') scheduleConnect()
 })
@@ -179,7 +180,8 @@ function updateGame({ state, cues }: Parameters<ServerEvents['game:state']>[0], 
     ?? cues.find(cue => ['attack', 'throw', 'transfer', 'challenge', 'defend', 'taking'].includes(cue.kind))
   if (audible && state.game && isPlacement(audible)) {
     // Animated plays are sounded by the renderer at contact, not on receipt.
-    if (!useSettings.getState().animated || matchMedia('(prefers-reduced-motion: reduce)').matches) tableImpact(audible)
+    const prefs = useSettings.getState()
+    if (!prefs.animated || ((!prefs.yard || prefs.oled) && matchMedia('(prefers-reduced-motion: reduce)').matches)) tableImpact(audible)
   } else if (audible && state.game && (audible.kind === 'take' || audible.kind === 'discard')) tableImpact(audible)
   else if (audible) sound(audible.kind, state.settings.sound)
   if (key === 'role') sound('role', state.settings.sound)
@@ -193,13 +195,22 @@ function chatSound(message: ChatMessage) {
 }
 socket.on('error', ({ message }) => useLive.getState().report(message))
 
+let trainState: TrainState | undefined
+socket.on('yard:train', event => {
+  if (event.gameId === useLive.getState().room?.game?.id) trainState = event
+})
+export function readTrain() { return trainState }
 const gestures = new Map<string, SeatGesture>()
 socket.on('yard:gesture', event => {
   if (event.gameId === useLive.getState().room?.game?.id) gestures.set(event.sender, event)
 })
 export function subscribeGestures(changed: () => void) {
   socket.on('yard:gesture', changed)
-  return () => { socket.off('yard:gesture', changed) }
+  socket.on('yard:train', changed)
+  return () => {
+    socket.off('yard:gesture', changed)
+    socket.off('yard:train', changed)
+  }
 }
 export function readGesture(id: string) { return gestures.get(id) }
 export function sendGesture(event: GestureInput) {
@@ -216,6 +227,7 @@ useLive.subscribe((state, last) => {
   if (state.room?.game?.id !== last.room?.game?.id) {
     poses.clear()
     gestures.clear()
+    trainState = undefined
   }
   else if (state.room !== last.room) {
     for (const id of poses.keys()) if (!state.room?.members.some(m => m.id === id && m.online)) poses.delete(id)

@@ -538,11 +538,12 @@ function guideHand(wrist: Object3D, shoulder: Vector3, frame: Quaternion) {
   }
 }
 
-function localShoulder(width: number, distance: number, lean: number) {
+type ToastPose = { toastRise: number; contact: number; lift: number }
+function localShoulder(width: number, distance: number, lean: number, toast?: ToastPose) {
   // The right shoulder reaches towards the table. The left stays back
   // against the bench so the cards can be held close to the chest.
   const back = width > 0 ? 0.081 : 0.146
-  return new Vector3(width + 0.122 * lean, 0.94 - 0.16 * lean, distance + back - 0.042 * lean)
+  return new Vector3(width + 0.122 * lean, 0.94 - 0.16 * lean + 0.295 * (toast?.toastRise ?? 0), distance + back - 0.042 * lean - 0.32 * (toast?.contact ?? 0))
 }
 
 export interface Angles {
@@ -566,6 +567,10 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
   neck.position.set(0, p.height - 0.096, 0.019)
   head.position.set(0, 0.096, 0.006)
   pelvis.add(lower(m, p, lite))
+  const belt = new Blocks()
+  belt.box(0, .5, 0, .297, 1, .201, p.pants)
+  const waistcoat = belt.mesh('Waist')
+  pelvis.add(waistcoat)
   chest.add(torso(m, p, lite))
   const right = rightHand(id)
   const arms = leftRight.map((side) => {
@@ -644,13 +649,45 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
     aside = 0,
     smoking = 0,
     drink = 0,
-    anger = 0
+    anger = 0,
+    stand = 0,
+    stretch?: Vector3,
+    toast?: ToastPose
   ) {
-    const y = (clamp(Math.abs(bodyYaw) - 30, 0, 75) / 3) * Math.sign(bodyYaw) * (1 - 0.8 * lean - 0.6 * drink)
+    const turning = clamp(Math.abs(bodyYaw) - 30, 0, 75) * Math.sign(bodyYaw) / 3
+    const y = turning * (1 - 0.8 * lean - 0.6 * drink) * (1 - (toast?.lift ?? 0))
     const breath = Math.sin(t * 1.62 + m) * 0.003
     // Pivot around the seated waist. Neck and shoulders share the same transform.
     chest.rotation.set(0.1 * lean, -y * rad, 0.245 * lean, 'YXZ')
     chest.position.set(0.106 * lean, breath - 0.124 * lean, -0.052 * lean)
+    // On the diagonal benches leave room for the front corner of the jacket.
+    const back = restDepth ? 0.062 : 0
+    chest.position.z -= back
+    const lift = toast?.toastRise ?? 0
+    const forward = toast?.contact ?? 0
+    waistcoat.visible = !!stretch || lift > 0
+    if (lift) {
+      // Unweight the hips first. Bend under the upper bunk, then move the
+      // waist over the table only when the jacket has cleared the edge.
+      const bend = 0.242 * lift + 0.353 * forward
+      chest.rotation.set(bend, -y * rad * (1 - lift), 0, 'YXZ')
+      chest.position.y += 0.38 * lift + 0.54 * (1 - Math.cos(bend))
+      chest.position.z += 0.174 * forward - 0.54 * Math.sin(bend)
+    } else if (stretch) {
+      const turn = clamp(Math.atan2(stretch.x, stretch.z), -1.42, 1.42) * step(0, 0.52, stretch.length())
+      const reach = clamp(Math.hypot(stretch.x, stretch.z) - 0.48, 0, 0.4)
+      chest.rotation.set(0.41 * reach, turn * 0.63, -0.32 * stretch.x, 'YXZ')
+      const waist = new Vector3(0, 0.554, 0)
+      chest.position.add(waist.clone().sub(waist.applyQuaternion(chest.quaternion)))
+      chest.position.y += 0.16 * stand
+      chest.position.z += reach * 0.64
+      chest.position.x += 0.093 * stretch.x
+    }
+    if (waistcoat.visible) {
+      const hips = new Vector3(0, 0.49, -back)
+      const torso = new Vector3(0, 0.635, 0).applyQuaternion(chest.quaternion).add(chest.position)
+      segment(waistcoat, hips, torso)
+    }
     // Meet the cigarette halfway. The neck turns less than the eyes when
     // looking over a shoulder, keeping the right arm in front of the coat.
     smoking = Math.min(1, smoking * 1.5)
@@ -695,7 +732,8 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
         fan.quaternion.multiply(fanRest)
         hand.x += 0.2 * Math.sin(yaw) + 0.094 * aside
         hand.y += Math.max(-0.027, 0.113 * Math.sin(pitch)) - 0.032 * aside + 0.042 * lean
-        hand.z -= 0.051 * (1 - Math.cos(yaw))
+        hand.y += 0.25 * lift
+        hand.z += 0.189 * forward - 0.051 * (1 - Math.cos(yaw))
         arm.wrist.rotation.set(-0.53, -side * 0.56, -0.72)
         arm.fingers.rotation.x = 0.76 + Math.sin(t * 2.35 + j) * 0.04
         connect(arm, shoulder, hand, side)
@@ -967,7 +1005,7 @@ export function restingRightArm(id: ModelId, lite: boolean, distance = 0.9, rest
     elbow = new Vector3()
   const relaxed = new Quaternion().setFromAxisAngle(up, restDepth ? -0.22 : 0.34)
   let active = false
-  function pose(motion?: WristPose, lean = 0) {
+  function pose(motion?: WristPose, lean = 0, toast?: ToastPose) {
     if (!motion && !active) return
     active = !!motion
     const a = motion?.reach ?? 0
@@ -983,7 +1021,7 @@ export function restingRightArm(id: ModelId, lite: boolean, distance = 0.9, rest
     }
     bend(motion)
     shadow.visible = a < 0.01
-    const shoulder = localShoulder(width, distance, lean)
+    const shoulder = localShoulder(width, distance, lean, toast)
     if (motion?.gesture === 'like' || motion?.gesture === 'middle') guideHand(wrist, shoulder, initial)
     const cuff = new Vector3(0, 0.038, 0.033)
       .multiplyScalar(wrist.scale.x)
@@ -1025,16 +1063,18 @@ export function seatedBody(id: ModelId, lite: boolean, distance: number) {
   segment(left.lower, relaxed, left.wrist.position)
   root.add(left.upper, left.lower, left.wrist, right)
   chest.rotation.x = -0.19
-  function leftElbow(wrist: Vector3, lean: number) {
-    return armElbow(localShoulder(-p.shoulder, distance, lean), wrist, 1, initial)
+  function leftElbow(wrist: Vector3, lean: number, toast?: ToastPose) {
+    return armElbow(localShoulder(-p.shoulder, distance, lean, toast), wrist, 1, initial)
   }
-  function pose(breath: number, l: Vector3 | undefined, r: Vector3, lean = 0) {
+  function pose(breath: number, l: Vector3 | undefined, r: Vector3, lean = 0, toast?: ToastPose) {
     chest.position.set(0.106 * lean, breath + 0.028 - 0.124 * lean, 0.123 - lean * 0.052)
+    chest.position.y += 0.295 * (toast?.toastRise ?? 0)
+    chest.position.z += 0.22 * (toast?.contact ?? 0)
     chest.rotation.z = 0.245 * lean
-    const shoulder = localShoulder(p.shoulder, distance, lean)
+    const shoulder = localShoulder(p.shoulder, distance, lean, toast)
     shoulder.y += breath
     segment(right, shoulder, r)
-    const other = localShoulder(-p.shoulder, distance, lean)
+    const other = localShoulder(-p.shoulder, distance, lean, toast)
     other.y += breath
     left.lower.visible = left.wrist.visible = !l
     segment(left.upper, other, l ?? relaxed)

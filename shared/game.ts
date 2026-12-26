@@ -127,11 +127,47 @@ export type Phase =
   | 'ROUND_RESOLUTION' | 'DRAWING' | 'PAUSED' | 'FINISHED'
 export type LivePhase = 'DEALING' | 'ATTACK' | 'DEFENSE' | 'TAKING' | 'ROUND_RESOLUTION'
 // Gestures run on the room clock, regardless of each viewer's card speed.
-export const GESTURE_MS = { smoke: 4600, like: 4800, beer: 5400, middle: 3600 } as const
+export const VODKA_SHOTS = 20
+export const VODKA_POUR_MS = 3000
+export const VODKA_SWALLOW_MS = 1700
+export const VODKA_SHAKE_MS = 60000
+export const TOAST_WAIT_MS = 5000
+export const TOAST_CLINK_MS = 1000
+export const TOAST_LOWER_MS = 600
+// The two shot gestures additionally carry an absolute schedule. GESTURE_MS
+// gives their shortest duration, without waiting to pour or sharing a toast.
+export const GESTURE_MS = {
+  smoke: 4600, like: 4800, beer: 5400, middle: 3600,
+  vodka: 3000, toast: TOAST_WAIT_MS + TOAST_LOWER_MS,
+} as const
 export const PUFFS_PER_CIGARETTE = 6
 export const TEA_SIPS = 4
 export const TEA_SWALLOW = 0.53
 export const TEA_IMPACT = 0.856
+export const TEA_WAIT_MS = 10000
+export const TEA_ENTER_MS = 2800
+export const TEA_SWAP_MS = 4100
+export const TEA_LEAVE_MS = 2800
+export interface TeaService {
+  started: number
+  players: string[]
+}
+export interface TrainState {
+  gameId: string
+  /** Shots available to pour, excluding those already promised. */
+  bottle: number
+  toastUntil?: number
+  service?: TeaService
+}
+export interface VodkaSchedule {
+  /** All timestamps are in server milliseconds. An omitted pour means the glass was already full. */
+  pourAt?: number
+  raiseAt: number
+  clinkAt?: number
+  /** A solo toast returns the shot without a drink. */
+  drinkAt?: number
+  endAt: number
+}
 export type YardAction = keyof typeof GESTURE_MS
 export interface GestureInput { gameId: string; kind: YardAction; yaw: number; pitch: number }
 export interface SeatGesture extends GestureInput {
@@ -140,6 +176,10 @@ export interface SeatGesture extends GestureInput {
   puffs: number
   /** Includes the sip in progress. Only the server allocates sips. */
   teaSips?: number
+  /** State at the end of the gesture. Glasses start full. */
+  shotFull?: boolean
+  shakeUntil?: number
+  vodka?: VodkaSchedule
   /** Finished cigarettes before the current one, counted by the server. */
   butts?: number
   cancelled?: true

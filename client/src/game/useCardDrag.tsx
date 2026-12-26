@@ -18,7 +18,7 @@ interface Pickup {
   downY: number
   grabX: number
   grabY: number
-  touch?: { row: Slot[]; middle: number; lowestY: number; started: number }
+  touch?: { row: Slot[]; middle: number; lowestY: number; started: number; anchor: { x: number; y: number } }
   held: boolean
   hand?: DOMRect[]
   lifted?: boolean
@@ -33,13 +33,14 @@ export function useCardDrag(game: GameView, waiting: boolean, connected: boolean
   chosenTarget: CardId | null, move: (card: CardId, other: CardId) => void, play: (ids: CardId[], cover?: CardId) => Promise<boolean>,
   transfer: (card: CardId) => Promise<boolean>) {
   const drag = useRef<Pickup | null>(null)
+  const raised = useRef<Slot | null>(null)
   const element = useRef<HTMLDivElement>(null)
   const suppressClick = useRef(false)
   const [focus, setFocus] = useState<CardId | null>(null)
   const [ghost, setGhost] = useState<Ghost | null>(null)
   const reduce = useReducedMotion()
   const prefs = useSettings()
-  const canAnimate = prefs.animated && !reduce
+  const canAnimate = prefs.animated && ((prefs.yard && !prefs.oled) || !reduce)
   const id = ghost?.pickup.slot.card.id
 
   useEffect(() => {
@@ -58,9 +59,11 @@ export function useCardDrag(game: GameView, waiting: boolean, connected: boolean
     }
     function onKey(event: KeyboardEvent) { if (event.key === 'Escape') cancel() }
     window.addEventListener('blur', cancel)
+    window.addEventListener('resize', cancel)
     window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('blur', cancel)
+      window.removeEventListener('resize', cancel)
       window.removeEventListener('keydown', onKey)
     }
   }, [])
@@ -98,25 +101,29 @@ export function useCardDrag(game: GameView, waiting: boolean, connected: boolean
     if (drag.current || ghost || !event.isPrimary) { suppressClick.current = true; return }
     suppressClick.current = false
     if (waiting || event.button !== 0) return
-    const rect = event.currentTarget.getBoundingClientRect()
     const touch = event.pointerType === 'touch'
     // Snapshot the hit regions before the fan expands. Sliding over an expanding
     // neighbour must not switch the focus back and forth under a stationary finger.
     const projected = event.currentTarget.closest('.yard') ? projectedFace.get(event.currentTarget) : undefined
-    const row = projected ? Number(event.currentTarget.style.getPropertyValue('--row')) : undefined
     const buttons = event.currentTarget.parentElement!.querySelectorAll<HTMLElement>('[data-hand-card]')
-    const slots = touch ? Array.from(buttons,
-      el => ({
+    const slots = touch ? Array.from(buttons, el => {
+      // Re-grabbing a preview should use its original dimensions, not
+      // treat the whole enlarged face as a slot in the next swipe.
+      if (el.dataset.touchFocus && raised.current && raised.current.card.id === el.dataset.handCard) return raised.current
+      return {
         card: game.hand.find(c => c.id === el.dataset.handCard)!, rect: el.getBoundingClientRect(),
         row: projected ? Number(el.style.getPropertyValue('--row')) : undefined,
         face: projected && projectedFace.get(el),
-      })) : []
+      }
+    }) : []
+    const slot = slots.find(s => s.card.id === card.id) ?? { card, rect: event.currentTarget.getBoundingClientRect(), face: projected }
+    const { rect } = slot
     const x = event.clientX, y = event.clientY
     const p: Pickup = {
-      pointer: event.pointerId, slot: { card, rect, face: projected }, x, y, downX: x, downY: y,
+      pointer: event.pointerId, slot, x, y, downX: x, downY: y,
       grabX: x - rect.left, grabY: y - rect.top, held: false,
       hand: event.pointerType === 'mouse' ? Array.from(buttons, el => el.getBoundingClientRect()) : undefined,
-      touch: touch ? { ...touchRow(slots, rect, row), lowestY: y, started: event.timeStamp } : undefined,
+      touch: touch ? { ...touchRow(slots, rect, slot.row), lowestY: y, started: event.timeStamp, anchor: { x, y } } : undefined,
     }
     drag.current = p
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -133,9 +140,9 @@ export function useCardDrag(game: GameView, waiting: boolean, connected: boolean
       if (p.touch) {
         p.touch.lowestY = Math.max(p.touch.lowestY, p.y)
         if (distance > 7 || event.timeStamp - p.touch.started > 300) suppressClick.current = true
-        const hit = touchIntent(p.touch, p.x, p.y, p.touch.lowestY)
+        const hit = touchIntent(p.touch, p.x, p.y, p.touch.lowestY, p.touch.anchor)
         if (hit !== 'pickup') {
-          if (hit && hit.card.id !== p.slot.card.id) {
+          if (!releasing && hit && hit.card.id !== p.slot.card.id) {
             suppressClick.current = true
             p.slot = hit
             setFocus(hit.card.id)
@@ -161,7 +168,12 @@ export function useCardDrag(game: GameView, waiting: boolean, connected: boolean
       suppressClick.current = true
     }
     if (p.hand && p.downY - p.y > Math.max(16, p.slot.rect.height * .25)) p.lifted = true
-    const node = !waiting && (releasing || game.legal.take) ? document.elementFromPoint(p.x, p.y) : null
+    let node = !waiting && (releasing || game.legal.take) ? document.elementFromPoint(p.x, p.y) : null
+    // A single fast flick can finish before the next 3D frame retracts
+    // the enlarged card. Hit-test the actual table underneath it.
+    if (p.touch && node?.closest('[data-touch-focus]')) {
+      node = document.elementsFromPoint(p.x, p.y).find(el => !el.closest('[data-touch-focus]')) ?? null
+    }
     const area = node?.closest('[data-table-drop]')
     const onTable = area && tabletop.get(area)
     const table = onTable && !node?.closest('.table-card,[data-transfer-slot]') && !onTable(p.x,p.y) ? null : area
@@ -201,6 +213,7 @@ export function useCardDrag(game: GameView, waiting: boolean, connected: boolean
     if (cancel) suppressClick.current = true
     drag.current = null
     if(!p.held && !cancel && p.touch && prefs.yard && suppressClick.current) {
+      raised.current = p.slot
       setFocus(p.slot.card.id)
       return
     }
