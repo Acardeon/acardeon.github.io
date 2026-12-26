@@ -16,7 +16,8 @@ import {
 import {
   TOAST_CLINK_MS,
   TOAST_LOWER_MS,
-  VODKA_POUR_MS,
+  TOAST_RAISE_MS,
+  pourProgress,
   VODKA_SHAKE_MS,
   VODKA_SHOTS,
   VODKA_SWALLOW_MS,
@@ -24,6 +25,7 @@ import {
 } from '../../../../shared/game.js'
 import { clamp } from './mesh.js'
 import { step, type WristPose } from './throw.js'
+import { shotLiquid } from './liquid.js'
 import { vodkaBottle } from './vodkaBottle.js'
 
 const up = new Vector3(0, 1, 0)
@@ -40,12 +42,22 @@ export function shakeFactor(event: SeatGesture | undefined, now: number) {
 
 // Waiting for another pour or an answer to a toast can extend a gesture.
 // All phases use server time so extending the wait never rewinds the wrist.
+function pourPhase(v: NonNullable<SeatGesture['vodka']>, now: number) {
+  if (v.pourAt === undefined) return v.refill ? 0 : 1
+  return pourProgress(now - v.pourAt, v.helperId)
+}
+
 export function shotFrame(event: SeatGesture | undefined, now: number, enabled: boolean) {
   const v = event?.vodka
   if (!v || !enabled || event?.cancelled || now >= v.endAt) return
-  const pour = v.pourAt === undefined ? 1 : clamp((now - v.pourAt) / VODKA_POUR_MS, 0, 1)
+  const pour = pourPhase(v, now)
   const rise = pulse(pour, 0, 0.23, 0.79, 1)
-  const lift = step(260, 800, now - v.raiseAt) * step(160, TOAST_LOWER_MS, v.endAt - now)
+  // A member of the toast can free a hand to pass the bottle, then
+  // pick up the same full glass again. Don't drive that wrist in between.
+  const resumed = v.resumeAt !== undefined && now >= v.resumeAt
+  const raised = (resumed ? v.resumeAt : v.raiseAt) ?? Infinity
+  const lowered = !resumed && v.lowerAt !== undefined ? v.lowerAt + TOAST_LOWER_MS : v.endAt
+  const lift = step(260, TOAST_RAISE_MS, now - raised) * step(160, TOAST_LOWER_MS, lowered - now)
   // Start only once the join window has closed. A late participant can
   // still extend the deadline until then. Stand before reaching over the edge.
   const clink = v.clinkAt === undefined ? -1 : (now - v.clinkAt) / TOAST_CLINK_MS
@@ -53,10 +65,10 @@ export function shotFrame(event: SeatGesture | undefined, now: number, enabled: 
   const contact = pulse(clink, 0.16, 0.49, 0.56, 0.93)
   const drink = v.drinkAt === undefined ? -Infinity : now - v.drinkAt
   const lips = pulse(drink, 790, 1310, 2040, 2380)
-  const tilt = pulse(drink, 1180, 1780, 1930, 2210)
-  const fill = step(0.425, 0.624, pour) * (1 - step(VODKA_SWALLOW_MS - 300, VODKA_SWALLOW_MS + 85, drink))
-  const grip = step(95, 250, now - v.raiseAt) * step(0, 175, v.endAt - now)
-  const reach = step(0, 245, now - v.raiseAt) * step(0, 158, v.endAt - now)
+  const tilt = pulse(drink, 1295, 2090, 2110, 2280)
+  const fill = step(0.425, 0.624, pour) * (1 - step(VODKA_SWALLOW_MS - 405, VODKA_SWALLOW_MS + 405, drink))
+  const grip = step(95, 250, now - raised) * step(0, 175, lowered - now)
+  const reach = step(0, 245, now - raised) * step(0, 158, lowered - now)
   return { pour, rise, lift, toastRise, contact, lips, tilt, fill, grip, reach }
 }
 type Shot = NonNullable<ReturnType<typeof shotFrame>>
@@ -118,12 +130,7 @@ export function shotGlass(parent: Group, home: Vector3, lite: boolean) {
     ring.position.y = y
     glass.add(ring)
   }
-  const liquid = new Mesh(
-    new CylinderGeometry(0.027, 0.023, 0.058, n),
-    new MeshPhongMaterial({ color: 0xbadcef, opacity: 0.54, transparent: true, depthWrite: false, shininess: 81 })
-  )
-  liquid.name = 'Vodka'
-  glass.add(liquid)
+  const setLiquid = shotLiquid(glass, lite)
   const shadow = new Mesh(
     new CylinderGeometry(0.034, 0.034, 0.0003, n),
     new MeshBasicMaterial({ color: 0x100c09, opacity: 0.43, transparent: true, depthWrite: false })
@@ -139,13 +146,13 @@ export function shotGlass(parent: Group, home: Vector3, lite: boolean) {
     camera?: PerspectiveCamera
   ) {
     const fill = f?.fill ?? (event?.shotFull === false ? 0 : 1)
-    liquid.visible = fill > 0
-    liquid.scale.y = Math.max(0.001, fill)
-    liquid.position.y = -0.067 + 0.029 * fill
     glass.position.copy(home)
     glass.quaternion.identity()
     shadow.visible = !f?.lift
-    if (!f || f.pour < 1) return
+    if (!f?.reach || f.pour < 1) {
+      setLiquid(fill)
+      return
+    }
     const { lift, lips, tilt } = f
     const target = new Vector3(-0.153, 1.091 + 0.128 * f.toastRise, 0.474)
     if (f.contact) target.lerp(parent.worldToLocal(contact.clone()), f.contact)
@@ -163,6 +170,7 @@ export function shotGlass(parent: Group, home: Vector3, lite: boolean) {
     const rim = new Vector3(0, 0, 0.03).applyQuaternion(rotation).add(mouth)
     glass.position.lerp(target, lift).lerp(rim, lips)
     glass.position.y += 0.035 * Math.sin(lift * Math.PI) + 0.022 * Math.sin(lips * Math.PI)
+    setLiquid(fill)
     const hold = new Vector3(0, -0.042, 0).applyQuaternion(rotation).add(glass.position)
     return gripPose(hold, rotation, f.reach, f.grip)
   }
@@ -181,12 +189,12 @@ export function drinks(scene: Scene, lite: boolean, seats: Place[]) {
   scene.add(bottle.root, stream)
   const wrists = new Map<number, WristPose>()
   const homes = seats.map((s) => s.root.localToWorld(s.shot!.home.clone()))
-  function pour(i: number, t: number) {
+  function pour(i: number, t: number, helper: number) {
     const seat = seats[i].root
     const target = homes[i]
     // A window passenger passes the bottle across the long table for
     // someone on the aisle. Both wrists meet at the same transfer point.
-    const aisle = seat.position.x > 0
+    const aisle = helper >= 0
     const side = Math.sign(seat.position.z)
     const pass = aisle ? pulse(t, 0.088, 0.239, 0.802, 0.942) : 0
     const lift = pulse(t, aisle ? 0.237 : 0.19, 0.418, 0.64, 0.805)
@@ -220,7 +228,6 @@ export function drinks(scene: Scene, lite: boolean, seats: Place[]) {
     const a = aisle ? 0.23 : 0.18
     hold(i, pulse(t, 0, a, 0.805, 1), pulse(t, a - 0.074, a, 0.81, 0.9), 0.214)
     if (aisle) {
-      const helper = seats.findIndex((s) => s.root.position.x < 0 && s.root.position.z * side > 0)
       hold(
         helper,
         pulse(t, 0, 0.085, 0.244, 0.33) + pulse(t, 0.724, 0.803, 0.949, 1),
@@ -247,11 +254,16 @@ export function drinks(scene: Scene, lite: boolean, seats: Place[]) {
         const e = read(id),
           v = e?.vodka
         if (!v || e?.cancelled || now >= v.endAt) return
-        if (v.pourAt !== undefined && now < v.raiseAt) {
-          const t = (now - v.pourAt) / VODKA_POUR_MS
-          remaining += 1 - step(0.425, 0.624, t)
-          if (t >= 0 && t < 1) pour(i, t)
-        }
+        // The server reserves each shot once. Visually it leaves the
+        // bottle only as the stream reaches the glass, including in a queue.
+        const t = pourPhase(v, now)
+        remaining += 1 - step(0.425, 0.624, t)
+        if (t > 0 && t < 1)
+          pour(
+            i,
+            t,
+            players.findIndex((p) => p.id === v.helperId)
+          )
         if (v.clinkAt !== undefined && now >= v.clinkAt && now < v.clinkAt + TOAST_CLINK_MS) {
           clinking.push(i)
           clink = v.clinkAt

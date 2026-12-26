@@ -165,17 +165,25 @@ const trainGestures = [
   { kind: 'toast', label: 'Чокнуться', icon: Martini },
 ] as const
 
-function ToastInvite({ until, joined, join }: { until: number; joined: boolean; join: () => void }) {
-  const remaining = () => Math.ceil((until - Date.now() - useLive.getState().clockOffset) / 1000)
-  const [seconds, setSeconds] = useState(remaining)
+// The server opens the invitation only after the host has finished pouring
+// and raised the glass. Reconnecting guests see the same remaining seconds.
+function useToastSeconds(from?: number, until?: number) {
+  const offset = useLive(s => s.clockOffset)
+  const [seconds, setSeconds] = useState(0)
   useEffect(() => {
-    const id = window.setInterval(() => setSeconds(remaining()), 150)
-    return () => window.clearInterval(id)
-  }, [until])
-  if (seconds <= 0) return null
-  return <button className="toast-invite" type="button" disabled={joined} onClick={join}>
-    {joined ? 'Ждём остальных' : 'Чокнуться'} · {seconds} с
-  </button>
+    let timer: number | undefined
+    const tick = () => {
+      const now = Date.now() + offset
+      if (from === undefined || until === undefined || now >= until) return setSeconds(0)
+      const remaining = now < from ? 0 : Math.ceil((until - now) / 1000)
+      setSeconds(remaining)
+      const next = remaining ? until - (remaining - 1) * 1000 : from
+      timer = window.setTimeout(tick, next - now)
+    }
+    tick()
+    return () => window.clearTimeout(timer)
+  }, [from, until, offset])
+  return seconds
 }
 
 function GestureMenu({ self, train, perform, onOpen }: { self: string; train: boolean; perform: (kind: YardAction) => void; onOpen: () => void }) {
@@ -190,12 +198,21 @@ function GestureMenu({ self, train, perform, onOpen }: { self: string; train: bo
   const left = state?.bottle ?? VODKA_SHOTS
   const dry = !left && mine?.shotFull === false
   const empty = train && sips >= TEA_SIPS
+  const seconds = useToastSeconds(state?.toastFrom, state?.toastUntil)
+  const joined = state?.toastHost === self || (mine?.kind === 'toast' && !mine.cancelled &&
+    state?.toastFrom !== undefined && mine.started >= state.toastFrom)
+  function disabled(kind: YardAction) {
+    if (kind === 'beer') return empty
+    if (kind === 'vodka') return dry
+    if (kind === 'toast') return dry || (!!state?.toastHost && (joined || !seconds))
+    return false
+  }
   function toggle() {
     if (!open) onOpen()
     setOpen(!open)
   }
   function choose(kind: YardAction) {
-    if ((kind === 'beer' && empty) || (dry && (kind === 'vodka' || kind === 'toast'))) return
+    if (disabled(kind)) return
     setOpen(false)
     perform(kind)
   }
@@ -240,47 +257,56 @@ function GestureMenu({ self, train, perform, onOpen }: { self: string; train: bo
     }
   })
   return (
-    <div ref={menu} className="yard-gestures">
-      <button
-        className="yard-gesture-toggle"
-        type="button"
-        aria-expanded={open}
-        aria-label="Анимации"
-        title={keyboard ? 'Анимации · X' : 'Анимации'}
-        aria-keyshortcuts={keyboard ? 'X' : undefined}
-        onClick={toggle}
-      >
-        {open ? <X /> : <Clapperboard />}
-        {keyboard && <kbd>X</kbd>}
-      </button>
-      {train && !open && animated && !dry && state?.toastUntil && <ToastInvite key={state.toastUntil}
-        until={state.toastUntil} joined={(mine?.kind === 'toast' && !mine.cancelled && (mine.vodka?.endAt ?? 0) >= state.toastUntil)}
-        join={() => choose('toast')} />}
-      {open && (
-        <div role="group" aria-label="Выбрать анимацию" className={'yard-gesture-list' + (train ? ' train-menu' : '')}>
-          {gestures.map(({ kind, label, icon }, i) => {
-            const tea = train && kind === 'beer'
-            const Icon = tea ? Coffee : icon
-            const text = tea ? (empty ? 'Чай закончился' : 'Выпить чай') : label
-            return (
-            <button
-              type="button"
-              key={kind}
-              aria-label={text}
-              disabled={(tea && empty) || ((kind === 'vodka' || kind === 'toast') && dry)}
-              aria-keyshortcuts={String(i + 1)}
-              onClick={() => choose(kind)}
-            >
-              <Icon />
-              <kbd>{i + 1}</kbd>
-              <span>{text}{tea && !empty && ` · ${TEA_SIPS - sips}/${TEA_SIPS}`}</span>
-            </button>
-            )
-          })}
-          {train && <small>В бутылке · {left}/{VODKA_SHOTS} <b>{mine?.shotFull === false ? 'Рюмка пуста' : 'Рюмка полна'}</b></small>}
-        </div>
+    <>
+      {train && !open && animated && state?.toastHost && seconds > 0 && (
+        joined ? <div className="toast-waiting" role="status">Ждём остальных · {seconds} с</div> :
+        !dry && <button className="toast-invite" type="button" aria-label="Чокнуться" onClick={() => choose('toast')}>
+          <Martini aria-hidden="true" /> Чокнуться <b>{seconds} с</b>
+        </button>
       )}
-    </div>
+      <div ref={menu} className="yard-gestures">
+        <button
+          className="yard-gesture-toggle"
+          type="button"
+          aria-expanded={open}
+          aria-label="Анимации"
+          title={keyboard ? 'Анимации · X' : 'Анимации'}
+          aria-keyshortcuts={keyboard ? 'X' : undefined}
+          onClick={toggle}
+        >
+          {open ? <X /> : <Clapperboard />}
+          {keyboard && <kbd>X</kbd>}
+        </button>
+        {open && (
+          <div role="group" aria-label="Выбрать анимацию" className={'yard-gesture-list' + (train ? ' train-menu' : '')}>
+            {gestures.map(({ kind, label, icon }, i) => {
+              const tea = train && kind === 'beer'
+              const Icon = tea ? Coffee : icon
+              const text = tea ? (empty ? 'Чай закончился' : 'Выпить чай') : label
+              return (
+                <button
+                  type="button"
+                  key={kind}
+                  aria-label={text}
+                  disabled={disabled(kind)}
+                  aria-keyshortcuts={String(i + 1)}
+                  onClick={() => choose(kind)}
+                >
+                  <Icon />
+                  <kbd>{i + 1}</kbd>
+                  <span>
+                    {text}
+                    {tea && !empty && ` · ${TEA_SIPS - sips}/${TEA_SIPS}`}
+                    {kind === 'toast' && seconds > 0 && ` · ${seconds} с`}
+                  </span>
+                </button>
+              )
+            })}
+            {train && <small>В бутылке · {left}/{VODKA_SHOTS} <b>{mine?.shotFull === false ? 'Рюмка пуста' : 'Рюмка полна'}</b></small>}
+          </div>
+        )}
+      </div>
+    </>
   )
 }
 

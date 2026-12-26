@@ -1304,56 +1304,101 @@
 }
 .app-shell:not(.app-shell--still) .yard-gesture-list { animation: yard-open .16s ease-out; }
 @keyframes yard-open { from { opacity: 0; transform: scale(.64); } }
-.yard-gestures .train-menu {
-  inset: auto 0 calc(100% + 10px) auto;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  width: min(335px, 100vw - 2 * var(--dial-right));
-  gap: 6px;
-  padding: 9px;
-  border: 1px solid #e5bf796b;
-  border-radius: 17px;
-  background: #102122f5;
-  box-shadow: 0 6px 26px #01131487;
-  pointer-events: auto;
-}
-.train-menu::before { display: none; }
-.yard-gestures .train-menu button {
-  position: relative;
-  inset: auto;
-  display: flex;
-  gap: 7px;
-  padding: 5px 8px;
-  width: auto;
-  height: clamp(40px, 7vh, 52px);
-  text-align: left;
-  border: 1px solid #ffdc9538;
-  border-radius: 10px;
-  background: #294041;
-  box-shadow: none;
-}
-.yard-gestures .train-menu button svg { width: 20px; height: 20px; flex-shrink: 0; }
-.yard-gestures .train-menu button span {
-  position: static;
+/* Six gestures at 18° intervals, with the longer labels inside the arc. */
+.yard-gestures .train-menu { --radius: clamp(230px, 30dvh, 256px); }
+.yard-gestures .train-menu button:nth-child(2) { bottom: calc(var(--radius) * .9511); right: calc(var(--radius) * .309); }
+.yard-gestures .train-menu button:nth-child(3) { bottom: calc(var(--radius) * .809); right: calc(var(--radius) * .5878); }
+.yard-gestures .train-menu button:nth-child(4) { bottom: calc(var(--radius) * .5878); right: calc(var(--radius) * .809); }
+.yard-gestures .train-menu button:nth-child(5) { bottom: calc(var(--radius) * .309); right: calc(var(--radius) * .9511); }
+.yard-gestures .train-menu button:nth-child(6) { right: var(--radius); }
+.train-menu button:nth-child(-n+2) span { left: 50%; translate: -50% 0; }
+.yard-gestures .train-menu button:nth-child(3) span {
+  top: calc(100% + 2px);
+  right: auto;
+  left: 6px;
   translate: none;
-  padding: 0;
-  white-space: normal;
-  background: none;
-  color: inherit;
 }
-.yard-gestures .train-menu kbd { font-size: 10px; right: 0; top: 0; min-width: 13px; padding: 1px; }
-.train-menu small { grid-column: 1 / -1; color: #efe3cd; display: flex; justify-content: space-between; padding: 3px 4px; font-size: 12px; }
-.train-menu small b { color: #ffda95; }
-.yard-gestures .toast-invite {
+.train-menu button:nth-child(n+4) span { top: 50%; left: calc(100% + 6px); translate: 0 -50%; }
+.train-menu button:nth-child(4) span { top: calc(50% + 15px); }
+.train-menu small {
+  position: absolute;
+  right: calc(var(--radius) * .5878 + var(--dial) + 10px);
+  bottom: var(--radius);
+  display: grid;
+  align-content: center;
+  gap: 2px;
   width: max-content;
-  height: 36px;
-  bottom: calc(100% + 9px);
-  padding: 0 12px;
-  border-radius: 20px;
-  font-size: 13px;
-  font-weight: bold;
+  min-height: var(--dial);
+  padding: 4px 10px;
+  border: 1px solid #fbd99485;
+  border-radius: 12px;
+  color: #fff4d8;
+  background: #122125f2;
+  font: 600 12px var(--sans);
+  font-variant-numeric: tabular-nums;
 }
-.yard .game-workspace:has(.toast-invite) .hand-options { visibility: hidden; }
+.train-menu small b { color: var(--gold); }
+@media (max-width: 940px), (max-height: 550px) {
+  .yard-gestures .train-menu { --radius: clamp(210px, 60vw, 230px); }
+  .train-menu small, .train-menu button span { font-size: 11px; padding: 3px 5px; }
+}
+@media (max-height: 340px) {
+  .yard-gestures .train-menu { --radius: 196px; }
+}
+
+.yard :is(.toast-invite, .toast-waiting) {
+  position: absolute;
+  z-index: 9;
+  left: 50%;
+  translate: -50% 0;
+  bottom: calc(var(--packet-height, 23dvh) + 12px);
+  width: max-content;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 4px 18px #08130db3;
+}
+.yard .toast-invite {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: clamp(52px, 7.3dvh, 68px);
+  padding: 6px 9px 6px 17px;
+  border: 2px solid #fff1c6;
+  background: linear-gradient(#ffe3a7, #ffbd62);
+  color: #302619;
+  font: 750 clamp(18px, 2.5dvh, 24px) var(--sans);
+  pointer-events: auto;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+.yard .toast-invite:is(:hover, :focus-visible) { background: #ffedc5; }
+.yard .toast-invite b {
+  padding: 6px 11px;
+  border-radius: 999px;
+  color: #fff4d8;
+  background: #233937;
+  font-size: .85em;
+  font-variant-numeric: tabular-nums;
+}
+.yard .toast-waiting {
+  padding: 7px 14px;
+  color: #ffda95;
+  background: #122125f2;
+  border: 1px solid #fbd99485;
+  font: 650 14px var(--sans);
+  pointer-events: none;
+}
+@media (max-aspect-ratio: 108/100) {
+  .yard :is(.toast-invite, .toast-waiting) {
+    bottom: calc(var(--packet-height, 23dvh) + clamp(58px, 7dvh, 74px));
+  }
+}
+.yard .game-core:has(.hand-card--focus) :is(.toast-invite, .toast-waiting) {
+  bottom: calc(var(--packet-height, 23dvh) + max(58px, 8dvh));
+}
+.yard .game-workspace:has([data-touch-focus], [data-pickup]) :is(.toast-invite, .toast-waiting) {
+  visibility: hidden;
+}
 .yard-key-guide .yard-target-keys { color: var(--gold); }
 .yard-key-guide .yard-target-keys kbd { background: var(--gold); color: #302619; }
 .yard-key-guide .yard-round-key[aria-disabled="true"] { opacity: .62; }

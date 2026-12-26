@@ -113,6 +113,58 @@ function sleeve(upper: boolean) {
   return b.mesh(upper ? 'UpperArm' : 'Cuff')
 }
 
+// A stride is evaluated on the room clock, including when a viewer joins
+// mid-step. Keep each planted foot at its next support point in world space.
+type Stop = { x: number; z: number; yaw: number; approach: number }
+const facing = -Math.PI / 2
+function walkPath(progress: number, steps: number, path: (t: number) => Stop) {
+  const phase = progress * steps
+  const k = Math.min(steps - 1, Math.floor(phase))
+  const swing = k % 2 ? 1 : -1
+  const amount = step(0.06, 0.94, phase - k)
+  const lift = Math.sin(amount * Math.PI)
+  const here = path(progress)
+  function footprint(side: number, beat: number) {
+    const t = beat <= 0 ? 0 : beat >= steps - 1 ? 1 : (beat + 0.5) / steps
+    const { x, z, yaw } = path(t)
+    return { point: v(x + side * 0.093 * Math.cos(yaw), 0.079, z - side * 0.093 * Math.sin(yaw)), yaw }
+  }
+  function foot(side: number) {
+    const active = side === swing
+    const from = footprint(side, active ? k - 1 : k)
+    const to = active ? footprint(side, k + 1) : from
+    const stride = from.point.distanceTo(to.point)
+    const pos = from.point.lerp(to.point, amount)
+    pos.y += (active ? lift : 0) * Math.min(0.079, stride * 0.19)
+    pos.sub(v(here.x, 0, here.z)).applyAxisAngle(up, -here.yaw)
+    return {
+      pos,
+      yaw: from.yaw + (to.yaw - from.yaw) * amount - here.yaw,
+      roll: active ? 0.21 * Math.sin(2 * Math.PI * amount) * Math.min(1, stride * 3) : 0,
+    }
+  }
+  return { ...here, foot, bob: lift, sway: swing * lift }
+}
+
+// Ease into each straight stretch, keeping the cadence steady in the middle.
+function travel(t: number) {
+  const u = clamp(t, 0, 1)
+  if (u < 0.2) return (u * u) / 0.32
+  if (u > 0.8) return 1 - (1 - u) ** 2 / 0.32
+  return (u - 0.1) / 0.8
+}
+
+function doorway(t: number, stop: Stop, leaving: boolean): Stop {
+  const corridor = travel(t / 0.36)
+  const approach = travel((t - 0.47) / 0.53)
+  return {
+    x: 2.56 + (stop.x - 2.56) * approach,
+    z: (leaving ? -1 : 1) * 1.025 * (1 - corridor) + stop.z * step(0.6, 1, approach),
+    yaw: -Math.PI + (Math.PI / 2) * step(0.3, 0.51, t),
+    approach,
+  }
+}
+
 function attendant(scene: Scene) {
   const root = new Group(),
     jacket = new Group()
@@ -141,10 +193,16 @@ function attendant(scene: Scene) {
   root.add(jacket, skirt.mesh('Skirt'), tray)
   const sides = [-1, 1].map((s) => {
     const shin = new Blocks()
-    shin.box(0, -0.244, 0, 0.093, 0.454, 0.103, 0x9d7466)
-    shin.box(0, -0.484, 0.045, 0.099, 0.068, 0.186, dark)
-    shin.box(0, -0.509, -0.012, 0.079, 0.049, 0.063, 0x141525)
-    const leg = shin.mesh('Walking')
+    shin.box(0, 0.51, 0, 0.092, 1.04, 0.102, 0x9d7466)
+    const leg = shin.mesh('Shin')
+    const pump = new Blocks()
+    pump.box(0, -0.03, 0.038, 0.101, 0.068, 0.19, dark)
+    pump.box(0, -0.053, 0.101, 0.095, 0.04, 0.079, 0x151828)
+    pump.box(0, -0.048, -0.017, 0.077, 0.05, 0.061, 0x141525)
+    const shoe = pump.mesh(s < 0 ? 'Left shoe' : 'Right shoe')
+    const fabric = new Blocks()
+    fabric.box(0, 0.5, 0, 0.137, 1.08, 0.143, navy)
+    const thigh = fabric.mesh('Pleat')
     const upper = sleeve(true),
       lower = sleeve(false)
     const hand = new Blocks()
@@ -166,18 +224,31 @@ function attendant(scene: Scene) {
       hand.box(0.033, 0.024, 0, 0.024, 0.022, 0.059, skin)
     }
     const palm = hand.mesh(s === 1 ? 'Supporting palm' : 'Palm')
-    root.add(leg, upper, lower, palm)
-    return { s, leg, upper, lower, palm }
+    root.add(leg, thigh, shoe, upper, lower, palm)
+    return { s, leg, thigh, shoe, upper, lower, palm }
   })
   // Work in the attendant's local space (+Z points into the compartment).
-  function pose(walk: number, gait: number, lean: number, turn: number, target: Vector3, now: number) {
-    jacket.rotation.set(0.69 * lean, 0.48 * turn, 0, 'YXZ')
-    jacket.position.set(0, 0.876 + 0.012 * walk * Math.cos(gait * 2) - 0.075 * lean, 0.064 * lean)
-    head.rotation.set(0.11 + 0.12 * lean + 0.03 * Math.sin(gait), 0.24 * turn, -0.05 * turn, 'YXZ')
+  function pose(walk: ReturnType<typeof walkPath>, lean: number, turn: number, target: Vector3, now: number) {
+    const { bob, sway } = walk
+    jacket.rotation.set(0.69 * lean, 0.48 * turn + 0.046 * sway, 0.017 * sway, 'YXZ')
+    jacket.position.set(-0.012 * sway, 0.876 + 0.016 * bob - 0.075 * lean, 0.064 * lean)
+    head.rotation.set(0.11 + 0.12 * lean + 0.011 * bob, 0.24 * turn - 0.025 * sway, -0.05 * turn, 'YXZ')
     lids.scale.y = now % 3540 < 130 ? 0.08 : 1
-    for (const { s, leg, upper, lower, palm } of sides) {
-      leg.position.set(s * 0.093, 0.531 + 0.046 * walk * Math.max(0, Math.cos(gait) * s), 0)
-      leg.rotation.x = s * 0.34 * walk * Math.sin(gait)
+    for (const { s, leg, thigh, shoe, upper, lower, palm } of sides) {
+      const foot = walk.foot(s)
+      shoe.position.copy(foot.pos)
+      shoe.rotation.set(foot.roll, foot.yaw, 0, 'YXZ')
+      const hip = v(s * 0.093, 0.909 + 0.012 * bob, 0)
+      const axis = hip.clone().sub(foot.pos)
+      const length = axis.length()
+      axis.normalize()
+      const forward = v(0, 0, 1).addScaledVector(axis, -axis.z).normalize()
+      const knee = hip
+        .clone()
+        .lerp(foot.pos, 0.485)
+        .addScaledVector(forward, Math.sqrt(Math.max(0, 0.418 ** 2 - (length / 2) ** 2)))
+      segment(leg, foot.pos, knee)
+      segment(thigh, knee, hip)
       const shoulder = v(s * 0.175, 0.468, 0)
         .applyQuaternion(jacket.quaternion)
         .add(jacket.position)
@@ -240,36 +311,41 @@ export function teaService(scene: Scene, openDoor: (fraction: number) => void, l
     const exit = TEA_ENTER_MS + (service?.players.length ?? 0) * TEA_SWAP_MS
     const duration = exit + TEA_LEAVE_MS
     root.visible = ms >= 0 && ms < duration
-    openDoor(step(0, 830, ms) - step(duration - 830, duration, ms))
+    openDoor(step(0, 1260, ms) - step(duration - 1260, duration, ms))
     for (const { tea } of seats) if (tea) tea.cup.visible = tea.shadow.visible = true
     if (!service || !root.visible) return
-    const approach = step(910, TEA_ENTER_MS, ms) - step(exit, duration - 910, ms)
-    const gait = ms * 0.0073
-    const walk = Math.sin(approach * Math.PI)
     const ids = service.players.map((id) => players.findIndex((p) => p.id === id))
     const turnAt = (i: number) => homes[ids[i]]?.z ?? 0
     const cursor = (ms - TEA_ENTER_MS) / TEA_SWAP_MS
     const index = clamp(Math.floor(cursor), 0, ids.length - 1)
     const a = clamp(cursor - index, 0, 1)
-    const between = (value: (i: number) => number) => {
-      if (!index) return value(0)
-      return value(index - 1) + (value(index) - value(index - 1)) * step(0, 0.16, a)
+    const previous = Math.max(0, index - 1)
+    const z = turnAt(previous) + (turnAt(index) - turnAt(previous)) * step(0, 0.16, a)
+    const stop = (i: number): Stop => {
+      const near = homes[ids[i]]?.x > 0.5
+      return { x: near ? 1.619 : 1.261, z: 0.025 + 0.21 * turnAt(i) + (near ? 0.12 : 0), yaw: facing, approach: 1 }
     }
-    const z = between(turnAt)
-    // Stop one step earlier at the near corner so the tray never passes
-    // directly above the cup being lifted off the table.
-    const near = between((i) => (homes[ids[i]]?.x > 0.5 ? 1 : 0))
+    const here = stop(index)
+    const last = stop(previous)
+    const moving = index > 0 && a < 0.16
+    const gait =
+      ms < TEA_ENTER_MS
+        ? walkPath(ms / TEA_ENTER_MS, 11, (t) => doorway(t, here, false))
+        : ms >= exit
+          ? walkPath((ms - exit) / TEA_LEAVE_MS, 11, (t) => doorway(1 - t, here, true))
+          : moving
+            ? walkPath(a / 0.16, 2, (t) => ({
+                ...here,
+                x: last.x + (here.x - last.x) * step(0, 1, t),
+                z: last.z + (here.z - last.z) * step(0, 1, t),
+              }))
+            : walkPath(0, 2, () => here)
     const lean = step(0.086, 0.237, a) - step(0.289, 0.432, a) + step(0.573, 0.715, a) - step(0.78, 0.93, a)
-    root.position.set(
-      2.42 - (1.159 - 0.358 * near) * approach,
-      0,
-      0.86 * (1 - step(80, 1080, ms)) -
-        0.71 * step(duration - 1080, duration - 80, ms) +
-        (0.025 + 0.21 * z + 0.151 * near) * step(0.68, 1, approach)
-    )
+    root.position.set(gait.x, 0, gait.z)
+    root.rotation.y = gait.yaw
     tray.position.set(
-      0.147 + 0.103 * approach + 0.042 * lean,
-      1.046 + 0.011 * walk * Math.cos(gait * 2) - 0.048 * lean,
+      0.113 + 0.137 * step(0.73, 1, gait.approach) + 0.042 * lean,
+      1.046 + 0.007 * gait.bob - 0.048 * lean,
       0.377 + 0.284 * lean
     )
     const slot = (j: number) => {
@@ -278,7 +354,7 @@ export function teaService(scene: Scene, openDoor: (fraction: number) => void, l
       const x = j > 3 ? 0 : (j - (row + 1) / 2) * 0.153
       return tray.position.clone().add(v(x, 0.142, j > 3 ? 0.078 : -0.064))
     }
-    const hand = v(-0.249, 0.867, 0.16)
+    const hand = v(-0.249, 0.867 + 0.015 * gait.bob, 0.16 + 0.061 * gait.sway)
     for (const [j, { empty, fresh }] of stock.entries()) {
       const i = ids[j]
       empty.visible = fresh.visible = false
@@ -345,7 +421,7 @@ export function teaService(scene: Scene, openDoor: (fraction: number) => void, l
         })
       }
     }
-    pose(walk, gait, lean, z * 1.25, hand, now)
+    pose(gait, lean, z * 1.25 * gait.approach, hand, now)
     return service.players[index]
   }
   return { frame, wrists, root }

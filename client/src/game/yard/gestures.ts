@@ -413,7 +413,11 @@ export function seatProps(point: Bench, lite: boolean) {
   const bottle = point.train ? null : glass()
   if (bottle) root.add(bottle)
   const tea = point.train ? teaGlass(lite) : null
-  const shot = point.train ? shotGlass(root, new Vector3(-.378, .8398, tray.z + .052), lite) : null
+  // Stagger the pairs along each bench. The near glass must also clear
+  // the neighbour's line of sight and the rotated card piles across the table.
+  const shot = point.train
+    ? shotGlass(root, tray.z < .5 ? new Vector3(-.33, .8398, .557) : new Vector3(-.207, .8398, .467), lite)
+    : null
   const cupHome = new Vector3(-0.477, 0.8967, tray.z < 0.5 ? 0.466 : 0.603)
   if (tea) {
     tea.pose(cupHome, 1)

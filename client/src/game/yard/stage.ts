@@ -16,6 +16,7 @@ import { step } from './throw.js'
 import { compartmentSeats, seatPlan } from './seats.js'
 import { tabletop } from './hit.js'
 import { teaService } from './attendant.js'
+import { trainLiquids } from './liquid.js'
 import { drinks, shakeFactor } from './drinks.js'
 import { buildCompartment } from './train.js'
 import { buildYard } from './world.js'
@@ -373,6 +374,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     if (state.lobby) changeBenches(now)
     const t = state.animate ? now / 1000 : 0
     if (state.animate && (!lite || winter || train)) wind(t)
+    if (train) trainLiquids(t, state.animate)
     const roomTime = Date.now() + useLive.getState().clockOffset
     const personal = readGesture(self)
     const seated = !!game && !spectator && state.animate && state.connected && game.phase !== 'PAUSED' && !ending

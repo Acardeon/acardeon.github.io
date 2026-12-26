@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { clamp } from './mesh.js'
+import { liquidShader } from './liquid.js'
 
 const pi = Math.PI
 // Interior radius and height, in metres above the bottle base.
@@ -7,23 +8,26 @@ const wall = [[.042, .011], [.0435, .017], [.0435, .164], [.041, .177], [.032, .
 
 // Clip the liquid to a level plane in world space, even with the neck below
 // the base. The last edge of each ring traces a chord on that plane.
-function liquid(root: T.Group, n: number) {
+function liquid(root: T.Group, n: number, lite: boolean) {
   const mesh = new T.BufferGeometry()
+  // Subdivide the closing chord so travelling waves cross the middle of
+  // the bottle, including the thin surface exposed near its shoulder.
+  const columns = lite ? 4 : 9
+  const stride = n + columns
   const rows = 48
-  const p = new T.BufferAttribute(new Float32Array(rows * (n + 1) * 3), 3)
+  const p = new T.BufferAttribute(new Float32Array(rows * stride * 3), 3)
   mesh.setAttribute('position', p)
   const indices: number[] = []
   for (let i = 1; i < rows; i++) {
-    for (let j = 0; j <= n; j++) {
-      const a = i * (n + 1) + j, b = j === n ? a - n : a + 1
-      indices.push(a, b - n - 1, b, b - n - 1, a, a - n - 1)
+    for (let j = 0; j < stride; j++) {
+      const a = i * stride + j, b = i * stride + (j + 1) % stride
+      indices.push(a, b - stride, b, b - stride, a, a - stride)
     }
   }
   mesh.setIndex(indices)
   mesh.boundingSphere = new T.Sphere(new T.Vector3(0, .159, 0), .166)
-  const body = new T.Mesh(mesh, new T.MeshPhongMaterial({
-    color: 0x9ed4df, transparent: true, opacity: .43, specular: 0xbfe9ff, shininess: 36, depthWrite: false, side: T.DoubleSide
-  }))
+  const waves = liquidShader('BOTTLE', lite)
+  const body = new T.Mesh(mesh, waves.material)
   body.name = 'Vodka level'
   root.add(body)
   const rotation = new T.Quaternion(), previous = new T.Quaternion()
@@ -36,6 +40,7 @@ function liquid(root: T.Group, n: number) {
     return a + (b - a) * (y - low) / (high - low)
   }
   return (fraction: number) => {
+    waves.follow(root)
     root.getWorldQuaternion(rotation)
     if (amount === fraction && previous.equals(rotation)) return
     amount = fraction
@@ -79,14 +84,24 @@ function liquid(root: T.Group, n: number) {
       else high = h
     }
     const h = (low + high) / 2, cuts = sample(h)
-    let row = 0
+    let row = 0, surfaceCount = 0
+    waves.center.setScalar(0)
     function ring(y: number, end = false) {
       const r = radius(y), arc = cut(y, h, r)
       for (let j = 0; j <= n; j++) {
         const a = (2 * j / n - 1) * arc
         const x = end ? Math.min(0, -r * Math.cos(arc)) : -r * Math.cos(a)
-        p.setXYZ(row * (n + 1) + j, x, y, end ? 0 : r * Math.sin(a))
+        p.setXYZ(row * stride + j, x, y, end ? 0 : r * Math.sin(a))
       }
+      const chord = row * stride + n
+      const x = p.getX(chord), z = p.getZ(chord)
+      if (!end && arc > 0 && arc < pi) {
+        waves.center.x += x
+        waves.center.y += y
+        surfaceCount++
+      }
+      for (let j = 1; j < columns; j++)
+        p.setXYZ(chord + j, x, y, z * (1 - 2 * j / columns))
       row++
     }
     ring(cuts[0], true)
@@ -100,6 +115,7 @@ function liquid(root: T.Group, n: number) {
     ring(cuts[cuts.length - 1], true)
     // Collapse unused rings before normal generation.
     while (row < rows) ring(cuts[cuts.length - 1], true)
+    waves.center.divideScalar(Math.max(1, surfaceCount))
     p.needsUpdate = true
     mesh.computeVertexNormals()
   }
@@ -184,7 +200,7 @@ export function vodkaBottle(lite: boolean) {
     band.position.y = .091
     root.add(band)
   }
-  const fill = liquid(root, n)
+  const fill = liquid(root, n, lite)
   fill(1)
   return { root, fill }
 }

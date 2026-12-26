@@ -17,6 +17,7 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { GESTURE_MS, TEA_IMPACT } from '../../../../shared/game.js'
 import { step, type WristPose } from './throw.js'
+import { dryEdge, liquidShader } from './liquid.js'
 
 const pi = Math.PI
 const up = new Vector3(0, 1, 0)
@@ -90,20 +91,12 @@ export function teaGlass(lite: boolean) {
   )
   rim.rotation.x = pi / 2
   cup.add(rim)
-  const liquid = lathe(
-    [
-      [0.0356, -0.112],
-      [0.0356, -0.022],
-    ],
-    new MeshPhongMaterial({ color: 0x6a1905, emissive: 0x480d00, side: DoubleSide })
-  )
+  const waves = liquidShader('TEA', lite)
+  const liquid = lathe([[.0356, -.112], [.0356, -.022]], waves.material)
+  const rings = lite ? 4 : 9
   const surface = lathe(
-    [
-      [0.0356, -0.022],
-      [0.033, -0.022],
-      [0, -0.022],
-    ],
-    new MeshPhongMaterial({ color: 0x571900, specular: 0xffbc56, shininess: 21, side: DoubleSide })
+    Array.from({ length: rings + 1 }, (_, i) => [.0356 * (1 - i / rings), -.022]),
+    waves.material
   )
   liquid.name = 'Black tea'
   surface.name = 'Tea surface'
@@ -114,6 +107,7 @@ export function teaGlass(lite: boolean) {
   let previousFill = -1
   const previousRotation = new Quaternion()
   function level(rotation: Quaternion, fill: number) {
+    waves.follow(cup)
     if (previousFill === fill && rotation.equals(previousRotation)) return
     previousRotation.copy(rotation)
     previousFill = fill
@@ -143,13 +137,14 @@ export function teaGlass(lite: boolean) {
       h = (lo + hi) / 2
     }
     h = Math.min(h, -bottom - rise)
+    waves.center.y = bottom + h
     for (let j = 1; j < side.count; j += 2)
       side.setY(j, bottom + Math.max(0, h + dx * side.getX(j) + dz * side.getZ(j)))
     for (let j = 0; j < top.count; j++) {
       const x = disk.getX(j), z = disk.getZ(j)
       const y = h + dx * x + dz * z
-      const trim = y < 0 ? -y / slope2 : 0
-      top.setXYZ(j, x + trim * dx, bottom + Math.max(0, y), z + trim * dz)
+      if (y < 0) dryEdge(top, j, x, z, dx, dz, h, bottom, radius)
+      else top.setXYZ(j, x, bottom + y, z)
     }
     side.needsUpdate = top.needsUpdate = true
     surface.geometry.computeVertexNormals()
