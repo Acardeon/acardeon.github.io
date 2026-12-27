@@ -1,5 +1,6 @@
 import { Euler, Group, Quaternion, Vector3, type Mesh, type PerspectiveCamera } from 'three'
-import { Blocks, clamp, rad } from './mesh.js'
+import { Shape, type XYZ } from './shape.js'
+import { clamp, rad } from './mesh.js'
 import { man, neutral } from './men.js'
 import { fanSlot } from './opponent.js'
 import { finaleTime } from './seats.js'
@@ -24,22 +25,24 @@ function tableView(camera: PerspectiveCamera, actors: ReturnType<typeof man>[], 
   const arc = (angle: number) => Math.atan2(Math.sin(angle - bearing), Math.cos(angle - bearing))
   const rightBenchFree = !actors.some((a) => a.root.position.x > 0.6)
   const corners = rightBenchFree && actors.length <= 3 ? [80, 100] : [54, 126, winter ? -54 : -126]
-  const turn = train ? arc(Math.PI / 2) : corners.map((deg) => arc(deg * rad)).sort((a, b) => Math.abs(a) - Math.abs(b))[0]
+  const turn = train
+    ? arc(Math.PI / 2)
+    : corners.map((deg) => arc(deg * rad)).sort((a, b) => Math.abs(a) - Math.abs(b))[0]
   return (t: number) => {
     const travel = ease(0.1, 0.51, t)
     const rise = ease(0.1, 0.29, t)
     const reframe = ease(0.79, 1, t)
     const orbit = ease(0.1, 0.48, t)
     const yaw = bearing + turn * orbit + (train ? 0 : 0.105 * ease(0.46, 1, t))
-    const distance = train ? radius + (1.48-radius)*travel : radius + (2.31 - radius) * travel + 0.13 * reframe
+    const distance = train ? radius + (1.48 - radius) * travel : radius + (2.31 - radius) * travel + 0.13 * reframe
     camera.position.set(
       distance * Math.sin(yaw),
-      train ? from.y + (1.629-from.y)*rise : from.y + (1.84 - from.y) * rise + 0.55 * travel + 0.19 * reframe,
+      train ? from.y + (1.629 - from.y) * rise : from.y + (1.84 - from.y) * rise + 0.55 * travel + 0.19 * reframe,
       distance * Math.cos(yaw)
     )
     camera.lookAt(focus)
     camera.quaternion.slerp(orientation, 1 - ease(0.1, 0.36, t))
-    const span = train ? Math.max(2.24,4.2/camera.aspect) : Math.max(2.07 + 1.08 * reframe, 2.8 / camera.aspect)
+    const span = train ? Math.max(2.24, 4.2 / camera.aspect) : Math.max(2.07 + 1.08 * reframe, 2.8 / camera.aspect)
     const wide = (2 * Math.atan(span / (2 * camera.position.distanceTo(focus)))) / rad
     camera.fov = initialFov + (wide - initialFov) * travel
     camera.setViewOffset(camera.aspect, 1, 0, 0.204 * reframe, camera.aspect, 1)
@@ -80,59 +83,83 @@ export function drawFinale(
   return { frame }
 }
 
-export function jesterHat(fur: boolean) {
+export function jesterHat(curls: boolean) {
   const root = new Group()
   root.name = 'Jester hat'
   const red = 0xcb2639,
     blue = 0x304692,
     gold = 0xffb835
-  const rim = new Blocks()
-  // Wrap the forehead with a stepped velvet band and gold piping.
-  for (let i = 0; i < 32; i++) {
-    const a = (2 * Math.PI * i) / 32
-    rim.frame(0.11 * Math.sin(a), 0.118 * Math.cos(a) - 0.006, a)
-    rim.box(0, 0.01, 0, 0.024, 0.044, 0.023, i % 8 < 4 ? red : blue)
-    for (const y of [-0.012, 0.03]) rim.box(0, y, 0, 0.025, 0.009, 0.029, gold)
-    if (i % 2 === 0) {
-      rim.box(0, 0.009, 0.013, 0.012, 0.012, 0.008, 0xffcb49)
-      rim.box(0, 0.009, 0.015, 0.006, 0.02, 0.006, 0xffe691)
-    }
+  const rim = new Shape()
+  rim.loft(
+    [
+      [-0.014, 0.117, 0.123, 0, -0.006],
+      [0.011, 0.119, 0.125, 0, -0.006],
+      [0.032, 0.114, 0.121, 0, -0.006],
+      [0.061, 0.097, 0.098],
+      [0.083, 0.062, 0.07],
+      [0.093, 0.006, 0.007],
+    ],
+    blue,
+    40
+  )
+  for (const height of [-0.012, 0.03]) {
+    const arc: XYZ[] = Array.from({ length: 41 }, (_, i) => [
+      0.117 * Math.sin((i * Math.PI) / 20),
+      height,
+      0.124 * Math.cos((i * Math.PI) / 20) - 0.006,
+    ])
+    rim.tube(arc, 0.005, gold, 8, 48)
   }
-  rim.frame(0, -0.006)
-  for (let i = 0; i < 6; i++) {
-    const w = 0.211 - i * 0.022
-    rim.box(0, 0.031 + i * 0.011, 0, w, 0.014, w * 0.63, blue)
-    rim.box(0, 0.031 + i * 0.011, 0, w * 0.64, 0.0141, w * 1.04, red)
+  for (let i = 0; i < 16; i++) {
+    const a = (i * Math.PI) / 8
+    rim.oval(0.118 * Math.sin(a), 0.009, 0.125 * Math.cos(a) - 0.006, 0.009, 0.014, 0.004, i % 2 ? red : 0xffe691, [
+      0,
+      a,
+      0.45,
+    ])
   }
   root.add(rim.mesh('Velvet band'))
   const tails = [-1, 0, 1].map((side) => {
-    const tail = new Blocks()
-    for (let i = 0; i <= 17; i++) {
-      const u = i / 17,
-        w = 0.099 - 0.08 * u
-      const x = side ? side * (0.053 + 0.149 * u) : 0.055 * u
-      const y = side ? 0.048 + 0.315 * u - 0.314 * u * u : 0.055 + 0.268 * u - 0.202 * u * u
-      const z = side ? -0.014 + 0.038 * u : -0.021 + 0.102 * u
-      tail.box(x, y, z, w, w * 0.9, w, side === 0 ? 0xe99d22 : side < 0 ? red : blue)
-      if (i === 17) {
-        tail.box(x, y - 0.012, z, 0.012, 0.027, 0.012, 0xaf6921)
-        tail.box(x, y - 0.031, z, 0.036, 0.027, 0.035, gold)
-        tail.box(x, y - 0.031, z, 0.027, 0.039, 0.025, gold)
-        tail.box(x - 0.006, y - 0.026, z + 0.018, 0.011, 0.01, 0.004, 0xfff29f)
-        tail.box(x, y - 0.043, z + 0.015, 0.004, 0.012, 0.005, 0x96511b)
-      }
+    const tail = new Shape()
+    const points: XYZ[] = []
+    for (let i = 0; i <= 8; i++) {
+      const u = i / 8
+      points.push([
+        side ? side * (0.053 + 0.149 * u) : 0.055 * u,
+        side ? 0.048 + 0.315 * u - 0.314 * u * u : 0.055 + 0.268 * u - 0.202 * u * u,
+        side ? -0.014 + 0.038 * u : -0.021 + 0.102 * u,
+      ])
     }
+    const [x, y, z] = points[8]
+    tail.tube(
+      points,
+      points.map((_, i) => 0.052 - 0.0054 * i),
+      side === 0 ? 0xe99d22 : side < 0 ? red : blue,
+      16,
+      24
+    )
+    tail.tube(
+      [
+        [x, y, z],
+        [x, y - 0.025, z],
+      ],
+      0.004,
+      0xbd7c2d
+    )
+    tail.oval(x, y - 0.031, z, 0.019, 0.019, 0.019, gold)
+    tail.oval(x - 0.006, y - 0.026, z + 0.017, 0.005, 0.005, 0.002, 0xfff29f)
+    tail.oval(x, y - 0.041, z + 0.015, 0.002, 0.006, 0.0018, 0x96511b)
     const mesh = tail.mesh('Bell')
     root.add(mesh)
     return mesh
   })
-  if (fur) root.scale.set(1.23, 1.03, 1.23)
+  if (curls) root.scale.set(1.08, 1, 1.08)
   function pose(t: number) {
     const fall = clamp((t - dropStart) / (contact - dropStart), 0, 1)
     const impact = Math.max(0, t - contact)
     const bounce = Math.exp(-impact * 15) * Math.sin(impact * 55)
     root.visible = fall > 0
-    root.position.y = (fur ? 0.132 : 0.079) + 0.355 * (1 - fall * (0.5 + 0.5 * fall)) + Math.abs(bounce) * 0.034
+    root.position.y = (curls ? 0.094 : 0.079) + 0.355 * (1 - fall * (0.5 + 0.5 * fall)) + Math.abs(bounce) * 0.034
     root.rotation.z = 0.36 * (1 - fall) - 0.108 * bounce
     root.rotation.y = -0.45 * (1 - fall)
     tails.forEach((tail, i) => (tail.rotation.z = bounce * (i === 0 ? -0.2 : 0.2)))
@@ -167,12 +194,13 @@ function shoulderFlight(actor: ReturnType<typeof man>, sheets: Mesh[]) {
       const down = ease(0.354 + delay, 0.482 + delay, t)
       const bounce = Math.max(0, t - 0.482 - delay)
       const wobble = Math.exp(-bounce * 34) * Math.sin(bounce * 83)
-      sheet.position.copy(start).sub(actor.chest.position).lerp(peak, up).lerp(landing, down)
+      const unturn = actor.chest.quaternion.clone().invert()
+      sheet.position.copy(start).sub(actor.chest.position).applyQuaternion(unturn).lerp(peak, up).lerp(landing, down)
       // The first pair clears the next two before their paths fan out.
       sheet.position.y += (layer ? -0.082 : 0.124) * Math.sin(Math.PI * up)
       sheet.position.y += 0.048 * Math.sin(Math.PI * down) + 0.015 * Math.abs(wobble)
       sheet.position.x += side * 0.042 * Math.sin(Math.PI * down)
-      sheet.quaternion.copy(facing).slerp(reveal, up).slerp(rest, down)
+      sheet.quaternion.copy(facing).premultiply(unturn).slerp(reveal, up).slerp(rest, down)
       sheet.rotateZ(side * (0.36 * Math.sin(Math.PI * up) + 0.065 * wobble))
       sheet.scale.setScalar(width + (0.114 - width) * down)
     }
@@ -199,7 +227,8 @@ export function finale(
   const held = new Group()
   held.visible = false
   actor.fan.add(held)
-  const origin = new Vector3(), identity = new Quaternion()
+  const origin = new Vector3(),
+    identity = new Quaternion()
   for (const [i, sheet] of hand.entries()) {
     const pose = fanSlot(origin, identity, i, hand.length)
     sheet.position.copy(pose.position)
@@ -219,7 +248,7 @@ export function finale(
   const front = new Vector3(0, 0, 1).applyQuaternion(actor.root.quaternion)
   const side = new Vector3(1, 0, 0).applyQuaternion(actor.root.quaternion)
   const focus = actor.root.position.clone().addScaledVector(front, 0.053)
-  focus.y = actor.height + (actor.root.name === 'M03' ? 0.073 : 0.052)
+  focus.y = actor.height + (actor.root.name === 'M03' ? 0.057 : 0.052)
   const length = finaleTime(speed, decorated)
   function frame(now: number, settled = false) {
     const t = settled ? 1 : clamp((now - start) / length, 0, 1)
@@ -243,7 +272,7 @@ export function finale(
     const span = decorated
       ? Math.max(0.86 + 0.31 * reframe, (spread + (0.87 - spread) * approach) / camera.aspect)
       : Math.max(0.65 + 0.405 * reframe, 0.62 / camera.aspect)
-    if (decorated) focus.y = actor.height - 0.084 + (actor.root.name === 'M03' ? 0.116 : 0.087) * ease(0.34, 0.59, t)
+    if (decorated) focus.y = actor.height - 0.084 + (actor.root.name === 'M03' ? 0.093 : 0.087) * ease(0.34, 0.59, t)
     const distance = span / (2 * Math.tan(21 * rad))
     const end = focus
       .clone()
@@ -283,7 +312,7 @@ export function finale(
         head.pitch -= 22 * glance
       }
       actor.pose(head, head, 0, settled ? 0 : now / 1000, 0, !hand.length)
-      if (nod > 0 && nod < 0.041) actor.eyes.visible = false
+      if (nod > 0 && nod < 0.041) actor.eyes.scale.y *= 1 - 0.96 * Math.sin((Math.PI * nod) / 0.041)
     }
     straps(t)
     hat.pose(capTime)

@@ -54,7 +54,7 @@ export function firstPersonHand(
   const mini = new Group()
   mini.visible = false
   camera.add(root, mini)
-  const { grip, thumb, pinch } = cardGrip(model)
+  const { grip, bendThumb, pinch } = cardGrip(model)
   root.add(grip)
   const wrist = new Vector3()
   const kit = shared ?? cardKit()
@@ -157,7 +157,7 @@ export function firstPersonHand(
     grip.position.copy(point(pinchX, pinchY, 0))
     grip.quaternion.copy(tilt)
     grip.scale.set(size * handScale, size * handScale, size)
-    wrist.copy(point(pinchX - 0.49 * handScale, pinchY - 0.32 * handScale, -top - 0.59 * handScale))
+    wrist.copy(point(pinchX - 0.49 * handScale, pinchY - 0.43 * handScale, -top - 0.31))
     posed.clear()
     dirty = false
     const parent = away ? mini : root
@@ -264,7 +264,7 @@ export function firstPersonHand(
       }
     }
     const target = held ? 0.14 : 0.37
-    thumb.rotation.z = animated ? target + (thumb.rotation.z - target) * Math.exp(-dt / 60) : target
+    bendThumb(target, animated ? dt : 0)
   }
   // The hand is re-rendered by React when a move is confirmed. Hold the
   // current pose until the selected sheets have cleared the remaining fan.

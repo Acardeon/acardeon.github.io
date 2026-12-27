@@ -104,5 +104,5 @@ export function opponentThrow(grip: Vector3, fan: Quaternion, count: number, tar
       depth: source.depth + (1 - source.depth) * flight,
     }
   })
-  return { wrist, sheets, released: t >= releaseAt, placement: step(0, 1, flight) }
+  return { wrist, sheets, released: t >= releaseAt, placement: flight * flight * (3 - 2 * flight) }
 }

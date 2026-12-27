@@ -11,7 +11,8 @@ const gripWidth = 0.108
 const pinch = new Quaternion().setFromAxisAngle(up, Math.PI / 2)
 export const step = (a: number, b: number, t: number) => {
   const x = clamp((t - a) / (b - a), 0, 1)
-  return x * x * (3 - 2 * x)
+  // Zero acceleration at the endpoints avoids a jerk on contact or release.
+  return x * x * x * (10 + x * (6 * x - 15))
 }
 export const playMs = 805
 export const landed = 0.84
@@ -24,6 +25,8 @@ export interface WristPose {
   opening: number
   gesture?: YardAction | 'tea'
   grip?: number
+  /** Local radius of the glass, bottle body or neck in metres. */
+  gripRadius?: number
 }
 export interface Packet {
   tilt: Quaternion
@@ -38,34 +41,55 @@ export interface Landing {
 
 // The same pinch travels out and back along the same path. Lift in the
 // plane of the fan before rolling the wrist over the short edge of the card.
-export function showTrump(source: HandPose & { depth: number }, plane: Quaternion, top: Vector3, t: number, local: boolean) {
+export function showTrump(
+  source: HandPose & { depth: number },
+  plane: Quaternion,
+  top: Vector3,
+  t: number,
+  local: boolean
+) {
   const u = Math.min(t, 1 - t)
-  const gather = step(0.024, 0.125, u)
-  const lift = step(0.143, 0.221, u)
-  const flip = step(0.215, 0.36, u)
+  const gather = step(0.038, 0.168, u)
+  const lift = step(0.198, 0.286, u)
+  const flip = step(0.276, 0.435, u)
   const sweep = step(0.33, 0.67, t) - 0.5
   const w = source.size
   const normal = new Vector3(0, 0, 1).applyQuaternion(plane)
   const along = new Vector3(1, 0, 0).applyQuaternion(plane)
   const delta = source.position.clone().sub(top)
-  const pickup = top.clone()
+  const pickup = top
+    .clone()
     .addScaledVector(normal, delta.dot(normal))
     .addScaledVector(along, delta.dot(along) * (1 - lift) + lift * w * 0.6)
     .addScaledVector(up.clone().applyQuaternion(plane), w * (0.03 + 0.86 * lift))
   const target = local
     ? new Vector3(0.018 - 0.023 * sweep, -0.003, -0.326)
-    : new Vector3(-0.09 + 0.048 * sweep, 1.058, 0.479)
+    : new Vector3(-0.012 - 0.059 * sweep, 1.086, 0.412)
   const held = pickup.lerp(target, flip)
   const size = w + ((local ? 0.078 : 0.094) - w) * flip
-  const rotation = plane.clone().slerp(new Quaternion().setFromAxisAngle(up, local ? 0 : Math.PI), flip)
+  const rotation = plane
+    .clone()
+    .slerp(new Quaternion().setFromAxisAngle(up, local ? 0 : Math.PI), flip)
     .multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), (local ? -2.52 : -2.93) * flip))
-    .premultiply(new Quaternion().setFromAxisAngle(up, sweep * flip * 0.68))
-  const wrist = pinchPose(held, rotation, size, size * source.depth * thickness,
-    0.3 * clamp(u / 0.145, 0, 1), w * 1.35 * (1 - step(0.08, 0.132, u)), 0)
+    .premultiply(new Quaternion().setFromAxisAngle(up, flip * (local ? sweep * 0.68 : sweep * 0.43 - 0.19)))
+  const wrist = pinchPose(
+    held,
+    rotation,
+    size,
+    size * source.depth * thickness,
+    0.3 * clamp(u / 0.201, 0, 1),
+    w * 1.35 * (1 - step(0.106, 0.181, u)),
+    0
+  )
+  // Reach almost all the way to the fan before the finger pads close.
+  // Leave the same time for the return so the wrist eases onto the table.
+  wrist.reach = step(0, 0.159, u)
+  wrist.curl = step(0.018, 0.142, u)
   const card = {
     position: source.position.clone().lerp(held, gather),
     rotation: source.rotation.clone().slerp(rotation, gather),
-    size, depth: source.depth,
+    size,
+    depth: source.depth,
   }
   return { card, wrist }
 }
@@ -127,7 +151,7 @@ export function throwMotion(packet: Packet, targets: Landing[], t: number) {
     rotation.slerp(dest.rotation, flip)
     return { id: card.id, position, rotation, size: castSize + (dest.size - castSize) * travel, depth: card.depth }
   })
-  return { wrist, moving, placement: step(0, 1, flight) }
+  return { wrist, moving, placement: flight * flight * (3 - 2 * flight) }
 }
 
 export function packetTop(poses: HandPose[], tilt: Quaternion, origin: Vector3) {

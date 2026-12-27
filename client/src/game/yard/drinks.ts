@@ -25,6 +25,7 @@ import {
 } from '../../../../shared/game.js'
 import { clamp } from './mesh.js'
 import { step, type WristPose } from './throw.js'
+import { STREAM_START } from './railCues.js'
 import { shotLiquid } from './liquid.js'
 import { vodkaBottle } from './vodkaBottle.js'
 
@@ -74,14 +75,15 @@ export function shotFrame(event: SeatGesture | undefined, now: number, enabled: 
 type Shot = NonNullable<ReturnType<typeof shotFrame>>
 
 // The palm, glass centre and curled fingers share one fixed grip.
-function gripPose(target: Vector3, turn: Quaternion, reach: number, grip: number): WristPose {
+function gripPose(target: Vector3, turn: Quaternion, reach: number, grip: number, gripRadius = 0.029): WristPose {
   const rotation = turn.clone().multiply(new Quaternion().setFromAxisAngle(up, Math.PI + 0.35))
   return {
-    position: target.clone().sub(new Vector3(-0.052, 0.017, -0.059).applyQuaternion(rotation)),
+    position: target.clone().sub(new Vector3(-gripRadius - 0.022, 0.017, -0.059).applyQuaternion(rotation)),
     rotation,
     scale: 1,
     reach,
     grip,
+    gripRadius,
     gesture: 'beer',
     curl: 0,
     opening: 0,
@@ -156,7 +158,7 @@ export function shotGlass(parent: Group, home: Vector3, lite: boolean) {
     const { lift, lips, tilt } = f
     const target = new Vector3(-0.153, 1.091 + 0.128 * f.toastRise, 0.474)
     if (f.contact) target.lerp(parent.worldToLocal(contact.clone()), f.contact)
-    const rotation = glass.quaternion.setFromAxisAngle(xAxis, -0.33 * lips - 1.31 * tilt)
+    const rotation = glass.quaternion.setFromAxisAngle(xAxis, -0.307 * lips - 1.333 * tilt)
     const mouth = camera ? new Vector3() : getMouth()
     if (camera) {
       // Keep the near rim just below the eye even in a narrow portrait view.
@@ -165,11 +167,20 @@ export function shotGlass(parent: Group, home: Vector3, lite: boolean) {
       mouth.z = Math.max(0.116, mouth.z)
       const relative = parent.getWorldQuaternion(new Quaternion()).invert().multiply(camera.quaternion)
       relative.multiply(new Quaternion().setFromAxisAngle(up, Math.PI))
-      rotation.premultiply(new Quaternion().slerp(relative, lips))
+      // The glass follows the lips in position. A spectator turning the
+      // camera does not turn the glass upside down in the passenger's hand.
+      // Only yaw follows a glance. Pitch and roll would tip a full glass
+      // before its rim reached the lips.
+      const forward = new Vector3(0, 0, 1).applyQuaternion(relative)
+      rotation.premultiply(new Quaternion().setFromAxisAngle(up, 0.22 * lips * Math.atan2(forward.x, forward.z)))
     }
     const rim = new Vector3(0, 0, 0.03).applyQuaternion(rotation).add(mouth)
     glass.position.lerp(target, lift).lerp(rim, lips)
     glass.position.y += 0.035 * Math.sin(lift * Math.PI) + 0.022 * Math.sin(lips * Math.PI)
+    // A round glass can turn about its own axis while keeping both the rim
+    // and liquid level fixed. Approach from the side with a neutral wrist,
+    // then roll the forearm as the base of the glass is raised.
+    rotation.multiply(new Quaternion().setFromAxisAngle(up, 1.04 * lips * (1 - tilt)))
     setLiquid(fill)
     const hold = new Vector3(0, -0.042, 0).applyQuaternion(rotation).add(glass.position)
     return gripPose(hold, rotation, f.reach, f.grip)
@@ -199,9 +210,13 @@ export function drinks(scene: Scene, lite: boolean, seats: Place[]) {
     const pass = aisle ? pulse(t, 0.088, 0.239, 0.802, 0.942) : 0
     const lift = pulse(t, aisle ? 0.237 : 0.19, 0.418, 0.64, 0.805)
     const tip = pulse(t, 0.32, 0.443, 0.62, 0.728)
-    const start = rest.clone().lerp(new Vector3(0.026, 0.948, 0.28 * side), pass)
-    start.y += 0.214 * Math.sin(pass * Math.PI)
-    const way = new Vector3(-0.6, 0, -side).normalize()
+    const exchange = new Vector3(0.012, 0.921, 0.364 * side)
+    const start = rest.clone().lerp(exchange, pass)
+    start.y += 0.156 * Math.sin(pass * Math.PI)
+    start.z += 0.14 * side * Math.sin(pass * Math.PI)
+    // Pour by rolling the forearm about its long axis. In each passenger's
+    // own frame the bottle base swings out to their right, away from cards.
+    const way = new Vector3(0.915, 0, -0.404).normalize().applyQuaternion(seat.quaternion)
     // Rotate about the opening, then recover the base. Aim the stream
     // into the glass instead of moving a detached pouring effect.
     const angle = 2.06 * tip
@@ -210,7 +225,7 @@ export function drinks(scene: Scene, lite: boolean, seats: Place[]) {
     const lip = target.clone().addScaledVector(up, 0.17)
     bottle.root.position.copy(start).lerp(lip.addScaledVector(neck, -0.317), lift)
     bottle.root.position.y += 0.178 * Math.sin(lift * Math.PI)
-    stream.visible = t > 0.422 && t < 0.635
+    stream.visible = t >= STREAM_START && t < 0.635
     if (stream.visible) {
       const spout = bottle.root.position.clone().addScaledVector(neck, 0.317)
       const end = target.clone().addScaledVector(up, -0.063 + 0.054 * step(0.425, 0.624, t))
@@ -221,12 +236,19 @@ export function drinks(scene: Scene, lite: boolean, seats: Place[]) {
     const hold = (j: number, reach: number, grip: number, height: number) => {
       if (j < 0 || !reach) return
       const root = seats[j].root
-      const hand = root.worldToLocal(bottle.root.position.clone().addScaledVector(neck, height))
+      // The receiver reaches towards the exchange point, never across
+      // the helper's chest to chase a bottle at the far end of the table.
+      const base = !aisle
+        ? bottle.root.position.clone()
+        : j === helper
+          ? start.clone()
+          : exchange.clone().add(bottle.root.position).sub(start)
+      const hand = root.worldToLocal(base.addScaledVector(neck, height))
       const q = new Quaternion().setFromUnitVectors(up, neck.clone().applyQuaternion(root.quaternion.clone().invert()))
-      wrists.set(j, gripPose(hand, q, reach, grip))
+      wrists.set(j, gripPose(hand, q, reach, grip, j === helper ? 0.047 : 0.016))
     }
     const a = aisle ? 0.23 : 0.18
-    hold(i, pulse(t, 0, a, 0.805, 1), pulse(t, a - 0.074, a, 0.81, 0.9), 0.214)
+    hold(i, pulse(t, aisle ? 0.085 : 0, a, 0.805, aisle ? 0.941 : 1), pulse(t, a - 0.047, a, 0.81, 0.872), 0.257)
     if (aisle) {
       hold(
         helper,

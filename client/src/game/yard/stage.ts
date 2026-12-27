@@ -1,6 +1,8 @@
+import { bendLimb } from './bend.js'
 import { Group, InstancedMesh, Mesh, Points, Sprite, PerspectiveCamera, Vector3, WebGLRenderer, type Object3D } from 'three'
 import { GESTURE_MS, TEA_IMPACT, PROOF_MS, type GameView, type ModelId, type YardAction } from '../../../../shared/game.js'
-import { sound } from '../../services/audio.js'
+import { railCues } from './railCues.js'
+import { sound, preloadTrain, trainSound } from '../../services/audio.js'
 import { useLive } from '../../stores/live.js'
 import { useSettings, type YardLocation } from '../../stores/settings.js'
 import { readPose, readGesture, readTrain, sendGesture } from '../../services/realtime.js'
@@ -71,6 +73,8 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     return seat
   })
   const bar = compartment ? drinks(scene, lite, props) : null
+  const trainAudio = train && state.game ? railCues(trainSound) : null
+  if (train) preloadTrain()
   const service = compartment && state.game ? teaService(scene, compartment.openDoor, lite, props) : null
   const visit = layer.querySelector<HTMLButtonElement>('.yard-visit')
   let watching = false, focusVisit = 0, lastClink = 0
@@ -392,6 +396,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
         if (roomTime - clink < 730) sound('clink', !!useLive.getState().room?.settings.sound)
         lastClink = clink
       }
+      trainAudio?.(roomTime, enabled, trainState?.service, players, readGesture)
       const serving = service?.frame(enabled ? trainState?.service : undefined, players, roomTime)
       if (!serving) watching = false
       if (visit) {
@@ -473,8 +478,9 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
             f.drink,
             f.anger,
             f.shot?.rise ?? 0,
-            hold ? hold.position.clone().multiplyScalar(hold.reach) : undefined,
-            f.shot
+            hold?.position,
+            f.shot,
+            hold?.reach
           )
           const wrist = props[i].pose(event, f, roomTime / 1000, enabled, actor.head, remote ? head : undefined)
           if (!tossing && (wrist || hold)) actor.play((wrist ?? hold)!)
@@ -511,12 +517,19 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
             // Solve at the shoulder in seat space, then draw both sleeves
             // up to that same elbow even when the camera rolls or leans.
             const target = body.root.worldToLocal(hands.localToWorld(wrist.clone()))
-            elbow = body.leftElbow(target, local.lean, local.shot)
-            segment(left, hands.worldToLocal(body.root.localToWorld(elbow.clone())), wrist)
+            const palm = body.root.worldToLocal(hands.localToWorld(grip.position.clone())).sub(target)
+            const arm = body.fanArm(target, palm, local.lean, local.shot, right?.reachOffset)
+            elbow = arm.elbow
+            const cuff = hands.worldToLocal(body.root.localToWorld(arm.cuff))
+            segment(left, hands.worldToLocal(body.root.localToWorld(elbow.clone())), cuff)
             left.scale.x = left.scale.z = grip.scale.x * 6.8
           }
         }
-        if (body && right) body.pose(0.65 * breath, elbow, right.elbow, local.lean, local.shot)
+        if (body && right) {
+          body.pose(0.65 * breath, elbow, right.elbow, local.lean, local.shot, right.reachOffset)
+          bendLimb(body.rightUpper, right.sleeve)
+          if (left?.visible && elbow) bendLimb(body.leftUpper, left)
+        }
       }
     }
     renderer.render(scene, camera)

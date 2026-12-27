@@ -1,3 +1,4 @@
+import { railClips, type RailClip } from '../game/yard/railCues.js'
 import type { CueKind, GameCue } from '../../../shared/game.js'
 import { useLive } from '../stores/live.js'
 import { useSettings } from '../stores/settings.js'
@@ -19,7 +20,10 @@ export function unlockAudio(): void {
     if (!Constructor) return
     context ??= new Constructor()
     if (context.state === 'suspended') void context.resume().catch(() => {})
-    if (useSettings.getState().yard) preloadTap(context)
+    if (useSettings.getState().yard) {
+      preloadTap(context)
+      if (useLive.getState().room?.location === 'train') preloadTrain()
+    }
   } catch {
     // Браузер может заблокировать звук до взаимодействия с сайтом.
   }
@@ -33,6 +37,36 @@ function preloadTap(ctx: AudioContext) {
   loadingTap = true
   void fetch(path).then(r => r.arrayBuffer()).then(buf => ctx.decodeAudioData(buf))
     .then(clip => paper.set(path, clip)).catch(() => {}).finally(() => { loadingTap = false })
+}
+
+const trainClips = new Map<RailClip, AudioBuffer>()
+const loading = new Set<RailClip>()
+export function preloadTrain() {
+  const ctx = context
+  if (!ctx || !useSettings.getState().sound) return
+  for (const clip of railClips) {
+    if (trainClips.has(clip) || loading.has(clip)) continue
+    loading.add(clip)
+    void fetch(import.meta.env.BASE_URL + 'yard/' + clip + '.mp3')
+      .then(r => r.arrayBuffer()).then(raw => ctx.decodeAudioData(raw))
+      .then(buffer => trainClips.set(clip, buffer))
+      .catch(() => {}).finally(() => loading.delete(clip))
+  }
+}
+
+export function trainSound(clip: RailClip, level: number, rate: number) {
+  const ctx = context
+  const prefs = useSettings.getState()
+  if (!ctx || ctx.state !== 'running' || document.hidden || !useLive.getState().room?.settings.sound ||
+      !prefs.sound || !prefs.volume || !prefs.effects || !prefs.animated) return
+  const buffer = trainClips.get(clip)
+  if (!buffer) return preloadTrain()
+  const source = ctx.createBufferSource(), gain = ctx.createGain()
+  source.buffer = buffer
+  source.playbackRate.value = rate
+  gain.gain.value = level * prefs.volume * prefs.effects / 10000
+  source.connect(gain).connect(ctx.destination)
+  source.start()
 }
 
 export function tableImpact(cue: GameCue) {

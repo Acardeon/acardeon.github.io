@@ -100,6 +100,17 @@ export function gestureLook(head: Direction & { roll: number }, f: Frame) {
       roll: head.roll * free,
     }
   }
+  if (f.kind === 'like' || f.kind === 'middle') {
+    // Commit the eyes and chin first, accent the beat, then settle back.
+    const yes = f.kind === 'like'
+    const beat = ease(f.t, .055, .153, .153, .31)
+    const settle = ease(f.t, .183, .29, .29, .49)
+    return {
+      yaw: head.yaw + (yes ? 1.7 : -3.4) * beat,
+      pitch: head.pitch + (yes ? -6.2 : 5.3) * beat + (yes ? 2 : -1.5) * settle,
+      roll: head.roll + (yes ? 2.8 : -3.9) * f.show,
+    }
+  }
   if (f.kind === 'tea') {
     // Look over the rim when sipping. The spectator sees the neck follow
     // only part of a free camera turn while the cup touches the lips.
@@ -132,7 +143,9 @@ export function raisedHand(view: Direction, t: number, kind: 'like' | 'middle'):
   if (middle) position.y -= 0.028
   position.y += 0.077 * Math.sin(a * Math.PI) * step(0, 0.27, yaw)
   position.x -= 0.219 * (1 - step(0.31, 0.93, a)) * step(0, 0.27, yaw)
-  position.y += 0.012 * Math.sin(t * Math.PI * 3)
+  const accent = ease(t,.08,.189,.189,.32)
+  position.y += .007 * Math.sin(t * Math.PI * 3) + .014 * accent
+  position.z += (middle ? .018 : .009) * accent
   // With the back of the hand facing out, the straight middle finger
   // points up. Give the wrist a small flick as the other fingers close.
   const rotation = middle
