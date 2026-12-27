@@ -98,17 +98,26 @@ function gripPose(target: Vector3, turn: Quaternion, reach: number, grip: number
   }
 }
 
+const rimRadius = 0.0295
+const rimTube = 0.0015
+const gripOffset = 0.06
+// In the tilted rim's plane the two neighbours touch at azimuths
+// atan(cos(tilt)) and pi - atan(cos(tilt)). Put both on real vertices
+// of the 32-sided lip, nine segments apart, also present at full detail.
+const rimContact = 7 * Math.PI / 32
+const fourTilt = Math.acos(Math.tan(rimContact))
+
 export function shotGlass(parent: Group, home: Vector3, lite: boolean) {
   const glass = new Group()
   glass.name = 'Shot glass'
   glass.position.copy(home)
   parent.add(glass)
-  const n = lite ? 12 : 20
+  const n = lite ? 28 : 40
   const profile = [
     [0, -0.082],
     [0.025, -0.082],
     [0.026, -0.074],
-    [0.031, 0],
+    [rimRadius + rimTube, 0],
     [0.028, 0],
     [0.023, -0.067],
     [0, -0.067],
@@ -134,10 +143,14 @@ export function shotGlass(parent: Group, home: Vector3, lite: boolean) {
   glass.add(wall)
   const trim = new MeshPhongMaterial({ color: 0xf9dc98, specular: 0xfffef3, shininess: 42 })
   for (const [r, y] of [
-    [0.0303, -0.004],
+    [rimRadius, 0],
     [0.0255, -0.076],
   ]) {
-    const ring = new Mesh(new TorusGeometry(r, 0.00145, 5, n), trim)
+    const ring = new Mesh(new TorusGeometry(r, rimTube, y ? 5 : 15, y ? n : lite ? 32 : 64), trim)
+    if (!y) {
+      ring.name = 'Shot rim'
+      ring.rotation.z = rimContact - gripOffset
+    }
     ring.rotation.x = Math.PI / 2
     ring.position.y = y
     glass.add(ring)
@@ -150,7 +163,7 @@ export function shotGlass(parent: Group, home: Vector3, lite: boolean) {
   parent.add(shadow)
   // Contact is in world space, independently of seat yaw.
   const contact = new Vector3(0, 1.116, 0)
-  const clink = { axis: new Vector3(1, 0, 0), tilt: 0 }
+  const clink = { axis: new Vector3(1, 0, 0), tilt: 0, swivel: 0 }
   function pose(
     event: SeatGesture | undefined,
     f: Shot | undefined,
@@ -200,8 +213,7 @@ export function shotGlass(parent: Group, home: Vector3, lite: boolean) {
     // A round glass can turn about its own axis while keeping both the rim
     // and liquid level fixed. Approach from the side with a neutral wrist,
     // then roll the forearm as the base of the glass is raised.
-    const swivel = clamp(-0.74 * clink.axis.z, clink.axis.x < 0.5 ? 0.05 : -0.15, 0.6)
-    const salute = (0.12 + 0.038 * sway) * lift * (1 - f.contact) + swivel * f.contact
+    const salute = (0.12 + 0.038 * sway) * lift * (1 - f.contact) + clink.swivel * f.contact
     rotation.multiply(new Quaternion().setFromAxisAngle(up, salute * (1 - lips) + 1.04 * lips * (1 - tilt)))
     setLiquid(fill)
     const hold = new Vector3(0, -0.042 - 0.033 * f.contact, 0).applyQuaternion(rotation).add(glass.position)
@@ -341,9 +353,13 @@ export function drinks(scene: Scene, lite: boolean, seats: Place[]) {
       center.y = 1.116
       // Only the rims meet. Tilting each glass inward shortens the
       // projected diameter along the line between neighbouring centres.
-      const clinkTilt = clinking.length === 2 ? 0.35 : 0.41
+      const four = clinking.length === 4
+      const clinkTilt = four ? fourTilt : clinking.length === 2 ? 0.35 : 0.41
       const gap = Math.sin(Math.PI / clinking.length)
-      const radius = clinking.length < 2 ? 0 : 0.0307 * Math.sqrt(1 - (gap * Math.sin(clinkTilt)) ** 2) / gap
+      // Project the centreline of the lip. Its round cross section
+      // contributes the same thickness in every direction.
+      const extent = rimRadius * Math.sqrt(1 - (gap * Math.sin(clinkTilt)) ** 2) + rimTube
+      const radius = clinking.length < 2 ? 0 : extent / gap
       clinking.sort((a, b) => seats[a].root.rotation.y - seats[b].root.rotation.y)
       // Rotate the polygon as a whole to put each base on its own
       // passenger's side, including two people on the same bench.
@@ -354,13 +370,22 @@ export function drinks(scene: Scene, lite: boolean, seats: Place[]) {
         x += Math.sin(a)
         z += Math.cos(a)
       })
-      const angle = Math.atan2(x, z)
+      // With four right hands, rotate the square towards the thumb side.
+      // This leaves room for the elbows without twisting the wrists back.
+      const angle = Math.atan2(x, z) + (four ? 0.33 : 0)
       clinking.forEach((i, j) => {
         const a = angle + (2 * Math.PI * j) / clinking.length
         const shot = seats[i].shot!
         shot.contact.set(radius * Math.sin(a), 0, radius * Math.cos(a)).add(center)
         shot.clink.tilt = clinkTilt
-        shot.clink.axis.set(-Math.cos(a), 0, Math.sin(a)).applyQuaternion(seats[i].root.quaternion.clone().invert())
+        const { axis } = shot.clink
+        axis.set(-Math.cos(a), 0, Math.sin(a)).applyQuaternion(seats[i].root.quaternion.clone().invert())
+        // Align all four grips to their own radius, with the index fingers
+        // just outside the next palm. Seat yaw alone puts two hands across
+        // each other's path even when the rims themselves are tangent.
+        shot.clink.swivel = four
+          ? -Math.atan2(axis.z, axis.x) - gripOffset
+          : clamp(-0.74 * axis.z, axis.x < 0.5 ? 0.05 : -0.15, 0.6)
       })
     }
     return clinking.length >= 2 ? clink : undefined

@@ -1,7 +1,7 @@
 import { useHandKeys } from './yard/keys.js'
 import { seenDeal } from './yard/hit.js'
 import { YardCanvas, SwitchView } from './yard/Yard.js'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent } from 'react'
 import { TrumpProof } from './TrumpProof.js'
 import { CardTransfers } from './CardTransfers.js'
@@ -9,6 +9,7 @@ import { Landings } from './landings.js'
 import { tableImpact } from '../services/audio.js'
 import { Flights } from './Flights.js'
 import { useCardDrag } from './useCardDrag.js'
+import { canDefend, defenseInput, DefenseIntent } from './defenseIntent.js'
 import { fanSlot, highlightedCards, previewCovers, sortHand } from './hand.js'
 import { useReducedMotion, motion } from 'framer-motion'
 import {
@@ -171,8 +172,16 @@ export function Board({ room, game, self, phone = false, results = false }: { ro
   const report = useLive(state => state.report)
   const now = useClock(game.pause?.deadline ?? game.deadline)
   const seconds = game.deadline === null ? null : Math.max(0, Math.ceil((game.deadline - now) / 1000))
-  const [selected, setSelected] = useState<CardId[]>([])
-  const [target, setTarget] = useState<CardId | null>(null)
+  const [selection, renderSelection] = useState<{ cards: CardId[], target: CardId | null }>({ cards: [], target: null })
+  const latest = useRef(selection)
+  function choose(cards: CardId[] = [], target: CardId | null = null) {
+    // Both orders (card first / target first) can complete before a repaint.
+    latest.current = { cards, target }
+    renderSelection(latest.current)
+  }
+  const [pending, setPending] = useState<{ cards: CardId[], defense?: DefenseIntent } | null>(null)
+  const defense = pending?.defense
+  const submitting = useRef(false)
   const [order, setOrder] = useState<CardId[]>([])
   const [busy, setBusy] = useState(false)
   const [airborne, setAirborne] = useState<ReadonlySet<CardId>>(() => new Set())
@@ -180,9 +189,14 @@ export function Board({ room, game, self, phone = false, results = false }: { ro
 
   useEffect(() => {
     if (connected && game.phase !== 'PAUSED') return
-    setSelected([])
-    setTarget(null)
+    choose()
   }, [connected, game.phase])
+  useLayoutEffect(() => {
+    defense?.update(game, self, connected, async (card, target) => {
+      const reply = await request('game:defend', { ...actionMeta(game), card, target })
+      return reply.ok
+    })
+  }, [defense, game, self, connected])
 
   const reserved = yard && game.result?.epaulettes?.cards
   const hand = reserved ? game.hand.filter(card => !reserved.some(six => six.id === card.id)) : game.hand
@@ -192,13 +206,15 @@ export function Board({ room, game, self, phone = false, results = false }: { ro
   const waiting = !connected || busy || game.phase === 'DEALING' || game.phase === 'ROUND_RESOLUTION' || game.phase === 'FINISHED' || game.phase === 'PAUSED' || !localSeat || localSeat.out
   const canAttack = game.legal.attack.length > 0
   const canThrow = game.legal.throw.length > 0
-  const chosen = selected.filter(id => handById.has(id))
-  const activeTarget = target && game.table.some(pair => pair.attack.id === target && !pair.defense) ? target : null
+  const targetOpen = (id: CardId | null) => id && game.table.some(pair => pair.attack.id === id && !pair.defense) ? id : null
+  const chosen = (pending?.cards ?? selection.cards).filter(id => handById.has(id))
+  const activeTarget = targetOpen(pending ? defense?.target ?? null : selection.target)
   const handOrder = [...order.filter(id => handById.has(id)), ...hand.filter(card => !order.includes(card.id)).map(card => card.id)]
   const ordered = sortHand(handOrder.map(id => handById.get(id)!), game.trump, prefs.sort)
-  const legal = highlightedCards(game, activeTarget, chosen)
   const preview = prefs.hints && game.defenderId === self && (game.phase === 'ATTACK' || game.phase === 'DEFENSE')
   const visibleTable = airborne.size ? game.table.filter(pair => !airborne.has(pair.attack.id)) : game.table
+  const input = defenseInput(game, self, visibleTable)
+  const legal = highlightedCards(input, activeTarget, chosen)
   const covers = preview ? previewCovers({ ...game, table: visibleTable }, activeTarget) : new Set<CardId>()
   // Keep the rules and input independent from hints. A bright legal card
   // must not give away a new target before it has reached the tabletop.
@@ -213,7 +229,7 @@ export function Board({ room, game, self, phone = false, results = false }: { ro
   }, [batch,yard,prefs.animated,game.phase])
 
   function moveCard(id: CardId, beforeOrAfter: CardId) {
-    if (id === beforeOrAfter) return
+    if (submitting.current || id === beforeOrAfter) return
     if ((handById.get(id)?.suit === game.trump) !== (handById.get(beforeOrAfter)?.suit === game.trump)) {
       report('Козыри всегда справа. Перемещайте карты внутри своей группы.')
       return
@@ -227,19 +243,24 @@ export function Board({ room, game, self, phone = false, results = false }: { ro
   }
 
   async function playCards(ids: CardId[], cover?: CardId) {
-    if (waiting || !ids.length) return false
+    if (waiting || submitting.current || !ids.length) return false
+    if (cover && (ids.length !== 1 || !canDefend(input, ids[0], cover))) return false
+    submitting.current = true
     setBusy(true)
-    const meta = actionMeta(game)
     try {
-      const reply = cover ? await request('game:defend', { ...meta, card: ids[0], target: cover })
-        : canAttack ? await request('game:attack', { ...meta, cards: ids })
-          : await request('game:throw', { ...meta, cards: ids })
-      if (reply.ok) {
-        setSelected([])
-        setTarget(null)
+      if (cover) {
+        const intent = new DefenseIntent(game, ids[0], cover)
+        choose()
+        setPending({ cards: ids, defense: intent })
+        return await intent.result
       }
+      setPending({ cards: ids })
+      const reply = await request(canAttack ? 'game:attack' : 'game:throw', { ...actionMeta(game), cards: ids })
+      if (reply.ok) choose()
       return reply.ok
     } finally {
+      setPending(null)
+      submitting.current = false
       setBusy(false)
     }
   }
@@ -249,63 +270,68 @@ export function Board({ room, game, self, phone = false, results = false }: { ro
       event.preventDefault()
       return
     }
-    if (waiting) return
-    if (event && activeTarget && (game.legal.bluff || game.legal.defend[activeTarget]?.includes(card.id))) {
-      void playCards([card.id], activeTarget)
+    if (waiting || submitting.current) return
+    const aim = targetOpen(latest.current.target)
+    const picked = latest.current.cards.filter(id => handById.has(id))
+    if (event && aim && canDefend(input, card.id, aim)) {
+      void playCards([card.id], aim)
       return
     }
-    if (chosen.includes(card.id)) {
-      setSelected(chosen.filter(id => id !== card.id))
+    if (picked.includes(card.id)) {
+      choose(picked.filter(id => id !== card.id), aim)
       return
     }
     if ((canAttack && game.legal.attack.includes(card.id)) || (canThrow && legal.has(card.id))) {
-      const matched = chosen.filter(id => legal.has(id) && (!canAttack || handById.get(id)?.rank === card.rank))
+      const matched = picked.filter(id => legal.has(id) && (!canAttack || handById.get(id)?.rank === card.rank))
       if (matched.length >= capacity) {
         report('Больше карт в этом раунде не поместится.')
         return
       }
-      setSelected([...matched, card.id])
-    } else if (game.legal.bluff || legal.has(card.id)) {
-      setSelected([card.id])
+      choose([...matched, card.id])
+    } else if (input.legal.bluff || legal.has(card.id)) {
+      choose([card.id], aim)
     }
   }
 
   function chooseTarget(id: CardId) {
-    if (waiting || !game.legal.take) return
-    const options = game.legal.defend[id] ?? []
-    if (!game.legal.bluff && !options.length) {
+    if (waiting || submitting.current || !input.legal.take || !targetOpen(id)) return
+    const options = input.legal.defend[id] ?? []
+    if (!input.legal.bluff && !options.length) {
       report('В вашей руке нет карты для покрытия этой атаки.')
       return
     }
-    if (chosen[0] && (game.legal.bluff || options.includes(chosen[0]))) void playCards([chosen[0]], id)
-    else setTarget(activeTarget === id ? null : id)
+    const picked = latest.current.cards.filter(card => handById.has(card))
+    if (picked[0] && canDefend(input, picked[0], id)) void playCards([picked[0]], id)
+    else choose(picked, latest.current.target === id ? null : id)
   }
 
   async function special(kind: 'game:challenge' | 'game:transfer', card: CardId) {
-    if (busy || !connected) return false
+    if (busy || submitting.current || !connected) return false
+    submitting.current = true
     setBusy(true)
     try {
+      if (kind === 'game:transfer') setPending({ cards: [card] })
       const result = await request(kind, { ...actionMeta(game), card })
-      if (result.ok) {
-        setTarget(null)
-        setSelected([])
-      }
+      if (result.ok) choose()
       return result.ok
-    } finally { setBusy(false) }
+    } finally {
+      setPending(null)
+      submitting.current = false
+      setBusy(false)
+    }
   }
 
   const passLabel = game.voting ? 'Отбой' : game.phase === 'TAKING' ? 'Пас' : 'Бито'
   const roundMove = game.legal.take ? 'game:take' : game.legal.pass ? 'game:pass' : undefined
   async function confirmMove() {
-    if (waiting || !roundMove) return
+    if (waiting || submitting.current || !roundMove) return
+    submitting.current = true
     setBusy(true)
     try {
       const reply = await request(roundMove, actionMeta(game))
-      if (reply.ok) {
-        setSelected([])
-        setTarget(null)
-      }
+      if (reply.ok) choose()
     } finally {
+      submitting.current = false
       setBusy(false)
     }
   }
@@ -317,19 +343,24 @@ export function Board({ room, game, self, phone = false, results = false }: { ro
     '--card-scale': prefs.scale / 100,
   } as CSSProperties
   const transfer = (card: CardId) => special('game:transfer', card)
-  const drag = useCardDrag(game, waiting, connected, activeTarget, moveCard, playCards, transfer)
+  const drag = useCardDrag(input, waiting, connected, activeTarget, moveCard, playCards, transfer)
   const canTransfer = !!game.legal.transfer?.length
   const toTransfer = drag.id ?? chosen[0]
   const voters = game.players.filter(p => !p.out)
   const approved = voters.filter(p => p.passed).length
   const keyboard = yard && prefs.yardControls === 'free' && !!localSeat && !localSeat.out
   const roundShortcut = keyboard && !waiting && !drag.id && roundMove ? 'S' : undefined
-  const keys = useHandKeys({ enabled: keyboard, waiting: waiting || !!drag.id, game, ordered, chosen, legal,
+  const keys = useHandKeys({ enabled: keyboard, waiting: waiting || !!drag.id, game: input, ordered, chosen, legal,
     target: activeTarget, select, play: playCards, transfer, confirmMove, report })
   const focus = drag.focus ?? (drag.id ? undefined : keys.focus)
   const focusIndex = ordered.findIndex(c => c.id === focus)
   const showHints = phone ? prefs.mobileTextHints : !yard || prefs.yardHints
-  const selfHint = !showHints ? null : phone && localSeat
+  const selfHint = !showHints ? null
+    : pending && !connected ? 'Восстанавливаем соединение…'
+    : defense ? game.phase === 'ATTACK' ? 'Ждём окончания атаки…' : 'Ждём подтверждения защиты…'
+    : pending ? 'Ждём подтверждения хода…'
+    : drag.target ? 'Отпустите карту, чтобы побить'
+    : phone && localSeat
     ? connected ? mobileHint(game, localSeat, prefs.russianRanks) : 'Восстанавливаем соединение…'
     : game.phase === 'DEALING' ? 'Раздаём карты'
     : game.voting ? `Отбой · ${approved} из ${voters.length} подтвердили`
@@ -340,7 +371,7 @@ export function Board({ room, game, self, phone = false, results = false }: { ro
     : game.legal.bluff ? 'В режиме «Шулеры» можно отбиться любой картой'
     : game.phase === 'ROUND_RESOLUTION' ? 'Бито' : game.result ? 'Партия завершена' : localSeat?.out ? 'Вы вышли из партии'
     : canAttack ? 'Выберите карты для атаки'
-      : game.legal.take ? 'Выберите карту в руке и цель на столе'
+      : game.legal.take ? activeTarget ? 'Выберите карту в руке' : chosen.length || drag.id ? 'Выберите цель на столе' : 'Выберите карту в руке и цель на столе'
         : defending ? 'Всё побито. Ждём остальных'
         : canThrow ? 'Выберите карты, чтобы подкинуть'
           : 'Ожидайте хода других игроков'
@@ -384,15 +415,16 @@ export function Board({ room, game, self, phone = false, results = false }: { ro
             <div className={`table-center ${game.table.length ? 'table-center--cards' : ''}`}>
               {game.phase === 'DEALING' ? game.proof && (!yard || !prefs.animated) && <TrumpProof proof={game.proof} playerId={game.attackerId} self={self} />
               : game.table.length ? <div className={`table-pairs pairs--${game.table.length + Number(canTransfer)}`} aria-label="Карты на столе">
-                {game.table.map(pair => <CardPairView key={pair.attack.id} pair={pair} selected={(drag.target ?? keys.active ?? activeTarget) === pair.attack.id}
+                {game.table.map(pair => <CardPairView key={pair.attack.id} pair={pair} selected={(defense ? activeTarget : drag.target ?? keys.active ?? activeTarget) === pair.attack.id}
                   challenge={game.legal.challenge && !busy && connected ? id => void special('game:challenge', id) : undefined}
-                  highlight={drag.target === pair.attack.id || (prefs.hints && !drag.id && (keyboard
+                  highlight={defense ? activeTarget === pair.attack.id : drag.target === pair.attack.id || (prefs.hints && !drag.id && (keyboard
                     ? keys.targets.includes(pair.attack.id)
-                    : Boolean(chosen[0] && game.legal.defend[pair.attack.id]?.includes(chosen[0]))))}
+                    : Boolean(chosen[0] && input.legal.defend[pair.attack.id]?.includes(chosen[0]))))}
                   onTarget={chooseTarget} />)}
                 {canTransfer && <button type="button" data-transfer-slot aria-label="Перевод на следующего игрока"
                   className={`transfer-slot ${toTransfer && game.legal.transfer?.includes(toTransfer) ? 'transfer-slot--ready' : ''}`}
                   onClick={() => {
+                    if (waiting || submitting.current) return
                     const id = chosen[0] ?? (game.legal.transfer?.length === 1 ? game.legal.transfer[0] : undefined)
                     if (id && game.legal.transfer?.includes(id)) void transfer(id)
                     else report('Выберите карту того же достоинства для перевода.')

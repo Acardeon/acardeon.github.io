@@ -6,6 +6,7 @@ import { useSettings } from '../stores/settings.js'
 import { CardFace } from './CardFace.js'
 import { projectedFace, tabletop, type Point2 } from './yard/hit.js'
 import { defenseDrop } from './defenseDrop.js'
+import { canDefend } from './defenseIntent.js'
 import { attackDrop, touchIntent, touchRow, yardThrowPoint } from './hand.js'
 
 type Slot = { card: Card; rect: DOMRect; row?: number; face?: Point2[] }
@@ -24,6 +25,7 @@ interface Pickup {
   yard: boolean
   hand: DOMRect[]
   throwAt?: Point2
+  aim?: Point2 & { target: CardId }
   lifted?: boolean
 }
 type Landing = 'held' | 'pending' | 'return'
@@ -208,18 +210,28 @@ export function useCardDrag(game: GameView, waiting: boolean, connected: boolean
       return { left, top, width, height, face: projectedFace.get(el) }
     }
     const transferSlot = surface?.querySelector('[data-transfer-slot]')
-    const drop = surface && node && game.legal.take ? defenseDrop(game.legal, p.slot.card.id, {
+    const direct = node?.closest<HTMLElement>('.table-card--attack:enabled')?.dataset.played as CardId | undefined
+    let drop = surface && node && game.legal.take ? defenseDrop(game.legal, p.slot.card.id, {
       held: { left: p.x - p.grabX, top: p.y - p.grabY, width: p.slot.rect.width, height: p.slot.rect.height },
       overlapOnly: !table || p.mouse,
       world: !!tabletop.get(surface),
       transferBox: transferSlot ? bounds(transferSlot) : undefined,
       attacks: Array.from(surface.querySelectorAll<HTMLButtonElement>('.table-card--attack:enabled'),
         el => ({ id: el.dataset.played as CardId, rect: bounds(el) })),
-      direct: node.closest<HTMLElement>('.table-card--attack:enabled')?.dataset.played as CardId | undefined,
+      direct,
       pair: node.closest<HTMLElement>('[data-target]')?.dataset.target as CardId | undefined,
       chosen: chosenTarget, slot, freeTable: !node.closest('.table-card,.table-pile,.table-seat'),
     }) : undefined
+    // The projected faces can move under a stationary pointer between
+    // pointermove and pointerup. Keep the lit attack in the gesture itself,
+    // before React paints, without drifting along a chain of small moves.
+    const aim = p.aim
+    const delta = aim ? Math.hypot(p.x - aim.x, p.y - aim.y) : Infinity
+    const steady = aim && delta <= (p.touch ? 7 : 4) && surface && !slot &&
+      (!direct || direct === aim.target || delta < 1) && !node?.closest('.table-card--defense')
+    if (steady) drop = canDefend(game, p.slot.card.id, aim.target) ? aim.target : undefined
     const target = drop === 'transfer' ? undefined : drop
+    if (p.yard && !steady) p.aim = target ? { target, x: p.x, y: p.y } : undefined
     if (!releasing && (!ghost || ghost.target !== target)) setGhost({ pickup: p, landing: 'held', target })
     if (element.current) element.current.style.transform = transform(p)
     return { node, table, surface, slot, target, translate: drop === 'transfer' }
