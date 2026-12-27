@@ -1,10 +1,11 @@
 import { bendLimb } from './bend.js'
-import { neckline, suit, armhole } from './skin.js'
+import { suit, armhole } from './skin.js'
+import { neutralFace, type Expression } from './reactions.js'
 import { face } from './faces.js'
 import { contactShadow, firstGrip, openHand, opponentGrip, playingHand } from './hands.js'
 import { lower, raisedWaist, sleeveMesh, torso } from './wardrobe.js'
 import { step, type WristPose } from './throw.js'
-import { Euler, Group, Object3D, Quaternion, Vector3 } from 'three'
+import { Euler, Group, Matrix4, Object3D, Quaternion, Vector3 } from 'three'
 import { MODELS, type ModelId } from '../../../../shared/game.js'
 import { clamp, rad } from './mesh.js'
 
@@ -101,16 +102,6 @@ const up = new Vector3(0, 1, 0)
 const down = new Vector3(0, -1, 0)
 const flip = new Quaternion(1, 0, 0, 0)
 const initial = new Quaternion().setFromAxisAngle(up, Math.PI)
-function orientWrist(q: Quaternion, target: Quaternion, motion: WristPose, local = false) {
-  const a = motion.reach
-  if (motion.gesture === 'middle') {
-    // Crossing 180 degrees in yaw must not reverse the interpolation
-    // halfway through raising the hand. Pass through a thumb-up pose.
-    const via = new Quaternion().setFromEuler(new Euler(0.84, 1.58, 0, 'YXZ'))
-    if (local) via.premultiply(initial)
-    q.slerp(via, a).slerp(via.slerp(target, a), a)
-  } else q.slerp(target, a)
-}
 
 export function segment(part: Object3D, from: Vector3, to: Vector3) {
   const axis = new Vector3().subVectors(to, from)
@@ -122,7 +113,15 @@ export function segment(part: Object3D, from: Vector3, to: Vector3) {
   if (part.name === 'UpperArm') part.quaternion.setFromUnitVectors(down, axis).multiply(flip)
   else part.quaternion.setFromUnitVectors(up, axis)
 }
-function armElbow(shoulder: Vector3, hand: Vector3, side: number, frame: Quaternion, fingers?: Vector3) {
+function armElbow(
+  shoulder: Vector3,
+  hand: Vector3,
+  side: number,
+  frame: Quaternion,
+  fingers?: Vector3,
+  lift = 0,
+  raise = 0
+) {
   // Intersect the two joint spheres in jacket space. The upper arm is a
   // little longer than the forearm. Keep the elbow out from the ribs as
   // the wrist moves towards the face, back as it drops below the table.
@@ -134,6 +133,9 @@ function armElbow(shoulder: Vector3, hand: Vector3, side: number, frame: Quatern
   const forward = step(0, 0.26, delta.z)
   const across = step(0, 0.16, -side * delta.x) * forward
   const pole = new Vector3(side * (0.36 + 0.68 * forward), -0.85, -0.95 + 0.84 * forward + 0.84 * across)
+  // A raised, vertical finger leads the forearm upwards. Let the elbow
+  // tuck under it rather than cranking the wrist to point at the ceiling.
+  if (lift) pole.lerp(new Vector3(side * 0.18, -1, 0.14), lift)
   const along = (distance * distance + upper * upper - lower * lower) / (2 * distance)
   delta.divideScalar(distance)
   pole.addScaledVector(delta, -pole.dot(delta)).normalize()
@@ -156,6 +158,32 @@ function armElbow(shoulder: Vector3, hand: Vector3, side: number, frame: Quatern
     const weight = step(0.58, 1.42, aim.angleTo(forearm))
     const turn = pole.clone().cross(aim).dot(delta)
     pole.applyAxisAngle(delta, -0.68 * weight * Math.tanh(2.1 * turn))
+  }
+  if (side < 0) {
+    // At the table the elbow can swivel about the shoulder-to-wrist
+    // line, leaving the planted hand and the two bone lengths unchanged.
+    const support = Math.max(
+      step(0, 0.27, raise),
+      step(0.697, 0.78, hand.y) * step(1.001, 0.92, hand.y) * step(0.032, 0.127, delta.z)
+    )
+    if (support > 0) {
+      const vertical = up.clone().applyQuaternion(inverse)
+      const rise = delta.dot(vertical)
+      vertical.addScaledVector(delta, -rise)
+      const span = vertical.length() * bend
+      vertical.normalize()
+      const current = pole.dot(vertical)
+      const required = clamp((0.831 - shoulder.y - along * rise) / Math.max(0.001, span), -0.99, 0.89)
+      const need = required - current
+      if (need > 0) {
+        const outward = delta.clone().cross(vertical)
+        const height = current + need * support * step(0, 0.08, need)
+        pole
+          .copy(vertical)
+          .multiplyScalar(height)
+          .addScaledVector(outward, Math.sqrt(1 - height * height))
+      }
+    }
   }
   const elbow = delta.multiplyScalar(along).addScaledVector(pole, bend)
   return elbow.applyQuaternion(frame).add(shoulder)
@@ -185,26 +213,77 @@ function shoulderTravel(shoulder: Vector3, target: Vector3) {
   return delta.setLength(Math.max(0, reach - 0.581) * step(0.581, 0.64, reach))
 }
 
-// Free gestures can follow a distant look target only within the reach of
-// the arm. Keep the elbow slightly bent and bring the wrist back in line
-// with the forearm. Held objects use their own fixed contact points instead.
-function guideHand(wrist: Object3D, shoulder: Vector3, frame: Quaternion) {
-  const offset = wrist.position.clone().sub(shoulder).clampLength(0, 0.578)
-  wrist.position.copy(shoulder).add(offset)
-  const elbow = armElbow(shoulder, wrist.position, -1, frame)
-  const forearm = offset.subVectors(wrist.position, elbow).normalize()
-  const hand = new Vector3(0, 0, -1).applyQuaternion(wrist.quaternion)
-  const bend = hand.angleTo(forearm)
-  // Side-to-side deviation is more limited than forward flexion. Blend
-  // the constraint in before the joint reaches the end of its arc.
-  const sideways = Math.abs(forearm.dot(new Vector3(1, 0, 0).applyQuaternion(wrist.quaternion)))
-  const limit = (62 - 16 * sideways * sideways) * rad
-  if (bend > limit - 0.16) {
-    const align = new Quaternion().setFromUnitVectors(hand, forearm)
-    const excess = bend - limit
-    const correction = excess >= 0.16 ? excess : (excess + 0.16) ** 2 / 0.64
-    wrist.quaternion.premultiply(new Quaternion().slerp(align, correction / bend))
+// Treat the sleeve end as the joint. On the way down the cuff leads and
+// the palm follows it, rather than rotating about the centre of the hand.
+function guideHand(
+  wrist: Object3D,
+  shoulder: Vector3,
+  frame: Quaternion,
+  motion: WristPose,
+  target: Vector3,
+  facing: Quaternion,
+  local: boolean
+) {
+  const a = motion.reach
+  if (a === 0) return
+  const middle = motion.gesture === 'middle'
+  const grip = motion.grip ?? 0
+  const pivot = local ? new Vector3(0, 0.038, 0.033) : new Vector3(0, 0.031, 0.026)
+  const start = pivot.clone().applyQuaternion(wrist.quaternion).add(wrist.position)
+  const axis = handAxis(wrist)
+  const aim = new Vector3(0, 0, -1).applyQuaternion(facing)
+  const end = target.clone().addScaledVector(aim, -0.027)
+  end.y += local && middle ? -0.007 : 0.02
+  const cuff = start.clone().lerp(end, a)
+  // Unweight the palm before advancing. Keep the elbow out from the
+  // ribs as the hand sweeps across the chest towards the opposite side.
+  const sweep = Math.sin(Math.PI * a)
+  const side = local ? -1 : 1
+  cuff.y += 0.081 * sweep
+  cuff.x -= side * 0.058 * sweep
+  cuff.z += side * 0.079 * sweep
+  const offset = cuff.clone().sub(shoulder)
+  const active = step(0, 0.4, a)
+  const distance = offset.length()
+  const limit = clamp(distance, 0.28, 0.55)
+  cuff.addScaledVector(offset, active * (limit / distance - 1))
+
+  function axes(at: Vector3, raise = 0) {
+    const elbow = armElbow(shoulder, at, -1, frame, undefined, middle ? 0.92 * raise : 0, raise)
+    const forearm = at.clone().sub(elbow).normalize()
+    const outside = elbow.clone().sub(shoulder).cross(forearm).normalize()
+    return { forearm, outside, elbow }
   }
+  // Measure pronation from the elbow's own plane. This stays continuous
+  // when the camera turns through either end of the yaw range.
+  const rest = axes(start)
+  const back = up
+    .clone()
+    .applyQuaternion(wrist.quaternion)
+    .applyQuaternion(new Quaternion().setFromUnitVectors(axis, rest.forearm))
+  const neutral = Math.atan2(rest.outside.clone().cross(back).dot(rest.forearm), rest.outside.dot(back))
+  const { forearm, outside, elbow } = axes(cuff, a)
+  const upright = aim.clone().cross(up).normalize().applyQuaternion(new Quaternion().setFromUnitVectors(aim, forearm))
+  const thumb = Math.atan2(outside.clone().cross(upright).dot(forearm), Math.max(0.12, outside.dot(upright)))
+  const roll = neutral + ((middle ? 1.39 : thumb) - neutral) * (0.8 * a + 0.2 * grip)
+  outside.applyAxisAngle(forearm, roll)
+
+  // Flexion and lateral deviation have different ranges. Resolve them
+  // separately so an extreme look direction cannot twist the palm over.
+  const lateral = forearm.clone().cross(outside)
+  const point = axis.lerp(aim, a).normalize()
+  const along = Math.max(0.22, point.dot(forearm))
+  const flex = 0.78 * Math.tanh(point.dot(outside) / (0.78 * along))
+  const tilt = 0.39 * Math.tanh(point.dot(lateral) / (0.39 * along))
+  const limited = forearm.clone().addScaledVector(outside, flex).addScaledVector(lateral, tilt).normalize()
+  point.lerp(limited, active).normalize()
+  back.copy(outside).applyQuaternion(new Quaternion().setFromUnitVectors(forearm, point))
+  lateral.crossVectors(point, back)
+  wrist.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(lateral, back, point.negate()))
+  // The thumb grip already rolls the skin through a quarter turn.
+  if (!middle) wrist.rotateZ((grip * Math.PI) / 2)
+  wrist.position.copy(cuff).sub(pivot.applyQuaternion(wrist.quaternion))
+  return elbow
 }
 
 type ToastPose = { toastRise: number; contact: number; lift: number }
@@ -233,9 +312,7 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
     spine = group('Spine', pelvis)
   const chest = group('Chest', spine),
     neck = group('Neck', chest)
-  const { head, eyes, pose: expression } = face(m, lite)
-  const throat = neckline(p.height, p.skin, lite)
-  chest.add(throat.mesh)
+  const { head, eyes, pose: expression, throat } = face(m, lite)
   neck.add(head)
   neck.position.set(0, p.height - 0.096, 0.019)
   head.position.set(0, 0.096, 0.006)
@@ -246,6 +323,10 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
   chest.add(clothes)
   const tailor = suit(clothes, p.shoulder)
   const lifts = [0, 0]
+  let feeling = neutralFace
+  const react = (mood: Expression) => {
+    feeling = mood
+  }
   let breathing = 0
   function drape() {
     tailor(chest.quaternion, lifts[1], lifts[0], breathing)
@@ -268,19 +349,27 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
   // Seen from across the table, the curled fingers are on the backs of
   // the cards. The thumb and palm stay on the player's side. The packet
   // occupies only |z| < 6 mm, with its lowest corner above y = -59 mm.
-  fan.add(opponentGrip(p, lite))
+  const packet = opponentGrip(p, lite)
+  fan.add(packet.hand)
   fan.rotation.set(0.095, -0.16, -0.115, 'YXZ')
   const fanOffset = fan.position.clone()
   const fanRest = fan.quaternion.clone()
   const swing = new Euler(0, 0, 0, 'YXZ')
   const grip = new Vector3()
   let articulated = false
-  function connect(arm: (typeof arms)[number], shoulder: Vector3, hand: Vector3, side: number, aim?: Vector3) {
-    const elbow = armElbow(shoulder, hand, side, chest.quaternion, aim)
+  function connect(
+    arm: (typeof arms)[number],
+    shoulder: Vector3,
+    hand: Vector3,
+    side: number,
+    aim?: Vector3,
+    guided?: Vector3
+  ) {
+    const elbow = guided ?? armElbow(shoulder, hand, side, chest.quaternion, aim)
     segment(arm.upper, shoulder, elbow)
     segment(arm.lower, elbow, hand)
     bendLimb(arm.upper, arm.lower)
-    if (side === -1) right.fitSleeve(elbow, hand)
+    if (side === -1) right.fitSleeve(arm.lower)
     lifts[side === 1 ? 1 : 0] = armhole(arm.upper, chest.quaternion, side)
     return elbow
   }
@@ -294,19 +383,21 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
   function play(motion: WristPose) {
     const { wrist } = right,
       a = motion.reach
-    wrist.position.lerp(motion.position, a)
-    wrist.position.y += 0.072 * Math.sin(a * Math.PI)
-    if (motion.gesture === 'like' || motion.gesture === 'middle') wrist.position.z += 0.121 * Math.sin(a * Math.PI)
-    orientWrist(wrist.quaternion, motion.rotation, motion)
+    const shoulder = new Vector3(-p.shoulder, 0.94, 0).applyQuaternion(chest.quaternion).add(chest.position)
+    const free = motion.gesture === 'like' || motion.gesture === 'middle'
+    let guided: Vector3 | undefined
+    if (free) guided = guideHand(wrist, shoulder, chest.quaternion, motion, motion.position, motion.rotation, false)
+    else {
+      wrist.position.lerp(motion.position, a)
+      wrist.position.y += 0.072 * Math.sin(a * Math.PI)
+      wrist.quaternion.slerp(motion.rotation, a)
+    }
     wrist.scale.setScalar(1 + (motion.scale - 1) * a)
     right.bend(motion)
     articulated = true
-    const shoulder = new Vector3(-p.shoulder, 0.94, 0).applyQuaternion(chest.quaternion).add(chest.position)
-    const free = motion.gesture === 'like' || motion.gesture === 'middle'
-    if (free) guideHand(wrist, shoulder, chest.quaternion)
     if (motion.curl) cardWrist(wrist, shoulder, chest.quaternion, motion.curl)
     const end = cuff()
-    connect(arms[0], shoulder, end, -1, free ? undefined : handAxis(wrist))
+    connect(arms[0], shoulder, end, -1, free ? undefined : handAxis(wrist), guided)
     drape()
   }
   function pose(
@@ -329,14 +420,24 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
   ) {
     const turning = (clamp(Math.abs(bodyYaw) - 30, 0, 75) * Math.sign(bodyYaw)) / 3
     const y = turning * (1 - 0.8 * lean - 0.6 * drink) * (1 - (toast?.lift ?? 0))
-    const phase = t * (1.51 + 0.052 * m) + m * 1.17
-    const breath = 0.0031 * Math.sin(phase) + 0.0007 * Math.sin(phase * 2 - 0.5) + 0.004 * smoking
+    const phase = t * (1.4 + 0.061 * m) + m * 1.17 + 0.185 * Math.sin(t * 0.565 + m)
+    const air = 0.0041 * Math.sin(phase) + 0.0013 * Math.sin(phase * 2 - 0.7)
+    const breath = air * (1 - 0.61 * drink - 0.33 * smoking) + 0.0048 * smoking + 0.005 * feeling.inhale
+    const relax = (1 - drink) * (1 - smoking) * (1 - (toast?.toastRise ?? 0)) * (1 - stand) * (1 - lean)
+    const accent = relax * (feeling.nod * 0.063 + 0.016 * feeling.dismay - 0.009 * feeling.smile)
+    const weightShift =
+      relax * (0.0032 * Math.sin(0.615 * phase) + 0.0016 * Math.sin(0.935 * phase - 0.91) + 0.004 * feeling.tilt)
     // Allow the near shoulder to follow the arm. Shift the rib cage about
     // the lumbar spine, keeping the hips and the contact points stationary.
     const free = (1 - lean) * (1 - stand) * (1 - (toast?.toastRise ?? 0)) * (1 - drink)
     const intent = free * Math.max(reach, aside * 0.61, anger)
     const sink = free * (m === 3 ? 0.015 : m === 1 ? 0.009 : 0)
-    const nod = free * (0.0065 * Math.sin(phase - 0.48) + 0.003 * Math.sin(phase * 1.72))
+    const nod =
+      free *
+      (0.009 * Math.sin(phase - 0.48) +
+        0.003 * Math.sin(phase * 1.72) +
+        0.009 * feeling.focus -
+        0.008 * feeling.surprise)
     const roll = free * ([-0.019, 0.087, -0.031, 0.057, -0.009, -0.047][m] + 0.012 * Math.sin(0.71 * phase))
     // Pivot around the seated waist. Neck and shoulders share the same transform.
     chest.rotation.set(0.1 * lean, -y * rad, 0.245 * lean, 'YXZ')
@@ -344,7 +445,8 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
     if (!toast?.toastRise) {
       chest.rotation.x += 0.048 * intent + nod - sink
       chest.rotation.y += 0.059 * intent
-      chest.rotation.z -= 0.014 * intent
+      chest.rotation.z -= 0.014 * intent + weightShift
+      chest.position.x += 0.54 * weightShift
       chest.position.y -= sink * 0.48
       chest.position.x -= 0.012 * intent
       chest.position.z -= 0.54 * (0.048 * intent + nod - sink)
@@ -400,21 +502,22 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
     const turn = relative + (clamp(relative, -28 + 9 * smoking, 25 - 6 * smoking) - relative) * contact
     const pitch = a.pitch + (clamp(a.pitch, -1, 18 - 4 * drink) - a.pitch) * contact
     neck.position.z = 0.019 + 0.06 * smoking + (restDepth ? 0.078 : 0.046) * drink
-    neck.rotation.set(-pitch * rad * 0.28, -turn * rad * 0.31, 0, 'YXZ')
+    neck.rotation.set(-pitch * rad * 0.28 + 0.36 * accent, -turn * rad * 0.31, 0.018 * feeling.tilt * relax, 'YXZ')
     head.rotation.set(
-      -pitch * rad * 0.72,
-      -turn * rad * 0.69,
-      a.roll * rad * (1 - 0.6 * drink) + roll * (1 - contact),
+      -pitch * rad * 0.72 + 0.64 * accent + 0.009 * relax * Math.sin(phase - 0.85),
+      -turn * rad * 0.69 + 0.013 * relax * Math.sin(0.73 * phase - 1.11),
+      a.roll * rad * (1 - 0.6 * drink) + roll * (1 - contact) + 0.057 * feeling.tilt * relax,
       'YXZ'
     )
-    throat.pose(neck)
+    throat(0.984, neck)
     expression(
       t,
       clamp((look.yaw - a.yaw) * -0.00051, -0.008, 0.008),
       clamp((look.pitch - a.pitch) * 0.0004, -0.004, 0.004),
       anger,
       drink,
-      smoking
+      smoking,
+      feeling
     )
     for (let j = 0; j < 2; j++) {
       const side = leftRight[j],
@@ -467,7 +570,7 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
           hand.x = -0.335 + (sweep * 0.18 + 0.026) * move
           hand.z += (restDepth - 0.218) * (1 - move)
         }
-        arm.wrist.rotation.set(move * 0.18, Math.PI + (restDepth ? -0.22 + 0.41 * move : 0.19), 0)
+        arm.wrist.rotation.set(move * 0.18, Math.PI + (restDepth ? 0.23 - 0.04 * move : 0.19), 0)
         arm.wrist.scale.setScalar(1)
         if (!rest) hand.y = 0.758 + move * 0.12
         if (articulated) right.bend()
@@ -480,6 +583,8 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
     fan.visible = !rest
     arms[1].wrist.visible = rest
     holdingWrist.position.copy(arms[1].wrist.position)
+    if (rest) arms[1].fitSleeve(arms[1].lower)
+    else packet.fitSleeve(arms[1].lower)
     grip.copy(fan.position).add(holdingWrist.position)
   }
   // Applied after the normal pose so the shoulders and the cards in the
@@ -499,12 +604,13 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
     pivot.copy(head.position).applyQuaternion(neck.quaternion).add(neck.position)
     const facing = aim(target.sub(pivot), 1)
     head.quaternion.slerp(neck.quaternion.clone().invert().multiply(facing), weight)
-    throat.pose(neck)
+    throat(0.984, neck)
     eyes.getObjectByName('Gaze')?.position.multiplyScalar(1 - weight)
   }
   // Both palm pads meet in the same vertical plane. The open left hand
   // points along +Z, while the articulated right hand points along -Z.
   function applaud(amount: number, spread: number, time: number, phase: number) {
+    react({ ...neutralFace, smile: 0.47 + 0.48 * amount, tilt: 0.34 * amount })
     const nod = amount * Math.sin(phase * 2)
     const glance = {
       yaw: 9 * Math.sin(phase * 0.41) * amount,
@@ -529,18 +635,33 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
       if (j) arm.fingers.rotation.x *= 1 - amount
       const shoulder = new Vector3(side * p.shoulder, 0.94, 0).applyQuaternion(chest.quaternion).add(chest.position)
       connect(arm, shoulder, j ? hand.position : cuff(), side)
+      if (j) arm.fitSleeve(arm.lower)
     }
     drape()
   }
   pose(neutral, neutral, 0, 0)
-  return { root, chest, head, eyes, fan, pose, watchCard, play, applaud, grip, height: p.height, shoulder: p.shoulder }
+  return {
+    root,
+    chest,
+    head,
+    eyes,
+    fan,
+    pose,
+    react,
+    watchCard,
+    play,
+    applaud,
+    grip,
+    height: p.height,
+    shoulder: p.shoulder,
+  }
 }
 
 // Left hand viewed from the player's eyes. The palm and fingers run behind
 // the packet, while the two thumb joints pinch the front of the bottom edge.
 // Positions here are in card widths, relative to the centre of the pinch.
-export function cardGrip(id: ModelId) {
-  return firstGrip(people[MODELS.indexOf(id)])
+export function cardGrip(id: ModelId, lite = false) {
+  return firstGrip(people[MODELS.indexOf(id)], lite)
 }
 
 export function restingRightArm(id: ModelId, lite: boolean, distance = 0.9, restDepth?: number) {
@@ -554,7 +675,7 @@ export function restingRightArm(id: ModelId, lite: boolean, distance = 0.9, rest
   const home = new Vector3(),
     elbow = new Vector3(),
     reachOffset = new Vector3()
-  const relaxed = new Quaternion().setFromAxisAngle(up, restDepth ? -0.22 : 0.34)
+  const relaxed = new Quaternion().setFromAxisAngle(up, restDepth ? 0.23 : 0.34)
   let active = false
   function pose(motion?: WristPose, lean = 0, toast?: ToastPose) {
     if (!motion && !active) return
@@ -563,18 +684,23 @@ export function restingRightArm(id: ModelId, lite: boolean, distance = 0.9, rest
     wrist.position.copy(home)
     wrist.quaternion.copy(relaxed)
     wrist.scale.setScalar(1)
+    const shoulder = localShoulder(width, distance, lean, toast)
+    const free = motion?.gesture === 'like' || motion?.gesture === 'middle'
+    let guided: Vector3 | undefined
     if (motion) {
       const inv = root.quaternion.clone().invert()
-      wrist.position.lerp(motion.position.clone().applyQuaternion(inv), a)
-      wrist.position.y += Math.sin(a * Math.PI) * 0.084
-      orientWrist(wrist.quaternion, inv.multiply(motion.rotation), motion, true)
+      const target = motion.position.clone().applyQuaternion(inv)
+      const facing = inv.multiply(motion.rotation)
+      if (free) guided = guideHand(wrist, shoulder, initial, motion, target, facing, true)
+      else {
+        wrist.position.lerp(target, a)
+        wrist.position.y += Math.sin(a * Math.PI) * 0.084
+        wrist.quaternion.slerp(facing, a)
+      }
       wrist.scale.setScalar(1 + (motion.scale - 1) * a)
     }
     bend(motion)
     shadow.visible = a < 0.01
-    const shoulder = localShoulder(width, distance, lean, toast)
-    const free = motion?.gesture === 'like' || motion?.gesture === 'middle'
-    if (free) guideHand(wrist, shoulder, initial)
     if (motion?.curl) cardWrist(wrist, shoulder, initial, motion.curl)
     const cuff = new Vector3(0, 0.038, 0.033)
       .multiplyScalar(wrist.scale.x)
@@ -587,10 +713,10 @@ export function restingRightArm(id: ModelId, lite: boolean, distance = 0.9, rest
     }
     // Match the shoulder used by seatedBody, including the lean on pickup.
     // First person looks down -Z, so turn into the same frame as the actor.
-    elbow.copy(armElbow(shoulder, cuff, -1, initial, free ? undefined : handAxis(wrist)))
+    elbow.copy(guided ?? armElbow(shoulder, cuff, -1, initial, free || !motion ? undefined : handAxis(wrist)))
     segment(sleeve, elbow, cuff)
-    fitSleeve(elbow, cuff)
     sleeve.scale.x = sleeve.scale.z = 0.82 * wrist.scale.x
+    fitSleeve(sleeve)
   }
   function rest(aspect: number) {
     if (restDepth) home.set(0.335, 0.758, distance - restDepth)
@@ -600,7 +726,7 @@ export function restingRightArm(id: ModelId, lite: boolean, distance = 0.9, rest
     active = true
     pose()
   }
-  return { root, rest, pose, wrist, fingers, elbow, reachOffset, sleeve }
+  return { root, rest, pose, wrist, fingers, elbow, reachOffset, sleeve, fitSleeve }
 }
 
 // The local body uses the same outfit and seated legs as the full actor.
@@ -688,7 +814,10 @@ export function seatedBody(id: ModelId, lite: boolean, distance: number) {
     segment(left.upper, other, l ?? relaxed)
     const frame = initial.clone().multiply(chest.quaternion)
     tailor(chest.quaternion, armhole(left.upper, frame, 1), armhole(right, frame, -1), breath)
-    if (!l) bendLimb(left.upper, left.lower)
+    if (!l) {
+      bendLimb(left.upper, left.lower)
+      left.fitSleeve(left.lower)
+    }
   }
   return { root, pose, leftElbow, fanArm, leftUpper: left.upper, rightUpper: right }
 }

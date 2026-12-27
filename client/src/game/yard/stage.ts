@@ -10,6 +10,7 @@ import { deck3D, type Batch } from './cards.js'
 import type { Landings } from '../landings.js'
 import { actionFrame, eyeAdvance, gestureLook, seatProps } from './gestures.js'
 import { drawFinale, finale } from './finale.js'
+import { reactions } from './reactions.js'
 import { botGaze, follow } from './interpolate.js'
 import { controls } from './look.js'
 import { eyeHeight, forearm, restingRightArm, seatedBody, man, neutral, segment } from './men.js'
@@ -96,7 +97,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     cards?.grips.set(player.id, grip)
     cards?.actors.set(player.id, actor)
     const tracker = follow()
-    return { actor, grip, tracker, label, id: player.id }
+    return { actor, grip, tracker, label, id: player.id, expression: reactions(player.id, i) }
   })
   // Only the player's own view drives the forearm and fan. A cinematic
   // camera can then leave the bench without taking these objects along.
@@ -315,6 +316,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       const active = next.animate && next.connected && next.game.phase !== 'PAUSED' && !document.hidden
       const now = performance.now()
       cards.update(next.game, next.batch, active, now)
+      for (const seat of actors) seat?.expression.update(next.game,next.batch,now,active && !resume)
       const result = next.game.result
       if (!ending && next.game.phase === 'FINISHED' && result) {
         look?.release()
@@ -354,7 +356,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     const info = cards?.action.get(id)
     if (!info || cards?.throws.has(id)) return { reach: 0, sweep: 0 }
     const u = ((now - info.time) * useSettings.getState().animationSpeed) / 449
-    const reach = u >= 1 ? 0 : Math.sin(Math.PI * clamp(u, 0, 1))
+    const reach = u >= 1 ? 0 : step(0,0.42,u) - step(0.45,1,u)
     return {
       reach: info.kind === 'taking' ? reach * 0.55 : reach,
       sweep: info.kind === 'discard' ? -0.23 : info.kind === 'throw' ? -0.115 : 0.082,
@@ -368,6 +370,9 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     struck.set(id, started)
     if ((f.t - TEA_IMPACT) * GESTURE_MS.beer < 220) sound('cup', !!useLive.getState().room?.settings.sound)
   }
+  function activeGame(game: StageState['game']): game is NonNullable<StageState['game']> {
+    return !!game && state.connected && state.animate && game.phase !== 'FINISHED' && game.phase !== 'PAUSED'
+  }
   function frame(now: number) {
     if (disposed || document.hidden) return
     raf = requestAnimationFrame(frame)
@@ -375,7 +380,10 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     if (!state.game && !dirty && (!state.animate || now - last < 50)) return
     last = now
     const game = state.game
-    if (state.lobby) changeBenches(now)
+    if (state.lobby) {
+      changeBenches(now)
+      for (const {actor} of preview.values()) actor.pose(neutral,neutral,0,state.animate ? now/1000 : 0,0,true)
+    }
     const t = state.animate ? now / 1000 : 0
     if (state.animate && (!lite || winter || train)) wind(t)
     if (train) trainLiquids(t, state.animate)
@@ -384,9 +392,9 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     const seated = !!game && !spectator && state.animate && state.connected && game.phase !== 'PAUSED' && !ending
     const factor = train && seated ? shakeFactor(personal, roomTime) : 1
     sway = seated && train ? (.72 * Math.sin(t*1.78) + .28 * Math.sin(t*3.09+.5)) * factor : 0
-    breath = seated ? 0.005 * Math.sin(now * 0.00134) : 0
+    breath = seated ? 0.0045 * Math.sin(t*1.34+.16*Math.sin(.53*t)) + .00093*Math.sin(2.68*t-.9) : 0
     if (train && seated) breath += (.0038*Math.sin(t*2.82)+.0014*Math.sin(t*7.64)) * factor
-    const enabled = !!game && state.connected && state.animate && game.phase !== 'FINISHED' && game.phase !== 'PAUSED'
+    const enabled = activeGame(game)
     const until = (game?.proof?.until ?? 0) - roomTime
     const proof = enabled && game.phase === 'DEALING' && until > 0 && until <= PROOF_MS ? 1 - until / PROOF_MS : undefined
     if (bar) {
@@ -460,6 +468,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
           cupSound(id, f, event?.started)
           const tilt = gestureLook(head, f)
           const present = actor === opener ? focus : 0
+          actor.react(a.expression.frame(now,enabled,f,present))
           actor.pose(
             present ? {
               yaw: tilt.yaw * (1 - present),
@@ -528,7 +537,11 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
         if (body && right) {
           body.pose(0.65 * breath, elbow, right.elbow, local.lean, local.shot, right.reachOffset)
           bendLimb(body.rightUpper, right.sleeve)
-          if (left?.visible && elbow) bendLimb(body.leftUpper, left)
+          right.fitSleeve(right.sleeve)
+          if (left?.visible && elbow) {
+            bendLimb(body.leftUpper, left)
+            cards.fan?.fitSleeve(left)
+          }
         }
       }
     }
@@ -575,6 +588,12 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
   })
   observer.observe(canvas)
   canvas.addEventListener('webglcontextlost', lost)
+  // A slow GPU can leave the gap between frames longer than a cue's
+  // lifetime. Use the same monotonic cue cursor between rendered frames.
+  const audioTimer = trainAudio && window.setInterval(() => {
+    const now = Date.now() + useLive.getState().clockOffset
+    trainAudio(now, !document.hidden && activeGame(state.game), readTrain()?.service, players, readGesture)
+  }, 50)
   document.addEventListener('visibilitychange', visibility)
   return {
     update,
@@ -591,6 +610,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     },
     dispose() {
       disposed = true
+      if (audioTimer !== null) window.clearInterval(audioTimer)
       observer.disconnect()
       tabletop.delete(layer)
       cancelAnimationFrame(raf)

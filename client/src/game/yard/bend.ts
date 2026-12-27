@@ -9,6 +9,8 @@ function bind(mesh: Mesh, top: boolean) {
   const pos = mesh.geometry.getAttribute('position')
   const normal = mesh.geometry.getAttribute('normal')
   const pivot = top ? 1 : 0
+  const sleeve = mesh.userData.sleeve,
+    bare = mesh.userData.bare
   const indices: {
     i: number
     d: number
@@ -19,6 +21,8 @@ function bind(mesh: Mesh, top: boolean) {
     nx: number
     ny: number
     nz: number
+    amplitude: number
+    slope: number
   }[] = []
   for (let i = 0; i < pos.count; i++) {
     const d = pos.getY(i) - pivot
@@ -28,6 +32,15 @@ function bind(mesh: Mesh, top: boolean) {
     const x = pos.getX(i),
       z = pos.getZ(i)
     const l = Math.hypot(x, z) || 1
+    // Keep the first ring on either side of the common contour free
+    // of wrinkles. The fabric gathers farther up on the upper arm.
+    const u = Math.min(1, Math.max(0, (Math.abs(d) - 0.06) / 0.58))
+    const envelope = sleeve ? Math.sin(Math.PI * u) ** 2 : 0
+    const frequency = top ? 32 : 38
+    const phase = frequency * d + 1.75 * (x / l) + 1.8 * (z / l)
+    const gain = envelope * (sleeve?.stiff ? 0.086 : 0.113)
+    const muscle = (u - (top ? 0.74 : 0.39)) / 0.31
+    const bulge = (top ? 0.076 : 0.043) * envelope * Math.exp(-muscle * muscle)
     indices.push({
       i,
       d,
@@ -38,6 +51,8 @@ function bind(mesh: Mesh, top: boolean) {
       nx: normal.getX(i) * (1 - w) + (x / l) * w,
       ny: normal.getY(i) * (1 - w),
       nz: normal.getZ(i) * (1 - w) + (z / l) * w,
+      amplitude: bare ? bulge : gain * (Math.cos(phase) - 0.28),
+      slope: bare ? (top ? -1 : 1) * 11 * muscle * bulge * l : l * frequency * gain * Math.sin(phase),
     })
   }
   mesh.geometry.computeBoundingSphere()
@@ -46,11 +61,14 @@ function bind(mesh: Mesh, top: boolean) {
   return (hx: number, hz: number, cos: number, sin: number, radius: number) => {
     const scale = mesh.scale.x,
       length = Math.max(0.001, mesh.scale.y)
+    const pull = Math.min(0.8, Math.max(-0.45, (length - (top ? 0.31 : 0.302)) * 11))
     // Component towards the inside crease. Preserve volume at the point
     // of the elbow but draw in the inner fold at high flexion.
-    for (const { i, d, s, w, x, z, nx, ny, nz } of indices) {
+    for (const { i, d, s, w, x, z, nx, ny, nz, amplitude, slope } of indices) {
       const along = x * hx + z * hz
-      const taper = 1 + w * (radius / scale - 1)
+      const inside = Math.min(1, Math.max(0, 0.49 + 9 * along))
+      const gather = sin * (0.13 + 0.87 * inside * inside) - 0.26 * pull
+      const taper = 1 + w * (radius / scale - 1) + amplitude * gather
       // Blend the longitudinal tangent as well as the normal. At the
       // seam both sides leave in the same direction. Near full flexion
       // compress only the inside crease before it meets the other side.
@@ -69,7 +87,7 @@ function bind(mesh: Mesh, top: boolean) {
       normal.setXYZ(
         i,
         nx + hx * tint * (cos - 1) * w,
-        ny + ((top ? -1 : 1) * tint * sin * w * length) / scale,
+        ny + slope * gather + ((top ? -1 : 1) * tint * sin * w * length) / scale,
         nz + hz * tint * (cos - 1) * w
       )
     }

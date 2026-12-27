@@ -1,4 +1,4 @@
-import { railClips, type RailClip } from '../game/yard/railCues.js'
+import { railClips, shotImpact, type RailClip } from '../game/yard/railCues.js'
 import type { CueKind, GameCue } from '../../../shared/game.js'
 import { useLive } from '../stores/live.js'
 import { useSettings } from '../stores/settings.js'
@@ -59,6 +59,7 @@ export function trainSound(clip: RailClip, level: number, rate: number) {
   const prefs = useSettings.getState()
   if (!ctx || ctx.state !== 'running' || document.hidden || !useLive.getState().room?.settings.sound ||
       !prefs.sound || !prefs.volume || !prefs.effects || !prefs.animated) return
+  if (clip === 'shot-down' && !trainClips.has(clip)) trainClips.set(clip, shotImpact(ctx))
   const buffer = trainClips.get(clip)
   if (!buffer) return preloadTrain()
   const source = ctx.createBufferSource(), gain = ctx.createGain()

@@ -68,7 +68,8 @@ export function actionFrame(event: SeatGesture | undefined, now: number, enabled
     slam,
     anger,
     jolt,
-    show: shot ? Math.max(shot.rise, shot.reach) : kind === 'like' ? ease(t, 0, 0.095, 0.915, 1) : kind ? ease(t, 0, 0.19, 0.83, 1) : 0,
+    show: shot ? Math.max(shot.rise, shot.reach) : kind === 'like' ? ease(t, 0, .172, .75, 1)
+      : kind === 'middle' ? ease(t, 0, .21, .709, 1) : kind ? ease(t, 0, .19, .83, 1) : 0,
     lean: beer ? ease(t, 0, 0.18, 0.23, 0.405) : 0,
     drink: shot ? shot.lips : tea ? ease(t, 0.21, 0.39, 0.668, 0.837) : beer ? ease(t, 0.252, 0.403, 0.68, 0.794) : 0,
     sip: shot ? 1.08 * shot.tilt : tea ? 0.41 * ease(t, 0.408, 0.514, 0.603, 0.718) : beer ? ease(t, 0.435, 0.54, 0.625, 0.735) : 0,
@@ -130,37 +131,25 @@ export function gestureLook(head: Direction & { roll: number }, f: Frame) {
 
 export function raisedHand(view: Direction, t: number, kind: 'like' | 'middle'): WristPose {
   const middle = kind === 'middle'
-  const a = middle ? ease(t, 0, 0.18, 0.82, 1) : ease(t, 0, 0.1175, 0.8675, 1)
-  const yaw = -1.13 * Math.atan(view.yaw * rad)
-  const pitch = clamp((view.pitch - 8.5) * rad, -1.24, 0.57)
-  // When reaching across the body lift the forearm clear of the left packet.
-  const forward = 0.353 * Math.cos(pitch)
-  const position = new Vector3(middle ? -0.105 : -0.083, 1.116 + 0.197 * Math.sin(pitch), forward).applyAxisAngle(
-    up,
-    yaw
-  )
-  position.z = Math.max(0.346, position.z)
-  if (middle) position.y -= 0.028
-  position.y += 0.077 * Math.sin(a * Math.PI) * step(0, 0.27, yaw)
-  position.x -= 0.219 * (1 - step(0.31, 0.93, a)) * step(0, 0.27, yaw)
-  const accent = ease(t,.08,.189,.189,.32)
-  position.y += .007 * Math.sin(t * Math.PI * 3) + .014 * accent
-  position.z += (middle ? .018 : .009) * accent
-  // With the back of the hand facing out, the straight middle finger
-  // points up. Give the wrist a small flick as the other fingers close.
-  const rotation = middle
-    ? rotate(Math.PI / 2 + pitch * 0.3 + 0.14 * ease(t, 0.1, 0.19, 0.19, 0.29), yaw + 0.24, 0.06)
-    : rotate(-0.05 + pitch * 0.34, yaw + Math.PI + 0.35, -0.09)
-  return {
-    position,
-    rotation,
-    reach: a,
-    scale: 1,
-    curl: 0,
-    opening: 0,
-    gesture: kind,
-    grip: middle ? ease(t, 0.015, 0.125, 0.855, 0.985) : ease(t, 0.02, 0.1015, 0.9, 0.993),
-  }
+  // Lift, close the hand, accent the sign and relax. The return is longer
+  // than the lift and the fingers start opening before touching the table.
+  const reach = middle ? ease(t, 0, .245, .68, 1) : ease(t, 0, .196, .739, 1)
+  const grip = middle ? ease(t, .032, .226, .736, .943) : ease(t, .027, .172, .784, .954)
+  const accent = middle ? ease(t, .145, .27, .27, .412) : ease(t, .123, .211, .211, .337)
+  const settle = ease(t, .292, .397, .412, .545)
+  const breathe = Math.sin(3.2 * Math.PI * t)
+  const yaw = -1.02 * Math.atan(view.yaw * rad)
+  const pitch = clamp((view.pitch - 8.5) * rad, -1.24, .57)
+  const forward = .363 + .047 * Math.cos(pitch)
+  const position = new Vector3(middle ? -.114 : -.093, 1.114 + .153 * Math.sin(pitch), forward)
+    .applyAxisAngle(up, yaw)
+  position.z = (middle ? .447 : .473) - .068 * Math.sin(yaw) ** 2 + (middle ? .035 : .022) * accent - .012 * settle
+  position.x += .009 * breathe - .013 * accent
+  if (middle) position.y = 1.145 + .095 * Math.sin(pitch)
+  position.y += .009 * breathe + .018 * accent - .008 * settle
+  const lift = middle ? 1.481 + pitch * .067 + .06 * accent : .029 + pitch * .117 + .065 * accent
+  const rotation = rotate(lift - .057 * settle, Math.PI + yaw + (middle ? .08 : .19))
+  return { position, rotation, reach, scale: 1, curl: 0, opening: 0, gesture: kind, grip }
 }
 
 // A fixed anchor on the object determines the wrist, not a second, drifting animation.
@@ -520,6 +509,14 @@ export function seatProps(point: Bench, lite: boolean) {
     } else if ((kind === 'like' || kind === 'middle') && event) {
       // Start direction is a fallback until the first head update arrives.
       wrist = raisedHand(view ?? event, t, kind)
+      if (camera) {
+        // On tall phones keep the raised finger and the thumb inside
+        // the frame. The on-table resting point is unchanged.
+        const portrait = step(1.06, .46, camera.aspect)
+        const across = new Vector3(1, 0, 0).applyQuaternion(relative(camera))
+        wrist.position.addScaledVector(across, -.067 * portrait)
+        wrist.position.y -= .012 * portrait
+      }
     } else if (kind === 'tea' && tea) {
       const face = head ? new Euler().setFromQuaternion(relative(head), 'YXZ') : undefined
       const turn = rotate(

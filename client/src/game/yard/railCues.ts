@@ -2,19 +2,40 @@ import {
   TEA_ENTER_MS,
   TEA_LEAVE_MS,
   TEA_SWAP_MS,
+  TOAST_LOWER_MS,
   pourProgress,
   type SeatGesture,
   type TeaService,
 } from '../../../../shared/game.js'
 
 export const railClips = ['pour-glass', 'door-open', 'door-shut', 'step-1', 'step-2', 'step-3', 'step-4'] as const
-export type RailClip = (typeof railClips)[number]
+export type RailClip = (typeof railClips)[number] | 'shot-down'
 export const STREAM_START = 0.422
+export const SHOT_CONTACT_MS = 160 // Time left for the fingers to release after the base touches the table.
 export const DOOR_SLIDE_MS = 1260
 export const WALK_STEPS = 11
 export const FOOT_CONTACT = 0.94
 export const SHIFT_FRACTION = 0.16
 type Play = (name: RailClip, gain: number, rate: number) => void
+
+// A brief wooden knock under the higher, much thinner glass resonances.
+// Synthesise once per audio context. The same buffer works in offline renders.
+export function shotImpact(context: Pick<BaseAudioContext, 'sampleRate' | 'createBuffer'>) {
+  const rate = context.sampleRate
+  const buffer = context.createBuffer(1, Math.ceil(0.21 * rate), rate)
+  const samples = buffer.getChannelData(0)
+  const tau = Math.PI * 2
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / rate
+    const wood = 0.39 * Math.sin(tau * 178 * t) * Math.exp(-65 * t)
+      + 0.19 * Math.sin(tau * 413 * t) * Math.exp(-113 * t)
+    const glass = 0.096 * Math.sin(tau * 2530 * t) * Math.exp(-38 * t)
+      + 0.048 * Math.sin(tau * 4018 * t) * Math.exp(-65 * t)
+    const contact = 0.16 * Math.sin(tau * t * (1720 - 48000 * t)) * Math.exp(-490 * t)
+    samples[i] = wood + glass + contact
+  }
+  return buffer
+}
 
 // Sample only the current frame interval. A missed visit must never be
 // replayed when returning to the tab, nor a pour repeated on a toast update.
@@ -31,17 +52,25 @@ export function railCues(play: Play) {
     previous = Math.max(previous, now)
     if (!enabled) return
     const crossed = (at: number) => after < at && at <= now
+    let contacts = 0
     for (const { id } of players) {
       const e = read(id),
         v = e?.vodka
-      if (e?.cancelled || v?.pourAt === undefined) continue
+      if (e?.cancelled || !v) continue
+      if (v.raiseAt !== undefined) {
+        if (v.lowerAt !== undefined && crossed(v.lowerAt + TOAST_LOWER_MS - SHOT_CONTACT_MS)) contacts++
+        if (crossed(v.endAt - SHOT_CONTACT_MS)) contacts++
+      }
       // Compare on the same nonlinear clock as the bottle and stream.
       if (
+        v.pourAt !== undefined &&
         pourProgress(after - v.pourAt, v.helperId) < STREAM_START &&
         pourProgress(now - v.pourAt, v.helperId) >= STREAM_START
       )
-        play('pour-glass', 0.66, 1)
+        play('pour-glass', 0.22, 1)
     }
+    // Simultaneous glasses share a single, slightly stronger impact.
+    if (contacts) play('shot-down', 0.63 + 0.06 * contacts, 1)
     if (!visit) return
     const { started, players: order } = visit
     const exit = started + TEA_ENTER_MS + TEA_SWAP_MS * order.length

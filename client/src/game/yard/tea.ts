@@ -8,6 +8,8 @@ import {
   MeshBasicMaterial,
   MeshPhongMaterial,
   Quaternion,
+  Sphere,
+  SphereGeometry,
   TorusGeometry,
   TubeGeometry,
   Vector2,
@@ -17,7 +19,7 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { GESTURE_MS, TEA_IMPACT } from '../../../../shared/game.js'
 import { step, type WristPose } from './throw.js'
-import { dryEdge, liquidShader } from './liquid.js'
+import { dryEdge, glassWall, liquidShader } from './liquid.js'
 
 const pi = Math.PI
 const up = new Vector3(0, 1, 0)
@@ -32,12 +34,12 @@ export function teaGlass(lite: boolean) {
   const silver = new MeshPhongMaterial({ color: 0xb6aca1, specular: 0xf8e4c9, shininess: 32, side: DoubleSide })
   const pewter = new MeshPhongMaterial({ color: 0x5f5146, specular: 0x95816f, shininess: 18, side: DoubleSide })
   const glass = new MeshPhongMaterial({
-    color: 0xc9e3ec,
+    color: 0xd4e7ed,
     transparent: true,
-    opacity: 0.124,
+    opacity: 0.052,
     depthWrite: false,
+    specular: 0xffffff,
     shininess: 92,
-    side: DoubleSide,
   })
   const n = lite ? 24 : 40
   function lathe(profile: number[][], material: Material) {
@@ -76,30 +78,30 @@ export function teaGlass(lite: boolean) {
     ],
     pewter
   )
-  lathe(
-    [
-      [0.038, -0.114],
-      [0.038, 0],
-      [0.036, 0],
-      [0.036, -0.104],
-    ],
-    glass
-  )
-  const rim = new Mesh(
-    new TorusGeometry(0.0374, 0.0011, 6, n),
-    new MeshPhongMaterial({ color: 0xe6e5d9, transparent: true, opacity: 0.73 })
-  )
-  rim.rotation.x = pi / 2
-  cup.add(rim)
+  // Give every transparent layer the same local sort centre. Three then
+  // draws cups back to front and uses creation order *within* each cup.
+  // Keep the glass single-sided to avoid tinting the opaque spoon twice.
+  const inside = lathe([[.036, 0], [.036, -.112]], glass)
   const waves = liquidShader('TEA', lite)
   const liquid = lathe([[.0356, -.112], [.0356, -.022]], waves.material)
   const rings = lite ? 4 : 9
   const surface = lathe(
-    Array.from({ length: rings + 1 }, (_, i) => [.0356 * (1 - i / rings), -.022]),
+    [[.0356, -.022], [.0348, -.022], ...Array.from({ length: rings + 1 }, (_, i) => [.0334 * (1 - i / rings), -.022])],
     waves.material
   )
+  const outside = lathe([[.038, -.114], [.038, 0]], glassWall())
+  const rim = new Mesh(
+    new TorusGeometry(.0374, .0011, 6, n).rotateX(pi / 2),
+    new MeshPhongMaterial({ color: 0xe6e5d9, specular: 0xffffff, transparent: true, opacity: .66, depthWrite: false })
+  )
+  cup.add(rim)
+  for (const layer of [inside, liquid, surface, outside, rim])
+    layer.geometry.boundingSphere = new Sphere(new Vector3(0, -.056, 0), .072)
+  inside.name = 'Inner glass'
   liquid.name = 'Black tea'
   surface.name = 'Tea surface'
+  outside.name = 'Outer glass'
+  rim.name = 'Glass rim'
   const top = surface.geometry.attributes.position
   const side = liquid.geometry.attributes.position
   const disk = top.clone()
@@ -148,7 +150,6 @@ export function teaGlass(lite: boolean) {
     }
     side.needsUpdate = top.needsUpdate = true
     surface.geometry.computeVertexNormals()
-    surface.geometry.computeBoundingSphere()
   }
   const relief: TubeGeometry[] = []
   const tube = (points: Vector3[], radius: number, segments: number) =>
@@ -198,11 +199,20 @@ export function teaGlass(lite: boolean) {
     22
   )
   tube(
-    [new Vector3(0.009, -0.092, 0.007), new Vector3(0.021, -0.011, 0.016), new Vector3(0.032, 0.036, 0.023)],
-    0.0024,
+    [new Vector3(.011, -.081, .008), new Vector3(.021, -.011, .016), new Vector3(.032, .036, .023)],
+    .0021,
     7
   )
-  const teaspoon = new Mesh(relief.pop()!, silver)
+  const stem = relief.pop()!
+  const bowl = new LatheGeometry(
+    [[0, -.003], [.005, -.0024], [.008, -.0012], [.0095, .001]].map(([r, y]) => new Vector2(r, y)),
+    lite ? 12 : 20
+  ).scale(1, 1, 1.55).rotateX(-1.32).rotateY(.93).translate(.008, -.094, .006)
+  const finial = new SphereGeometry(1, lite ? 8 : 12, 6)
+    .scale(.0046, .0016, .009).rotateX(-1.31).rotateY(.93).translate(.031, .031, .0224)
+  const teaspoon = new Mesh(mergeGeometries([stem, bowl, finial]), silver)
+  teaspoon.name = 'Teaspoon'
+  for (const part of [stem, bowl, finial]) part.dispose()
   cup.add(teaspoon)
   const filigree = new Mesh(mergeGeometries(relief), silver)
   filigree.name = 'Chased metal, handle and teaspoon'
@@ -261,5 +271,16 @@ export function teaGlass(lite: boolean) {
       opening: 0,
     }
   }
-  return { cup, shadow, pose }
+  // The tray only carries upright tea. Share the geometry of the full
+  // glass while keeping separate inertia when one cup leaves the tray.
+  function copyForTray() {
+    const copy = cup.clone()
+    const motion = liquidShader('TEA', lite)
+    motion.center.copy(waves.center)
+    copy.traverse(node => {
+      if (node instanceof Mesh && node.material === waves.material) node.material = motion.material
+    })
+    return { cup: copy, follow: motion.follow }
+  }
+  return { cup, shadow, pose, follow: waves.follow, copyForTray }
 }

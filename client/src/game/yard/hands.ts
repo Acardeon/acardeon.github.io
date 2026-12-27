@@ -7,6 +7,7 @@ import {
   DynamicDrawUsage,
   Float32BufferAttribute,
   Group,
+  MathUtils,
   Mesh,
   MeshPhongMaterial,
   Object3D,
@@ -15,6 +16,7 @@ import {
   Vector3,
 } from 'three'
 import { Shape } from './shape.js'
+import { palmSeam } from './skin.js'
 import { rad } from './mesh.js'
 import type { WristPose } from './throw.js'
 
@@ -126,7 +128,6 @@ function handSurface(parent: Group, p: Skin, lite: boolean) {
       return vertex(color, new Vector3((x - 0.0036 * mound) * width, Math.max(0, v), at))
     })
   )
-  for (let i = 2; i < span; i++) indices.push(palm[0][0], palm[0][i], palm[0][i - 1])
   for (let i = 1; i < palm.length; i++) bridge(palm[i - 1], palm[i], i > 4 && i <= 4 + quarter)
   const end = palm[palm.length - 1]
   const webs = Array.from({ length: 5 }, (_, i) =>
@@ -267,71 +268,7 @@ function handSurface(parent: Group, p: Skin, lite: boolean) {
     geometry.computeVertexNormals()
     if (geometry.boundingBox) geometry.computeBoundingBox()
   }
-  // The heel moves independently even when the grip is unchanged. The
-  // index buffer starts with the wrist cap followed by its four strips.
-  // Refresh only those normals while waiting for the next hand pose.
-  const normals = geometry.getAttribute('normal')
-  const limit = 4 * span
-  function heelNormals() {
-    const a = pos.array,
-      b = normals.array
-    b.fill(0, 0, limit * 3)
-    const stop = 3 * (span - 2) + 4 * 6 * span
-    for (let i = 0; i < stop; i += 3) {
-      const j = indices[i] * 3,
-        k = indices[i + 1] * 3,
-        l = indices[i + 2] * 3
-      const x = a[k] - a[j],
-        y = a[k + 1] - a[j + 1],
-        z = a[k + 2] - a[j + 2]
-      const u = a[l] - a[j],
-        v = a[l + 1] - a[j + 1],
-        w = a[l + 2] - a[j + 2]
-      const nx = y * w - z * v,
-        ny = z * u - x * w,
-        nz = x * v - y * u
-      for (let m = i; m < i + 3; m++) {
-        const t = 3 * indices[m]
-        if (t >= 3 * limit) continue
-        b[t] += nx
-        b[t + 1] += ny
-        b[t + 2] += nz
-      }
-    }
-    for (let i = 0; i < 3 * limit; i += 3) {
-      const len = Math.sqrt(b[i] * b[i] + b[i + 1] * b[i + 1] + b[i + 2] * b[i + 2]) || 1
-      b[i] /= len
-      b[i + 1] /= len
-      b[i + 2] /= len
-    }
-    normals.needsUpdate = true
-  }
-  // Continue the palm under the cuff. Work from the undeformed heel on
-  // every frame so idle animation and repeated poses cannot stretch it.
-  const inside = new Vector3(0, 0, 1),
-    offset = new Vector3()
-  const swing = new Quaternion()
-  function wristSkin(hand: Object3D, axis: Vector3, cuff: Vector3) {
-    swing.setFromUnitVectors(inside, axis)
-    for (let i = 0; i < 4; i++) {
-      const [z, , , y] = bands[i]
-      const w = [1, 1, 0.85, 0.39][i]
-      q.identity().slerp(swing, w)
-      start.set(0, y, z).applyQuaternion(hand.quaternion).add(hand.position)
-      offset.copy(cuff).addScaledVector(axis, [0.042, 0.033, 0.02, 0.004][i])
-      for (const id of palm[i]) {
-        v.copy(fixed[id]).applyQuaternion(hand.quaternion).add(hand.position).sub(start)
-        v.applyQuaternion(q)
-          .addScaledVector(start, 1 - w)
-          .addScaledVector(offset, w)
-        pos.setXYZ(id, v.x, v.y, v.z)
-      }
-    }
-    pos.needsUpdate = true
-    heelNormals()
-    if (geometry.boundingBox) geometry.computeBoundingBox()
-  }
-  return { fingers, update, wristSkin }
+  return { fingers, update, fitSleeve: palmSeam(skin, span) }
 }
 
 // Lengths are in metres. The thumb's first bone is its mobile metacarpal.
@@ -441,7 +378,7 @@ export function playingHand(p: Skin, lite: boolean) {
   const fingers = group('Fingers', wrist)
   const hand = new Object3D()
   const width = breadth(p)
-  const { fingers: joints, update, wristSkin } = handSurface(fingers, p, lite)
+  const { fingers: joints, update, fitSleeve } = handSurface(fingers, p, lite)
   const point = new Vector3()
   const delta = new Vector3()
   const roll = new Quaternion()
@@ -537,17 +474,6 @@ export function playingHand(p: Skin, lite: boolean) {
   // invariant under camera and seat rotation.
   restY = -new Box3().setFromObject(fingers, true).min.y
   fingers.position.y = restY
-  function fitSleeve(elbow: Vector3, cuff: Vector3) {
-    const inv = wrist.quaternion.clone().invert()
-    const axis = elbow.clone().sub(cuff).normalize().applyQuaternion(inv)
-    const target = cuff
-      .clone()
-      .sub(wrist.position)
-      .applyQuaternion(inv)
-      .divideScalar(wrist.scale.x)
-      .sub(fingers.position)
-    wristSkin(hand, axis, target)
-  }
   return { wrist, fingers, bend, fitSleeve }
 }
 
@@ -556,13 +482,13 @@ export function playingHand(p: Skin, lite: boolean) {
 export function openHand(p: Skin, side: number, lite: boolean) {
   const wrist = group(side === 1 ? 'LeftWrist' : 'RightWrist')
   const fingers = group('Fingers', wrist)
-  const hand = playingHand(p, lite).wrist
+  const { wrist: hand, fitSleeve } = playingHand(p, lite)
   hand.name = 'Left palm'
   hand.rotation.y = Math.PI
   hand.scale.x = -side
   hand.position.y = -0.026
   fingers.add(hand)
-  return { wrist, fingers }
+  return { wrist, fingers, fitSleeve }
 }
 
 // Across the table the packet stays between z = ±6 mm. Each fingertip
@@ -698,6 +624,26 @@ export function opponentGrip(p: Skin, lite: boolean) {
   // Reuse the shared perimeter of each finger root and web so lighting
   // flows across the palm even from underneath the cards.
   const hand = b.mesh('Curled fingers')
+  // The cards descend farther on the outside of the fan. Support their
+  // lower edge with the first knuckles and bring both pads in to the two
+  // faces of the packet, leaving clearance for its widest legal thickness.
+  const pos = hand.geometry.attributes.position
+  const ease = MathUtils.smoothstep
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i),
+      y = pos.getY(i),
+      z = pos.getZ(i)
+    const edge = 0.024 - 0.011 * ease(Math.abs(x), 0.009, 0.055)
+    const support = ease(z, -0.066, -0.018) * ease(-y, 0.003, 0.055)
+    const close = ease(y, -0.067, -0.026)
+    const pad = z > 0 ? Math.max(0.0058, z - 0.0048) : Math.min(-0.0058, z + 0.0025)
+    pos.setXYZ(i, x, y + edge * support, z + (pad - z) * close)
+  }
+  weld(hand)
+  return { hand, fitSleeve: palmSeam(hand, 10 * quarter) }
+}
+
+function weld(hand: Mesh) {
   const geometry = hand.geometry,
     pos = geometry.attributes.position
   const ids = new Map<string, number>(),
@@ -709,19 +655,19 @@ export function opponentGrip(p: Skin, lite: boolean) {
   })
   for (let i = 0; i < index.count; i++) index.setX(i, remap[index.getX(i)])
   geometry.computeVertexNormals()
-  return hand
 }
 
 // First-person hand geometry is in card widths. The bottom fold stretches
 // with packet thickness while both sides of the pinch stay rigid.
-export function firstGrip(p: Skin) {
+export function firstGrip(p: Skin, lite: boolean) {
   const grip = group('Card grip')
   const rear = group('Behind the cards', grip)
   const front = group('Across the cards', grip)
+  const span = lite ? 20 : 40
   const back = new Shape()
   back.loft(
     [
-      [-0.56, 0.17, 0.124, -0.36, -0.31],
+      [-0.535, 0.195, 0.164, -0.36, -0.345],
       [-0.46, 0.29, 0.208, -0.32, -0.37],
       [-0.31, 0.383, 0.219, -0.234, -0.379],
       [-0.08, 0.407, 0.186, -0.095, -0.274],
@@ -729,8 +675,9 @@ export function firstGrip(p: Skin) {
       [0.117, 0.26, 0.084, -0.04, -0.201],
     ],
     p.skin,
-    20,
-    0.79
+    span,
+    1,
+    'bottom'
   )
   for (let i = 0; i < 4; i++) {
     const x = i * 0.176 - 0.28
@@ -751,18 +698,13 @@ export function firstGrip(p: Skin) {
       17
     )
   }
-  rear.add(back.mesh('Holding palm'))
-  const bridge = new Shape()
-    .oval(-0.369, -0.604, 0, 0.212, 0.099, 0.51, tone(p.skin, p.tan, 0.14), undefined, 20)
-    .mesh('Heel of the hand')
-  grip.add(bridge)
+  const palm = back.mesh('Holding palm')
+  rear.add(palm)
   // From the heel of the hand to the thumb tip. Tilt each section along
   // the metacarpal and bend the skin continuously over the IP joint.
   // x, y, z, transverse and depth radii, direction in the card plane.
   const path = [
-    [-0.379, -0.679, 0.122, 0.036, 0.038, 90],
-    [-0.383, -0.652, 0.128, 0.123, 0.077, 90],
-    [-0.393, -0.593, 0.139, 0.182, 0.109, 87],
+    [-0.39, -0.535, 0.144, 0.202, 0.132, 85],
     [-0.386, -0.513, 0.146, 0.209, 0.134, 83],
     [-0.363, -0.433, 0.156, 0.207, 0.141, 77],
     [-0.326, -0.354, 0.152, 0.189, 0.139, 69],
@@ -784,7 +726,7 @@ export function firstGrip(p: Skin) {
     [0.235, 0.067, 0.102, 0.001, 0.001, 22],
   ]
   const thumbShape = new Shape()
-  thumbShape.surface(28, path.length, (u, v) => {
+  thumbShape.surface(span, path.length, (u, v) => {
     const [x, y, z, rx, rz, a] = path[Math.round(v * (path.length - 1))]
     const theta = 2 * Math.PI * u
     const cross = Math.sin(theta) * rx
@@ -815,6 +757,51 @@ export function firstGrip(p: Skin) {
   )
   const thumb = thumbShape.mesh('Thumb pad')
   front.add(thumb)
+  // One common contour divides under the fan. The front arc flows
+  // into the thenar pad and the rear arc into the four metacarpals.
+  // Both share the short web below the packet's bottom edge.
+  const heel = new Shape()
+  const spread: number[] = []
+  function base(a: number, inner: boolean, t: number) {
+    const s = Math.sin(a),
+      c = inner ? 0 : Math.cos(a)
+    return new Vector3(
+      -0.385 + 0.206 * s,
+      -0.675 + (inner ? 0.077 * (1 - s * s) : 0) - 0.27 * (1 - t),
+      -0.1 + 0.264 * c
+    )
+  }
+  heel.surface(span, 5, (u, t) => {
+    const a = 2 * Math.PI * (u - 0.2)
+    const v = base(a, false, t)
+    spread.push(Math.cos(a))
+    return [v.x, v.y, v.z, p.skin]
+  })
+  const end = new Vector3(),
+    steps = 4
+  for (const [part, sign] of [
+    [thumb, 1],
+    [palm, -1],
+  ] as const) {
+    heel.surface(span, steps, (u, t) => {
+      const a = 2 * Math.PI * u
+      const inner = sign * Math.cos(a) < 0
+      const v = base(a, inner, 1)
+      end.fromBufferAttribute(part.geometry.attributes.position, Math.round(u * span))
+      v.lerp(end, t)
+      v.z += sign * 0.034 * Math.sin(Math.PI * t) * (inner ? -0.6 : 1)
+      spread.push((inner ? 0 : Math.cos(a)) * (1 - t) + sign * t)
+      return [v.x, v.y, v.z, p.skin]
+    })
+  }
+  const bridge = heel.mesh('Heel of the hand')
+  grip.add(bridge)
+  weld(bridge)
+  const fitSleeve = palmSeam(bridge, span)
+  const shell = bridge.geometry.attributes
+  const restHeel = shell.position.array.slice()
+  let previousBack = -1,
+    previousFront = -1
   const geometry = thumb.geometry
   const pos = geometry.getAttribute('position') as BufferAttribute
   pos.setUsage(DynamicDrawUsage)
@@ -840,10 +827,29 @@ export function firstGrip(p: Skin) {
   function pinch(backDepth: number, frontDepth: number) {
     rear.position.z = -backDepth
     front.position.z = frontDepth
-    bridge.position.z = (frontDepth - backDepth) / 2 - 0.09
-    bridge.scale.z = 0.55 + frontDepth + backDepth
+    if (previousBack === backDepth && previousFront === frontDepth) return
+    previousBack = backDepth
+    previousFront = frontDepth
+    // Give the stationary ring a reproducible neighbour when computing
+    // its normals, regardless of the previous forearm pose.
+    shell.position.array.set(restHeel.subarray(9 * span, 12 * span), 9 * span)
+    for (let i = 4 * span; i < spread.length; i++) {
+      const dz = (frontDepth - backDepth + spread[i] * (frontDepth + backDepth)) / 2
+      shell.position.setZ(i, restHeel[3 * i + 2] + dz)
+    }
+    shell.position.needsUpdate = true
+    bridge.geometry.computeVertexNormals()
+    // Share the lighting across both sides of the pinch.
+    for (const [i, part] of [thumb, palm].entries()) {
+      const n = part.geometry.attributes.normal
+      const first = (4 + (i + 1) * steps) * span
+      for (let j = 0; j < span; j++) {
+        end.fromBufferAttribute(n, j)
+        shell.normal.setXYZ(first + j, end.x, end.y, end.z)
+      }
+    }
   }
-  return { grip, bendThumb, pinch }
+  return { grip, bendThumb, pinch, fitSleeve }
 }
 
 export function contactShadow(lite: boolean) {

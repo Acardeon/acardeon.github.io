@@ -1,12 +1,12 @@
 import {
   CylinderGeometry,
-  DoubleSide,
   Group,
   LatheGeometry,
   Mesh,
   MeshBasicMaterial,
   MeshPhongMaterial,
   Quaternion,
+  Sphere,
   TorusGeometry,
   Vector2,
   Vector3,
@@ -25,8 +25,8 @@ import {
 } from '../../../../shared/game.js'
 import { clamp } from './mesh.js'
 import { step, type WristPose } from './throw.js'
-import { STREAM_START } from './railCues.js'
-import { shotLiquid } from './liquid.js'
+import { SHOT_CONTACT_MS, STREAM_START } from './railCues.js'
+import { glassWall, shotLiquid } from './liquid.js'
 import { vodkaBottle } from './vodkaBottle.js'
 
 const up = new Vector3(0, 1, 0)
@@ -58,7 +58,7 @@ export function shotFrame(event: SeatGesture | undefined, now: number, enabled: 
   const resumed = v.resumeAt !== undefined && now >= v.resumeAt
   const raised = (resumed ? v.resumeAt : v.raiseAt) ?? Infinity
   const lowered = !resumed && v.lowerAt !== undefined ? v.lowerAt + TOAST_LOWER_MS : v.endAt
-  const lift = step(260, TOAST_RAISE_MS, now - raised) * step(160, TOAST_LOWER_MS, lowered - now)
+  const lift = step(260, TOAST_RAISE_MS, now - raised) * step(SHOT_CONTACT_MS, TOAST_LOWER_MS, lowered - now)
   // Start only once the join window has closed. A late participant can
   // still extend the deadline until then. Stand before reaching over the edge.
   const clink = v.clinkAt === undefined ? -1 : (now - v.clinkAt) / TOAST_CLINK_MS
@@ -105,22 +105,24 @@ export function shotGlass(parent: Group, home: Vector3, lite: boolean) {
     [0.023, -0.067],
     [0, -0.067],
   ]
-  const wall = new Mesh(
-    new LatheGeometry(
-      profile.map(([r, y]) => new Vector2(r, y)),
-      n
-    ),
+  const section = profile.map(([r, y]) => new Vector2(r, y))
+  const inner = new Mesh(
+    new LatheGeometry(section.slice(4), n),
     new MeshPhongMaterial({
       color: 0xcaeeff,
-      opacity: 0.28,
+      opacity: 0.112,
       transparent: true,
-      side: DoubleSide,
       depthWrite: false,
       specular: 0xffffff,
       shininess: 71,
       flatShading: true,
     })
   )
+  glass.add(inner)
+  const setLiquid = shotLiquid(glass, lite)
+  const wall = new Mesh(new LatheGeometry(section.slice(0, 5), n), glassWall())
+  // Match the liquid's sort depth, including when looking down at the rim.
+  for (const layer of [inner, wall]) layer.geometry.boundingSphere = new Sphere(new Vector3(0, -.041, 0), .053)
   glass.add(wall)
   const trim = new MeshPhongMaterial({ color: 0xf9dc98, specular: 0xfffef3, shininess: 42 })
   for (const [r, y] of [
@@ -132,7 +134,6 @@ export function shotGlass(parent: Group, home: Vector3, lite: boolean) {
     ring.position.y = y
     glass.add(ring)
   }
-  const setLiquid = shotLiquid(glass, lite)
   const shadow = new Mesh(
     new CylinderGeometry(0.034, 0.034, 0.0003, n),
     new MeshBasicMaterial({ color: 0x100c09, opacity: 0.43, transparent: true, depthWrite: false })

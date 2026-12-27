@@ -151,6 +151,7 @@ function attendant(scene: Scene, lite: boolean) {
       -0.12 * turn - 0.018 * sway,
       'YXZ'
     )
+    portrait.throat(0.496)
     portrait.pose(t, 0.003 * turn, -0.0017 * watch - 0.0014 * lean)
     for (const { s, leg, thigh, shoe, shadow, knee, upper, lower, palm } of sides) {
       const foot = walk.foot(s)
@@ -250,17 +251,17 @@ export function teaService(scene: Scene, openDoor: (fraction: number) => void, l
     root.add(g.cup)
     g.shadow.geometry.dispose()
     g.shadow.material.dispose()
-    return g.cup
+    return g
   }
   // Only the two templates require their own geometry. Levels on the
   // tray are constant, so all additional glasses can share those buffers.
   const full = spare(1),
     dry = spare(0)
   const stock = seats.map((_, i) => {
-    const empty = i ? dry.clone() : dry
-    const fresh = i ? full.clone() : full
+    const empty = i ? dry.cup.clone() : dry.cup
+    const { cup: fresh, follow } = i ? full.copyForTray() : full
     if (i) root.add(empty, fresh)
-    return { empty, fresh }
+    return { empty, fresh, follow }
   })
   const places = seats.map(placeSetting)
   const wrists = new Map<number, WristPose>()
@@ -325,7 +326,7 @@ export function teaService(scene: Scene, openDoor: (fraction: number) => void, l
     const hand = v(-0.236 + 0.018 * gait.sway, 0.813 + 0.014 * gait.bob, 0.103 + 0.073 * gait.stride)
     const rotation = new Quaternion().setFromAxisAngle(v(1), 1.16 - 0.17 * gait.stride)
     let grip = 0
-    for (const [j, { empty, fresh }] of stock.entries()) {
+    for (const [j, { empty, fresh, follow }] of stock.entries()) {
       const i = ids[j]
       empty.visible = fresh.visible = false
       if (!places[i]) continue
@@ -367,6 +368,7 @@ export function teaService(scene: Scene, openDoor: (fraction: number) => void, l
       orient.multiply(new Quaternion().setFromAxisAngle(up, swivel))
       empty.quaternion.copy(orient).slerp(new Quaternion(), step(0, 1, across))
       fresh.quaternion.identity().slerp(orient, step(0, 1, back))
+      if (fresh.visible) follow(fresh)
       if (u <= 0 || u >= 1) continue
       const reach = step(0.025, pickup, u) - step(release, 0.986, u)
       const change = step(0.458, 0.522, u)

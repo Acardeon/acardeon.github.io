@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { clamp } from './mesh.js'
-import { liquidShader } from './liquid.js'
+import { glassWall, liquidShader } from './liquid.js'
 
 const pi = Math.PI
 // Interior radius and height, in metres above the bottle base.
@@ -31,7 +31,7 @@ function liquid(root: T.Group, n: number, lite: boolean) {
   body.name = 'Vodka level'
   root.add(body)
   const rotation = new T.Quaternion(), previous = new T.Quaternion()
-  const normal = new T.Vector3()
+  const normal = new T.Vector3(), previousTilt = new T.Vector2()
   let amount = -1
   const radius = (y: number) => {
     const i = wall.findIndex(([, h]) => h >= y)
@@ -42,12 +42,16 @@ function liquid(root: T.Group, n: number, lite: boolean) {
   return (fraction: number) => {
     waves.follow(root)
     root.getWorldQuaternion(rotation)
-    if (amount === fraction && previous.equals(rotation)) return
+    const { x, y } = waves.kick
+    if (amount === fraction && previous.equals(rotation) && previousTilt.x === x && previousTilt.y === y) return
     amount = fraction
     previous.copy(rotation)
+    previousTilt.set(x, y)
     body.visible = amount > 0
     if (!body.visible) return
-    normal.set(0, 1, 0).applyQuaternion(rotation.invert())
+    // Clip against the inertial plane even when the neck is below the
+    // base. Small surface waves are added by the shader after clipping.
+    normal.set(-x, 1, -y).normalize().applyQuaternion(rotation.invert())
     const slope = Math.max(.001, Math.hypot(normal.x, normal.z)), dy = normal.y
     body.rotation.y = Math.atan2(-normal.z, normal.x)
     const heights = wall.map(([, y]) => y)
@@ -180,14 +184,12 @@ export function vodkaBottle(lite: boolean) {
     [.018, .216], [.015, .225], [.015, .307], [.017, .308], [.017, .315], [.015, .317],
     [.011, .317], [.011, .298]
   ]
+  const fill = liquid(root, n, lite)
   const glass = new T.Mesh(
     new T.LatheGeometry(profile.map(([r, y]) => new T.Vector2(r, y)), n),
-    new T.MeshPhongMaterial({
-      color: 0xd7e9c9, transparent: true, opacity: .2, shininess: 62, specular: 0xfff8ec,
-      side: T.DoubleSide, depthWrite: false,
-    })
+    glassWall()
   )
-  glass.renderOrder = 1
+  glass.geometry.boundingSphere = new T.Sphere(new T.Vector3(0, .159, 0), .166)
   root.add(glass)
   const gold = new T.MeshPhongMaterial({ color: 0xc98b38, specular: 0xffeb9c, shininess: 40 })
   const seal = new T.Mesh(new T.CylinderGeometry(.016, .016, .009, n, 1, true), gold)
@@ -200,7 +202,6 @@ export function vodkaBottle(lite: boolean) {
     band.position.y = .091
     root.add(band)
   }
-  const fill = liquid(root, n, lite)
   fill(1)
   return { root, fill }
 }

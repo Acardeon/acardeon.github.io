@@ -311,6 +311,7 @@ export function finale(
         head.yaw = glance * (24 - (sixes.length > 1 ? 46 * ease(0.44, 0.55, t) : 0))
         head.pitch -= 22 * glance
       }
+      actor.react({smile:0,dismay:ease(.19,.62,t),surprise:ease(.107,.237,t)-ease(.32,.54,t),focus:0,nod:0,tilt:-.51*approach,inhale:-.32*approach})
       actor.pose(head, head, 0, settled ? 0 : now / 1000, 0, !hand.length)
       if (nod > 0 && nod < 0.041) actor.eyes.scale.y *= 1 - 0.96 * Math.sin((Math.PI * nod) / 0.041)
     }

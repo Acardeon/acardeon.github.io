@@ -54,7 +54,7 @@ export function firstPersonHand(
   const mini = new Group()
   mini.visible = false
   camera.add(root, mini)
-  const { grip, bendThumb, pinch } = cardGrip(model)
+  const { grip, bendThumb, pinch, fitSleeve } = cardGrip(model, matchMedia('(pointer:coarse)').matches || innerWidth < 700)
   root.add(grip)
   const wrist = new Vector3()
   const kit = shared ?? cardKit()
@@ -157,7 +157,7 @@ export function firstPersonHand(
     grip.position.copy(point(pinchX, pinchY, 0))
     grip.quaternion.copy(tilt)
     grip.scale.set(size * handScale, size * handScale, size)
-    wrist.copy(point(pinchX - 0.49 * handScale, pinchY - 0.43 * handScale, -top - 0.31))
+    wrist.copy(point(pinchX - 0.625 * handScale, pinchY - 0.745 * handScale, -0.145 - top * 0.46))
     posed.clear()
     dirty = false
     const parent = away ? mini : root
@@ -336,6 +336,7 @@ export function firstPersonHand(
     frame,
     worldPose,
     grip,
+    fitSleeve,
     wrist,
     collect,
     thaw,

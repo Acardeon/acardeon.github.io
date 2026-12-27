@@ -1,3 +1,4 @@
+import { Color } from 'three'
 import { Shape, type Band, type XYZ } from './shape.js'
 import { clamp } from './mesh.js'
 
@@ -136,13 +137,15 @@ export function torso(m: number, p: Outfit, lite: boolean) {
           const to = Math.asin((outside / rx) ** (1 / exponent))
           return sample(lite ? 8 : 14, (f) => {
             const x = s * rx * Math.sin(mix(from, to, f)) ** exponent
-            const z = section(rows, y, 2) * Math.cos(mix(from, to, f)) ** exponent
+            // The strap clears the curved shoulder as the arm rises.
+            const facing = 0.003 * clamp((y - 0.97) / 0.041, 0, 1)
+            const z = section(rows, y, 2) * Math.cos(mix(from, to, f)) ** exponent + facing
             return [x, y, section(rows, y, 4) + (back ? -z : z)] as XYZ
           })
         })
       const front = shoulder(false),
         back = shoulder(true)
-      const bridge = front[front.length - 1].map(([x, , z]): XYZ => [x, 1.037 - 0.16 * (Math.abs(x) - 0.073), z * 0.48])
+      const bridge = front[front.length - 1].map(([x, , z]): XYZ => [x, 1.04 - 0.16 * (Math.abs(x) - 0.073), z * 0.48])
       const straps = [...front, bridge, bridge.map(([x, y, z]): XYZ => [x, y, -z]), ...back.reverse()]
       b.patch(straps, p.coat, s < 0)
       for (const [x, ink, r] of [
@@ -557,9 +560,10 @@ export function torso(m: number, p: Outfit, lite: boolean) {
         [0.96, 0.052, 0.019],
         [0.989, 0.065, 0.016],
         [1.009, 0.068, 0.016],
-        [1.023, 0.067, 0.015],
-        [1.036, 0.064, 0.012],
-        [1.048, 0.052, 0.002],
+        [1.023, 0.067, 0.011],
+        [1.032, 0.063, 0.006],
+        [1.04, 0.054, -0.003],
+        [1.048, 0.036, -0.022],
       ]
       b.surface(
         lite ? 15 : 27,
@@ -571,8 +575,9 @@ export function torso(m: number, p: Outfit, lite: boolean) {
           const base = point(x, Math.min(1.032, y), section(chest, y, 2))
           const hollow = Math.exp(-((x / 0.018) ** 2) - ((y - 1.009) / 0.026) ** 2)
           const bone = Math.exp(-(((y - 0.995 - 0.46 * Math.abs(x)) / 0.009) ** 2))
-          const z = base[2] - 0.004 * hollow + 0.002 * bone
-          return [x, y, z, shade(p.skin, 0.945 - 0.12 * hollow + 0.038 * bone)]
+          const upper = clamp((y - 0.995) / 0.046, 0, 1)
+          const z = base[2] - 0.005 * hollow + 0.003 * bone - upper * 0.009 * (x / w) ** 2
+          return [x, y, z, shade(p.skin, 0.945 - 0.12 * hollow + 0.038 * bone - upper * 0.27)]
         },
         false
       )
@@ -591,6 +596,39 @@ export function torso(m: number, p: Outfit, lite: boolean) {
           ],
           0x33394d,
           s
+        )
+        // The wing folds over the melange shirt, from the throat to
+        // the lapel. Keep the checks attached across the rolled edge.
+        const wing: Seam[] = [
+          [0.928, 0.033, 0.035, 0.031, 0.031],
+          [0.96, 0.038, 0.06, 0.032, 0.027],
+          [0.988, 0.043, 0.081, 0.033, 0.034],
+          [1.011, 0.048, 0.08, 0.035, 0.034],
+          [1.025, 0.052, 0.075, 0.028, 0.032],
+          [1.037, 0.055, 0.068, 0.017, 0.022],
+        ]
+        for (let j = 0; j < wing.length - 1; j++) {
+          const a = wing[j],
+            b = wing[j + 1]
+          for (let i = 0; i < 3; i++) {
+            panel(
+              [a, b].map(([y, x, X, h = 0, H = 0]) => [
+                y,
+                mix(x, X, i / 3),
+                mix(x, X, (i + 1) / 3),
+                mix(h, H, i / 3),
+                mix(h, H, (i + 1) / 3),
+              ]),
+              i === 1 ? (j % 2 ? 0x33394d : 0x727c87) : j % 2 ? 0x919599 : 0xe7e2db,
+              s,
+              2
+            )
+          }
+        }
+        edge(
+          wing.map(([y, x, , h]) => point(s * x, y, h)),
+          0.0016,
+          0x35384a
         )
         const hood: XYZ[] = [
           [s * 0.128, 0.918, 0.123],
@@ -640,7 +678,8 @@ export function sleeveMesh(m: number, p: Outfit, side: number, upper: boolean, l
   const bare = m === 3,
     leather = m === 2 || m === 4
   const factor = bare ? 0.86 : m === 0 || m === 4 ? 1.01 : 0.965
-  const n = lite ? 14 : 24
+  // The exposed forearm and the heel of each palm share a contour.
+  const n = bare ? (lite ? 20 : 40) : lite ? 14 : 24
   const section: [number, number][] = upper
     ? [
         [-0.244, 0.011],
@@ -694,85 +733,96 @@ export function sleeveMesh(m: number, p: Outfit, side: number, upper: boolean, l
   })
   const joint = upper ? bands.length - 1 : 0
   bands[joint] = [upper ? 1 : 0, 0.052 * factor, 0.052 * factor]
+  const cuff = 14
+  if (!upper) {
+    // Roll the facing into the opening. The last, recessed ring sits
+    // inside the wrist. No disks or overlapping cuffs across the hand.
+    if (bare) {
+      // The wrist narrows continuously from the extensor belly. The
+      // forearm solver rotates and flattens the final oval with the palm.
+      bands.splice(
+        7,
+        11,
+        [0.41, 0.046, 0.047],
+        [0.54, 0.041, 0.04],
+        [0.624, 0.038, 0.037],
+        [0.693, 0.0358, 0.0358],
+        [0.74, 0.0345, 0.0345],
+        [0.788, 0.0332, 0.0332],
+        [0.833, 0.032, 0.032],
+        [0.866, 0.031, 0.031],
+        [0.89, 0.0304, 0.0304],
+        [0.91, 0.03, 0.03]
+      )
+    } else {
+      bands.splice(
+        cuff,
+        4,
+        [0.844, 0.041, 0.04],
+        [0.85, 0.043, 0.042],
+        [0.863, 0.044, 0.043],
+        [0.87, 0.044, 0.043],
+        [0.88, 0.043, 0.042],
+        [0.895, 0.042, 0.041],
+        [0.942, 0.04, 0.038],
+        [0.956, 0.039, 0.037],
+        [0.964, 0.037, 0.035],
+        [0.963, 0.034, 0.032],
+        [0.955, 0.031, 0.029],
+        [0.916, 0.023, 0.018]
+      )
+    }
+  }
   b.loft(bands, bare ? p.skin : p.coat, n, 1, upper ? 'top' : 'bottom')
   const stripes: number[] = []
-  if (bare) {
-    if (!upper && !lite)
+  if (m === 1) {
+    for (const dz of [-0.012, 0.012]) {
+      const tape = bands.slice(upper ? 2 : 0, upper ? undefined : cuff + 1).map(([y, rx, rz]) =>
+        sample(3, (v): XYZ => {
+          const z = dz + 0.012 * (v - 0.5)
+          const x = rx * Math.sqrt(Math.max(0, 1 - (z / rz) ** 2))
+          return [side * (x + 0.0016), y, z]
+        })
+      )
+      if (upper) {
+        // Reserve the first four rows for the span from collar to sleeve.
+        stripes.push(b.vertexCount)
+        const cap = tape[0]
+        for (let k = 1; k <= 4; k++) tape.unshift(cap.map(([x, y, z]): XYZ => [x - side * k * 0.014, y - k * 0.012, z]))
+      }
+      b.patch(tape, p.trim, side > 0)
+    }
+  }
+  if (!upper && !bare && !lite) {
+    for (let i = 0; i < 18; i++) {
+      const a = (pi * i) / 9
       b.tube(
         [
-          [0.004, 0.53, 0.041],
-          [-0.004, 0.69, 0.038],
-          [-0.008, 0.86, 0.032],
-          [-0.01, 0.966, 0.026],
+          [0.042 * Math.sin(a), 0.895, 0.041 * Math.cos(a)],
+          [0.04 * Math.sin(a), 0.942, 0.038 * Math.cos(a)],
+          [0.039 * Math.sin(a), 0.956, 0.037 * Math.cos(a)],
         ],
-        [0.0004, 0.0016, 0.001, 0.0001],
-        shade(p.skin, 0.945),
+        [0.0007, 0.001, 0.00055],
+        shade(p.cuff, 0.82),
         4,
-        7
+        2
       )
-  } else {
-    if (m === 1) {
-      for (const dz of [-0.012, 0.012]) {
-        const tape = bands.slice(upper ? 2 : 0, upper ? undefined : -4).map(([y, rx, rz]) =>
-          sample(3, (v): XYZ => {
-            const z = dz + 0.012 * (v - 0.5)
-            const x = rx * Math.sqrt(Math.max(0, 1 - (z / rz) ** 2))
-            return [side * (x + 0.0016), y, z]
-          })
-        )
-        if (upper) {
-          // Reserve the first four rows for the span from collar to sleeve.
-          stripes.push(b.vertexCount)
-          const cap = tape[0]
-          for (let k = 1; k <= 4; k++)
-            tape.unshift(cap.map(([x, y, z]): XYZ => [x - side * k * 0.014, y - k * 0.012, z]))
-        }
-        b.patch(tape, p.trim, side > 0)
-      }
-    }
-    if (!upper) {
-      b.loft(
-        [
-          [0.822, 0.041, 0.041],
-          [0.85, 0.044, 0.043],
-          [0.884, 0.042, 0.041],
-          [0.969, 0.038, 0.037],
-          [0.984, 0.036, 0.035],
-        ],
-        p.cuff,
-        n
-      )
-      if (m === 0 || m === 5 || m === 1) {
-        const col = m === 0 ? 0x285742 : m === 5 ? p.trim : shade(p.coat, 1.15)
-        b.loft(
-          [
-            [0.867, 0.0438, 0.0427],
-            [0.877, 0.044, 0.043],
-            [0.893, 0.0427, 0.0419],
-          ],
-          col,
-          n
-        )
-      }
-      if (!lite) {
-        for (let i = 0; i < 18; i++) {
-          const a = (pi * i) / 9
-          b.tube(
-            [
-              [0.042 * Math.sin(a), 0.886, 0.041 * Math.cos(a)],
-              [0.038 * Math.sin(a), 0.967, 0.037 * Math.cos(a)],
-            ],
-            0.0011,
-            shade(p.cuff, 0.75),
-            4,
-            1
-          )
-        }
-      }
     }
   }
   const mesh = b.mesh(upper ? 'UpperArm' : 'Forearm')
   mesh.userData.bare = bare
+  mesh.userData.sleeve = { n, rows: bands.length, stiff: leather, side }
+  if (!upper && !bare) {
+    const stripe = m === 0 ? 0x285742 : m === 5 ? p.trim : m === 1 ? shade(p.coat, 1.15) : p.cuff
+    const dye = new Color()
+    const colors = mesh.geometry.attributes.color
+    for (let i = cuff; i < bands.length; i++) {
+      const row = i - cuff
+      dye.setHex(row === 3 || row === 4 ? stripe : p.cuff)
+      const shade = row >= 10 ? 0.36 : row === 9 ? 0.63 : row === 0 ? 0.57 : row === 1 ? 0.84 : 1
+      for (let j = 0; j < n; j++) colors.setXYZ(i * n + j, dye.r * shade, dye.g * shade, dye.b * shade)
+    }
+  }
   if (stripes.length) mesh.userData.stripes = stripes
   if (!bare) {
     // The folds are oblique, narrow on the inside of a bend. Displace
