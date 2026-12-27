@@ -177,7 +177,7 @@ function attendant(scene: Scene, lite: boolean) {
         .addScaledVector(pole, Math.sqrt(Math.max(0.0005, 0.418 ** 2 - (length / 2) ** 2)))
       connect(leg, foot.pos, knee)
       connect(thigh, knee, hip)
-      bendLimb(leg, thigh)
+      bendLimb(leg, thigh, 'knee')
       const shoulder = v(s * 0.173, 0.463, 0)
         .applyQuaternion(jacket.quaternion)
         .add(jacket.position)
@@ -216,7 +216,7 @@ function attendant(scene: Scene, lite: boolean) {
     )
     cloth.drape(jacket.position, sides[0].knee, sides[1].knee)
   }
-  return { root, tray, pose }
+  return { root, tray, pose, head }
 }
 type Place = { root: Group; tea: ReturnType<typeof teaGlass> | null; cupHome: Vector3 }
 
@@ -240,7 +240,7 @@ function placeSetting({ root: seat, cupHome }: Place) {
 }
 
 export function teaService(scene: Scene, openDoor: (fraction: number) => void, lite: boolean, seats: Place[]) {
-  const { root, tray, pose } = attendant(scene, lite)
+  const { root, tray, pose, head } = attendant(scene, lite)
   root.visible = false
   root.rotation.y = -Math.PI / 2
   // Reuse the same holders throughout the visit. The spare position on
@@ -422,5 +422,5 @@ export function teaService(scene: Scene, openDoor: (fraction: number) => void, l
     pose(gait, lean, turn, watch, hand, rotation, grip, now)
     return service.players[index]
   }
-  return { frame, wrists, root }
+  return { frame, wrists, root, head }
 }

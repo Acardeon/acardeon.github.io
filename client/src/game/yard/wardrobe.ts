@@ -709,13 +709,13 @@ export function sleeveMesh(m: number, p: Outfit, side: number, upper: boolean, l
         [0.124, 0.056],
         [0.225, 0.057],
         [0.297, 0.055],
-        [0.361, 0.052],
-        [0.41, 0.054],
+        [0.361, 0.054],
+        [0.41, 0.053],
         [0.54, 0.051],
-        [0.624, 0.048],
-        [0.693, 0.049],
-        [0.74, 0.046],
-        [0.788, 0.047],
+        [0.624, 0.049],
+        [0.693, 0.048],
+        [0.74, 0.047],
+        [0.788, 0.046],
         [0.833, 0.044],
         [0.881, 0.0385],
         [0.933, 0.034],
@@ -727,7 +727,7 @@ export function sleeveMesh(m: number, p: Outfit, side: number, upper: boolean, l
       // Round the deltoid and taper the biceps into the inner elbow.
       const bulge = Math.exp(-(((y - (upper ? 0.482 : 0.289)) / (upper ? 0.19 : 0.18)) ** 2))
       const radius = r * factor + 0.003 * bulge
-      return [y, radius, radius * (upper ? 1.03 : 0.98) + 0.004 * bulge, 0, -0.006 * bulge]
+      return [y, radius, radius * (upper ? 1.03 : 0.98) + 0.004 * bulge, 0, (upper ? -0.006 : -0.002) * bulge]
     }
     return [y, r * factor, r * factor * (upper ? 1.02 : 0.97)]
   })
@@ -833,7 +833,7 @@ export function sleeveMesh(m: number, p: Outfit, side: number, upper: boolean, l
         y = position.getY(i),
         z = position.getZ(i)
       const theta = Math.atan2(x * side, z)
-      const cloth = Math.sin(pi * clamp(y / (upper ? 1 : 0.852), 0, 1))
+      const cloth = Math.sin(pi * clamp(y / (upper ? 1 : 0.852), 0, 1)) * (upper ? 1 : 0.42)
       const phase = (upper ? 27 : 32) * y + 1.45 * Math.sin(theta) + Math.cos(3 * theta + 5 * y)
       const fold = cloth * (0.5 + 0.5 * Math.sin(phase))
       const r = 1 - (leather ? 0.138 : 0.1) * fold + 0.015 * cloth * Math.sin(theta * 4 + 7 * y)

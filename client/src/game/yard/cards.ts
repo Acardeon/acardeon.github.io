@@ -70,6 +70,22 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
   }
   const shadows: Mesh[] = []
   const flying: Flight[] = []
+  const destinations = new Map<CardId, { sender: string; kind: string; position: Vector3 }>()
+  let inFlight: { position: Vector3; sender: string; progress: number } | undefined
+  let packetSize = 0
+  // Follow one packet through pickup and release. A second player may
+  // start moving before it lands. Never average across separate throws.
+  function track(id: CardId, position: Vector3, progress: number) {
+    const target = destinations.get(id)
+    if (!target) return
+    const { sender } = target
+    if (!inFlight || progress > inFlight.progress) {
+      inFlight = { position: position.clone(), sender, progress }
+      packetSize = 1
+    } else if (sender === inFlight.sender && progress === inFlight.progress) {
+      inFlight.position.lerp(position, 1 / ++packetSize)
+    }
+  }
   let drawn = 0,
     shaded = 0,
     width = 0,
@@ -279,7 +295,9 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
         continue
       }
       pending.add(card.id)
-      card.position.applyQuaternion(facing).add(origin).sub(camera.position).applyQuaternion(view)
+      card.position.applyQuaternion(facing).add(origin)
+      track(card.id, card.position, t / landed)
+      card.position.sub(camera.position).applyQuaternion(view)
       card.rotation.premultiply(facing).premultiply(view)
       kit.layout(card.id, placement)
       fan.show(card.id, card, card.depth)
@@ -287,6 +305,8 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     return wrist
   }
   function clear() {
+    inFlight = undefined
+    destinations.clear()
     landings?.clear()
     throws.clear()
     stopPlay()
@@ -422,6 +442,9 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     }
     if (!before) return
     if (played) landings?.start(added, played)
+    if (played?.playerId)
+      for (const card of added)
+        destinations.set(card, { sender: played.playerId, kind: played.kind, position: poses.get(card)! })
     let draws = 0
     if (played?.playerId && !collected) {
       const id = played.playerId
@@ -521,6 +544,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     }
   }
   function render(now: number, game: GameView, looking: boolean, proof: number | undefined, animated: boolean) {
+    inFlight = undefined
     if (play && now - play.start >= play.duration * 0.438) fan?.thaw()
     if (play && now - play.start >= play.duration * 0.7 && layer.dataset.throwing) delete layer.dataset.throwing
     const shown = proof !== undefined ? game.proof?.card.id : undefined
@@ -562,9 +586,11 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
           const id = move.ids[i]
           pending.add(id)
           if (released) kit.layout(id, placement)
+          c.position.applyQuaternion(actor.root.quaternion).add(actor.root.position)
+          track(id, c.position, t / landed)
           place(
             released ? [kit.ink(id), back] : hiddenThrow,
-            c.position.applyQuaternion(actor.root.quaternion).add(actor.root.position),
+            c.position,
             c.rotation.premultiply(actor.root.quaternion),
             c.size,
             false,
@@ -576,6 +602,13 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     // be retimed, and a collection may already be waiting for this packet.
     for (const f of flying) {
       if (f.target && !f.owner && now < f.start + f.duration && poses.has(f.target)) pending.add(f.target)
+    }
+    // Sample the exact touchdown once, even when a slow frame skips the
+    // end of the arc or the table has already been cleared for collection.
+    for (const [id, target] of destinations) {
+      if (pending.has(id)) continue
+      track(id, poses.get(id) ?? target.position, 1)
+      destinations.delete(id)
     }
     landings?.settle(pending)
     const missing = new Map<string, number>()
@@ -620,6 +653,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
         else if (f.kind === 'take') kit.layout(face, 1 - step(0, 1, u))
       }
       const print = remote ? (face === 'back' ? hiddenFan : [kit.ink(face), back]) : face
+      if (f.target && f.kind === destinations.get(f.target)?.kind) track(f.target, p, t)
       place(print, p, rot, inHand ? size + (inHand.size - size) * blend : size)
     }
     for (const [id, pos] of poses)
@@ -705,6 +739,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     resize,
     update,
     render,
+    flight: () => inFlight,
     fan,
     action,
     clear,

@@ -11,7 +11,7 @@ import type { Landings } from '../landings.js'
 import { actionFrame, eyeAdvance, gestureLook, seatProps } from './gestures.js'
 import { drawFinale, finale } from './finale.js'
 import { reactions } from './reactions.js'
-import { botGaze, follow } from './interpolate.js'
+import { botGaze, follow, followBot, watchPlay } from './interpolate.js'
 import { controls } from './look.js'
 import { eyeHeight, forearm, restingRightArm, seatedBody, man, neutral, segment } from './men.js'
 import { clamp, rad } from './mesh.js'
@@ -89,6 +89,9 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     scene.add(actor.root)
     return actor
   }
+  const attention = players.some(p => p.bot) ? watchPlay() : undefined
+  const faces = plan.map(p => new Vector3(p.x, p.height, p.z))
+  const attendantFace = new Vector3()
   const actors = players.map((player, i) => {
     if (i === myIndex) return null
     const actor = seatedActor(i)
@@ -96,7 +99,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     const grip = actor.grip.clone().applyQuaternion(actor.root.quaternion).add(actor.root.position)
     cards?.grips.set(player.id, grip)
     cards?.actors.set(player.id, actor)
-    const tracker = follow()
+    const tracker = player.bot ? followBot() : follow()
     return { actor, grip, tracker, label, id: player.id, expression: reactions(player.id, i) }
   })
   // Only the player's own view drives the forearm and fan. A cinematic
@@ -316,6 +319,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       const active = next.animate && next.connected && next.game.phase !== 'PAUSED' && !document.hidden
       const now = performance.now()
       cards.update(next.game, next.batch, active, now)
+      attention?.update(next.batch, now, active && !resume)
       for (const seat of actors) seat?.expression.update(next.game,next.batch,now,active && !resume)
       const result = next.game.result
       if (!ending && next.game.phase === 'FINISHED' && result) {
@@ -397,6 +401,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     const enabled = activeGame(game)
     const until = (game?.proof?.until ?? 0) - roomTime
     const proof = enabled && game.phase === 'DEALING' && until > 0 && until <= PROOF_MS ? 1 - until / PROOF_MS : undefined
+    const sight = enabled && attention ? attention.frame(now, cards?.flight()) : undefined
     if (bar) {
       const trainState = readTrain()
       const clink = bar.frame(players, readGesture, roomTime, enabled, trainState?.bottle)
@@ -406,6 +411,13 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       }
       trainAudio?.(roomTime, enabled, trainState?.service, players, readGesture)
       const serving = service?.frame(enabled ? trainState?.service : undefined, players, roomTime)
+      if (sight && service && serving && trainState?.service) {
+        sight.attendant = {
+          face: service.head.getWorldPosition(attendantFace),
+          elapsed: roomTime - trainState.service.started,
+          serving,
+        }
+      }
       if (!serving) watching = false
       if (visit) {
         if (visit.hidden !== (!serving || spectator)) visit.hidden = !serving || spectator
@@ -454,10 +466,21 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
         else delete main.dataset.away
       }
       if (state.connected && !spectator && game.phase !== 'PAUSED' && game.phase !== 'FINISHED') look.transmit(now)
+      if (sight) {
+        // Snapshot all the faces before changing any pose. For the local
+        // seat the eye height stays at the bench even during camera cuts.
+        for (const [i, a] of actors.entries()) a?.actor.head.getWorldPosition(faces[i])
+        sight.faces = faces
+      }
       for (const [i, a] of actors.entries())
         if (a) {
           const { actor, id, grip, label } = a
-          const remote = players[i].bot && enabled ? botGaze(game, i, plan, roomTime) : readPose(id)
+          const bot = players[i].bot && sight ? botGaze(game, i, plan, roomTime, sight) : undefined
+          const remote = players[i].bot ? bot : readPose(id)
+          if (label.dataset.attention !== bot?.attention) {
+            if (bot) label.dataset.attention = bot.attention
+            else delete label.dataset.attention
+          }
           const { head, gaze, shoulder } = a.tracker(remote, now, dt, !state.animate)
           const { reach, sweep } = cardReach(id, now)
           const event = readGesture(id)
@@ -561,6 +584,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
   function visibility() {
     cancelAnimationFrame(raf)
     cards?.clear()
+    attention?.clear()
     if (!document.hidden) {
       resize()
       update({ ...state, batch: null })

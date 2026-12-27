@@ -1,5 +1,48 @@
 import { DynamicDrawUsage, MathUtils, Matrix3, Matrix4, Mesh, Object3D, Quaternion, Vector3 } from 'three'
 
+// Cache only faces touching the moving surface. Accumulating oriented
+// triangle areas in mesh space lets the normal matrix handle unequal bone
+// scales. Leave shared contours to their analytic seam constraints.
+export function surfaceNormals(mesh: Mesh, include: (i: number) => boolean) {
+  const { position, normal } = mesh.geometry.attributes
+  const indices = mesh.geometry.index!.array
+  const active = new Uint8Array(position.count)
+  const vertices: number[] = [],
+    faces: number[] = []
+  for (let i = 0; i < position.count; i++) {
+    if (!include(i)) continue
+    active[i] = 1
+    vertices.push(i)
+  }
+  for (let i = 0; i < indices.length; i += 3) {
+    if (active[indices[i]] || active[indices[i + 1]] || active[indices[i + 2]]) faces.push(i)
+  }
+  const a = new Vector3(),
+    b = new Vector3(),
+    c = new Vector3()
+  return () => {
+    const n = normal.array
+    for (const i of vertices) normal.setXYZ(i, 0, 0, 0)
+    for (const i of faces) {
+      a.fromBufferAttribute(position, indices[i])
+      b.fromBufferAttribute(position, indices[i + 1]).sub(a)
+      c.fromBufferAttribute(position, indices[i + 2]).sub(a)
+      b.cross(c)
+      for (let m = i; m < i + 3; m++) {
+        const j = indices[m]
+        if (!active[j]) continue
+        n[3 * j] += b.x
+        n[3 * j + 1] += b.y
+        n[3 * j + 2] += b.z
+      }
+    }
+    for (const i of vertices) {
+      a.fromBufferAttribute(normal, i).normalize()
+      normal.setXYZ(i, a.x, a.y, a.z)
+    }
+  }
+}
+
 // Bind once in model space. Keeping the rest data independent of the last
 // frame prevents drift on replay, fast-forward and seat changes.
 function tissue(mesh: Mesh) {
@@ -286,6 +329,13 @@ function bindCuff(arm: Mesh) {
   const { n, rows, side } = arm.userData.sleeve
   const bare = arm.userData.bare
   const seam = (rows - 1) * n
+  // The heel can draw the cuff towards the elbow on a bent wrist.
+  // Refresh the transition after placing the hand, including the last
+  // fixed ring but leaving the ribbed facing and palm boundary intact.
+  const normals = surfaceNormals(arm, (i) => {
+    const t = pos.getY(i)
+    return t > 0.6 && (bare ? i < seam : t < 0.844)
+  })
   const vertices: { i: number; t: number; w: number }[] = []
   for (let i = 0; i < pos.count; i++) {
     const t = pos.getY(i)
@@ -357,7 +407,7 @@ function bindCuff(arm: Mesh) {
     if (bare) pos.setXYZ(seam + n, heel.x, (heel.y - 0.005) / length, heel.z)
     commit()
   }
-  return { pose, seam, pos, normal }
+  return { pose, seam, pos, normal, normals }
 }
 
 const up = new Vector3(0, 1, 0)
@@ -368,7 +418,6 @@ export function palmSeam(hand: Mesh, span: number) {
     hand.geometry.computeBoundingSphere()
     hand.geometry.boundingSphere!.radius += 0.13
   }
-  const indices = hand.geometry.index!.array
   let shaded = false
   const target = new Matrix4(),
     inverse = new Matrix4(),
@@ -393,38 +442,8 @@ export function palmSeam(hand: Mesh, span: number) {
     const a = 2 * Math.PI * (i / span - 0.2)
     return { sin: Math.sin(a), cos: Math.cos(a) }
   })
-  // Rebuild only the three inner rows of normals. The boundary has one
-  // shared analytic normal and the rest of the palm is free to articulate.
-  function normals() {
-    const a = pos.array,
-      b = normal.array
-    b.fill(0, 3 * span, 3 * limit)
-    for (let i = 0; i < limit * 6; i += 3) {
-      const j = indices[i] * 3,
-        k = indices[i + 1] * 3,
-        l = indices[i + 2] * 3
-      const x = a[k] - a[j],
-        y = a[k + 1] - a[j + 1],
-        z = a[k + 2] - a[j + 2]
-      const u = a[l] - a[j],
-        v = a[l + 1] - a[j + 1],
-        w = a[l + 2] - a[j + 2]
-      const nx = y * w - z * v,
-        ny = z * u - x * w,
-        nz = x * v - y * u
-      for (let m = i; m < i + 3; m++) {
-        const t = 3 * indices[m]
-        if (t < 3 * span || t >= 3 * limit) continue
-        b[t] += nx
-        b[t + 1] += ny
-        b[t + 2] += nz
-      }
-    }
-    for (let i = span; i < limit; i++) {
-      v.fromBufferAttribute(normal, i).normalize()
-      normal.setXYZ(i, v.x, v.y, v.z)
-    }
-  }
+  // Keep the analytic palm boundary shared with the wrist.
+  const normals = surfaceNormals(hand, (i) => i >= span && i < limit)
   return (arm: Mesh) => {
     let cuff = sleeves.get(arm)
     if (!cuff) {
@@ -504,6 +523,7 @@ export function palmSeam(hand: Mesh, span: number) {
         pos.setXYZ(j + row * span, point.x, point.y, point.z)
       }
     }
+    cuff.normals()
     normals()
     pos.needsUpdate = normal.needsUpdate = true
     if (hand.geometry.boundingBox) hand.geometry.computeBoundingBox()
