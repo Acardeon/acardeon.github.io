@@ -245,10 +245,14 @@ export function firstPersonHand(
       if (!mesh.visible) continue
       kit.layout(id, 0)
       if (picked && ghost) {
+        // Keep the original pose for collect(), but draw only the held
+        // sheet while waiting for the server or returning a rejected move.
+        mesh.visible = false
         const box = ghost.getBoundingClientRect()
         const distance = pickupDepth
         const world = unit(distance) / rect.height
         preview.visible = true
+        preview.material.opacity = ghost.dataset.landing === 'pending' ? 1 : 0.58
         preview.material.map = material.map
         preview.position.set(
           (box.x + box.width / 2 - rect.x - rect.width / 2) * world,
@@ -257,7 +261,6 @@ export function firstPersonHand(
         )
         preview.rotation.set(-0.045, 0.04, 0.035)
         preview.scale.setScalar(box.width * 0.965 * world)
-        edge.visible = true
         held = true
       } else {
         edge.visible = lit || (!away && !ghost && !main.dataset.keyboard && node.matches(':hover,:focus-visible'))

@@ -275,8 +275,63 @@ export async function logoutTelegram(): Promise<boolean> {
   return false
 }
 
+type Placement = 'game:attack' | 'game:throw' | 'game:defend' | 'game:transfer'
+
+// A card stays in flight until the server answers. The normal request timeout
+// is not evidence that the server rejected the move. Socket.IO rejects this
+// promise on loss of transport, at which point we need the reconnected hand.
+async function placeCard(event: Placement, data: ClientCommands[Placement]): Promise<Reply> {
+  const { room, playerId } = useLive.getState()
+  const initial = room?.game
+  const ids = 'cards' in data ? data.cards : [data.card]
+  const stale: Reply = { ok: false, code: 'STALE', message: 'Стол изменился. Проверьте карты перед следующим ходом.' }
+  if (!initial || initial.id !== data.gameId || !playerId) return stale
+  const send = socket.emitWithAck.bind(socket) as (name: Placement, body: ClientCommands[Placement]) => Promise<Reply>
+  while (socket.connected) {
+    try {
+      const reply = await send(event, data)
+      // The gateway sends the patch before its acknowledgement. A missing
+      // patch (e.g. a revision gap) requires a fresh view, never another play.
+      if (reply.ok && reply.version !== undefined) {
+        const game = useLive.getState().room?.game
+        if (game?.id === data.gameId && game.version < reply.version && !syncing) {
+          await request('room:sync', {}, false)
+        }
+      }
+      return reply
+    } catch {
+      if (socket.connected) break
+      const last = useLive.getState().room
+      // 'connect' precedes the fresh room snapshot. Never resend from the
+      // cached hand, or after a switch of account, round, roles or targets.
+      await new Promise<void>(resolve => {
+        const stop = useLive.subscribe(state => {
+          if (state.playerId === playerId && state.room && (!state.connected || state.room === last)) return
+          stop()
+          resolve()
+        })
+      })
+      const live = useLive.getState()
+      const game = live.room?.game
+      if (live.playerId !== playerId || !game || game.id !== data.gameId ||
+          !game.players.some(p => p.id === playerId && !p.technical)) return stale
+      const owns = (id: string) => game.hand.some(c => c.id === id)
+      if (game.version > data.version && ids.every(id => !owns(id))) return { ok: true, version: game.version }
+      if (!ids.every(owns) || initial.round !== game.round || initial.phase !== game.phase ||
+          initial.attackerId !== game.attackerId || initial.defenderId !== game.defenderId ||
+          initial.table.length !== game.table.length || initial.table.some(({ attack, defense }, i) =>
+            attack.id !== game.table[i].attack.id || defense?.id !== game.table[i].defense?.id)) return stale
+      // Pause/resume increments the version. Retain the original action ID
+      // so even a lost acknowledgement cannot cause a second accepted move.
+      data = { ...data, version: game.version }
+    }
+  }
+  return { ok: false, code: 'OFFLINE', message: 'Соединение с сервером потеряно.' }
+}
+
 export async function request<K extends Command>(event: K, payload: ClientCommands[K], announce = true): Promise<Reply> {
-  const reply = await new Promise<Reply>(resolve => {
+  const placement = event === 'game:attack' || event === 'game:throw' || event === 'game:defend' || event === 'game:transfer'
+  const reply = placement ? await placeCard(event, payload as ClientCommands[Placement]) : await new Promise<Reply>(resolve => {
     if (!socket.connected) {
       resolve({ ok: false, code: 'OFFLINE', message: 'Соединение с сервером потеряно.' })
       return

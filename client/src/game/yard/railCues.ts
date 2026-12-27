@@ -11,6 +11,7 @@ import {
 export const railClips = ['pour-glass', 'door-open', 'door-shut', 'step-1', 'step-2', 'step-3', 'step-4'] as const
 export type RailClip = (typeof railClips)[number] | 'shot-down'
 export const STREAM_START = 0.422
+export const SHOT_LIFTOFF_MS = 260 // The hand closes around the glass before the base leaves the table.
 export const SHOT_CONTACT_MS = 160 // Time left for the fingers to release after the base touches the table.
 export const DOOR_SLIDE_MS = 1260
 export const WALK_STEPS = 11
@@ -58,8 +59,9 @@ export function railCues(play: Play) {
         v = e?.vodka
       if (e?.cancelled || !v) continue
       if (v.raiseAt !== undefined) {
-        if (v.lowerAt !== undefined && crossed(v.lowerAt + TOAST_LOWER_MS - SHOT_CONTACT_MS)) contacts++
-        if (crossed(v.endAt - SHOT_CONTACT_MS)) contacts++
+        if (v.lowerAt !== undefined && v.lowerAt - v.raiseAt > SHOT_LIFTOFF_MS
+          && crossed(v.lowerAt + TOAST_LOWER_MS - SHOT_CONTACT_MS)) contacts++
+        if ((v.lowerAt === undefined || v.resumeAt !== undefined) && crossed(v.endAt - SHOT_CONTACT_MS)) contacts++
       }
       // Compare on the same nonlinear clock as the bottle and stream.
       if (

@@ -1,6 +1,7 @@
 import type { Card, CardId, GameView, Suit } from '../../../shared/game.js'
 import { canCover, SUITS } from '../../../shared/game.js'
 import type { SortMode } from '../stores/settings.js'
+import type { Point2 } from './yard/hit.js'
 
 type Bounds = Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right'>
 
@@ -10,6 +11,18 @@ export function attackDrop(x: number, y: number, downY: number, height: number, 
   const gap = Math.min(42, Math.max(16, height * .04))
   if (downY - y < gap || y >= height * .82) return false
   return !hand.some(r => x >= r.left - gap && x <= r.right + gap && y >= r.top - gap && y <= r.bottom + gap)
+}
+
+// A fast flick can pass over the entire 3D table between samples. Arm it
+// outside the original fan and keep the last point through small rebounds
+// in the margin. Returning to the cards or the bottom cancels it.
+export function yardThrowPoint(
+  last: Point2 | undefined, x: number, y: number, downY: number, height: number, hand: Bounds[],
+) {
+  if (attackDrop(x, y, downY, height, hand)) return { x, y }
+  if (!last || y >= height * .82 || y >= downY - 5) return
+  if (hand.some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)) return
+  return last
 }
 
 // Use the original rectangles. The enlarged card and its neighbours move while

@@ -1,5 +1,5 @@
 import { Euler, Group, Mesh, MeshBasicMaterial, Quaternion, Vector3, type PerspectiveCamera } from 'three'
-import { CARD_PLAY_MS, type CardId, type GameCue, type GameView, type ModelId } from '../../../../shared/game.js'
+import { CARD_PLAY_MS, TOAST_CARD_MS, type CardId, type GameCue, type GameView, type ModelId } from '../../../../shared/game.js'
 import { useSettings } from '../../stores/settings.js'
 import { isPlacement, type Landings } from '../landings.js'
 import { piles } from './seats.js'
@@ -8,7 +8,7 @@ import { firstPersonHand, type HandPose } from './fan.js'
 import { cardKit } from './stock.js'
 import { thickness, projectFace, edgeMaterial, edgePlane } from './paper.js'
 import { step, landed, playMs, showTrump, throwMotion, type Packet, type WristPose } from './throw.js'
-import { fanSlot, opponentThrow, opponentTrump, queuePlay, type OpponentPlay } from './opponent.js'
+import { fanSlot, opponentThrow, opponentTrump, queuePlay, queueStroke, type OpponentPlay, type PlayTime } from './opponent.js'
 import type { man } from './men.js'
 import { clamp, rad } from './mesh.js'
 
@@ -253,24 +253,29 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       ?.querySelectorAll('[data-arriving]')
       .forEach((el) => el.removeAttribute('data-arriving'))
   }
-  let play:
-    | { packet: Packet; start: number; duration: number; ends: Vector3[]; origin?: Vector3; facing?: Quaternion }
-    | undefined
-  function stopPlay() {
-    if (!play) return
-    fan?.thaw()
-    delete layer.dataset.throwing
-    for (const card of play.packet.cards) fan?.show(card.id)
-    play = undefined
+  const plays: (PlayTime & { packet: Packet; ends: Vector3[]; origin?: Vector3; facing?: Quaternion })[] = []
+  function advancePlay(now: number) {
+    while (plays.length && now >= plays[0].start + plays[0].duration) {
+      for (const card of plays.shift()!.packet.cards) fan?.show(card.id)
+      if (!plays.length) {
+        fan?.thaw()
+        delete layer.dataset.throwing
+      } else layer.dataset.throwing = plays[0].packet.cards.map((c) => c.id).join(' ')
+    }
   }
   function animatePlay(now: number, pending: Set<CardId>): WristPose | undefined {
+    const [play, queued] = plays
     if (!play || !fan) return
+    // React has already removed these cards from the hand. Keep each sheet
+    // at its captured fan slot until the first stroke returns to the table.
+    if (queued) {
+      for (const card of queued.packet.cards) {
+        pending.add(card.id)
+        fan.show(card.id, card, card.depth)
+      }
+    }
     const { packet, start, duration, ends } = play
     const t = clamp((now - start) / duration, 0, 1)
-    if (t >= 1) {
-      stopPlay()
-      return
-    }
     // Before release the camera and grip move as one. After release the
     // flight is in world space, even if the player looks away mid-throw.
     if (t >= 0.43 && !play.facing) {
@@ -296,25 +301,26 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       }
       pending.add(card.id)
       card.position.applyQuaternion(facing).add(origin)
-      track(card.id, card.position, t / landed)
+      if (now >= start) track(card.id, card.position, t / landed)
       card.position.sub(camera.position).applyQuaternion(view)
       card.rotation.premultiply(facing).premultiply(view)
       kit.layout(card.id, placement)
       fan.show(card.id, card, card.depth)
     }
-    return wrist
+    // The packet stays in the fan while the same hand sets down a glass.
+    return now >= start ? wrist : undefined
   }
   function clear() {
     inFlight = undefined
     destinations.clear()
     landings?.clear()
     throws.clear()
-    stopPlay()
+    advancePlay(Infinity)
     flying.length = 0
     reveal()
     action.clear()
   }
-  function update(game: GameView, batch: Batch, enabled: boolean, now: number) {
+  function update(game: GameView, batch: Batch, enabled: boolean, now: number, roomTime = Date.now()) {
     const before = previous
     readHand()
     previous = game
@@ -357,14 +363,28 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     const played = batch?.cues.find(isPlacement)
     const added = next.filter((c) => !old.has(c))
     const { animationSpeed: speed } = useSettings.getState()
+    // Convert the shared handoff deadline only once, on receipt. Both
+    // viewpoints keep the cards at the pinch until the hand is free.
+    const wait = Math.max(0, (played?.cardAt ?? roomTime) - roomTime)
+    const start = now + wait
+    const deadline = played?.cardAt === undefined ? undefined : now + (played.cardAt - roomTime) + TOAST_CARD_MS
+    const duration = Math.min(playMs / speed, (deadline ?? Infinity) - start)
+    // With a stale snapshot the hand may already be back on the glass.
+    // Let the sheet settle independently instead of replaying the arm.
+    const useHand = duration >= 320
+    advancePlay(now)
     let collected = false
-    if (enabled && before && changed && played?.playerId === self && game.version === before.version + 1 && fan) {
-      stopPlay()
+    if (enabled && before && changed && played?.playerId === self && game.version === before.version + 1 && fan && useHand) {
       const packet = fan.collect(added)
       if (packet) {
-        play = { packet, start: now, duration: playMs / speed, ends: added.map((id) => poses.get(id)!) }
+        const ends = added.map((id) => poses.get(id)!)
+        const waiting = queueStroke(plays, { packet, start, duration, ends, deadline }, now)
+        if (waiting) {
+          waiting.packet.cards.push(...packet.cards)
+          waiting.ends.push(...ends)
+        }
         collected = true
-        layer.dataset.throwing = added.join(' ')
+        layer.dataset.throwing = plays.flatMap((p) => p.packet.cards.map((c) => c.id)).join(' ')
       }
     }
     fan?.sync(bound)
@@ -379,7 +399,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     const grip = (player: string) => grips.get(player)?.clone() ?? at(0, 0.27, 0.87)
     const collectAt = Math.max(
       now,
-      play ? play.start + play.duration * landed : 0,
+      ...plays.map((p) => p.start + p.duration * landed),
       ...Array.from(throws.values(), (queue) => {
         const last = queue[queue.length - 1]
         return last.start + last.duration * landed
@@ -403,7 +423,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
         from,
         to,
         kind,
-        start: (collects ? collectAt : now) + delay / speed,
+        start: (collects ? collectAt : target && !player && kind === played?.kind ? start : now) + delay / speed,
         duration: CARD_PLAY_MS / speed,
         owner: player,
         target,
@@ -449,7 +469,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     if (played?.playerId && !collected) {
       const id = played.playerId
       const actor = actors.get(id)
-      if (actor && added.length) {
+      if (actor && added.length && useHand) {
         const inverse = actor.root.quaternion.clone().invert()
         const targets = added.map((card) => {
           const end = poses.get(card)!
@@ -466,9 +486,10 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
           ids: added,
           targets,
           count: Math.max(count, added.length),
-          start: now,
-          duration: playMs / speed,
-        })
+          start,
+          duration,
+          deadline,
+        }, now)
       } else
         for (const card of added) {
           const local = id === self
@@ -545,8 +566,10 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
   }
   function render(now: number, game: GameView, looking: boolean, proof: number | undefined, animated: boolean) {
     inFlight = undefined
-    if (play && now - play.start >= play.duration * 0.438) fan?.thaw()
-    if (play && now - play.start >= play.duration * 0.7 && layer.dataset.throwing) delete layer.dataset.throwing
+    advancePlay(now)
+    const last = plays.at(-1)
+    if (last && now - last.start >= last.duration * 0.438) fan?.thaw()
+    if (last && now - last.start >= last.duration * 0.7 && layer.dataset.throwing) delete layer.dataset.throwing
     const shown = proof !== undefined ? game.proof?.card.id : undefined
     // On a slow connection the server's show window can catch up with the
     // tail of the deal. Finish those flights before extracting a single card.
@@ -580,14 +603,14 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       const t = clamp((now - move.start) / move.duration, 0, 1)
       const actor = actors.get(id)!
       const { wrist, sheets, released, placement } = opponentThrow(actor.grip, actor.fan.quaternion, move.count, move.targets, t)
-      actor.play(wrist)
+      if (now >= move.start) actor.play(wrist)
       if (t < landed)
         sheets.forEach((c, i) => {
           const id = move.ids[i]
           pending.add(id)
           if (released) kit.layout(id, placement)
           c.position.applyQuaternion(actor.root.quaternion).add(actor.root.position)
-          track(id, c.position, t / landed)
+          if (now >= move.start) track(id, c.position, t / landed)
           place(
             released ? [kit.ink(id), back] : hiddenThrow,
             c.position,
@@ -653,7 +676,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
         else if (f.kind === 'take') kit.layout(face, 1 - step(0, 1, u))
       }
       const print = remote ? (face === 'back' ? hiddenFan : [kit.ink(face), back]) : face
-      if (f.target && f.kind === destinations.get(f.target)?.kind) track(f.target, p, t)
+      if (now >= f.start && f.target && f.kind === destinations.get(f.target)?.kind) track(f.target, p, t)
       place(print, p, rot, inHand ? size + (inHand.size - size) * blend : size)
     }
     for (const [id, pos] of poses)
@@ -746,6 +769,6 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
     dispose,
     sixes,
     finalHand,
-    playing: () => !!play,
+    playing: () => plays.length > 0,
   }
 }

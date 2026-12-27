@@ -260,7 +260,7 @@ function shoulderBind(mesh: Mesh) {
       // Fit the cap to the slope of the clavicle. Shape this region
       // in chest space so it stays smooth even as the arm swings up.
       const k = w * (1 - 0.35 * lift)
-      p.x -= side * 0.039 * k
+      p.x -= side * 0.031 * k
       p.y += 0.009 * k
       const x = side * p.x
       const across = ease(x, -0.067, 0.064)

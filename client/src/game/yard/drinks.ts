@@ -24,21 +24,25 @@ import {
   type SeatGesture,
 } from '../../../../shared/game.js'
 import { clamp } from './mesh.js'
-import { step, type WristPose } from './throw.js'
-import { SHOT_CONTACT_MS, STREAM_START } from './railCues.js'
+import { cardStroke, step, type WristPose } from './throw.js'
+import { SHOT_CONTACT_MS, SHOT_LIFTOFF_MS, STREAM_START } from './railCues.js'
 import { glassWall, shotLiquid } from './liquid.js'
 import { vodkaBottle } from './vodkaBottle.js'
 
 const up = new Vector3(0, 1, 0)
 const xAxis = new Vector3(1, 0, 0)
 const rest = new Vector3(-0.94, 0.758, 0)
-const pulse = (t: number, a: number, b: number, c: number, d: number) => step(a, b, t) - step(c, d, t)
+const pulse = (t: number, a: number, b: number, c: number, d: number) => cardStroke(a, b, t) - cardStroke(c, d, t)
 
 export function shakeFactor(event: SeatGesture | undefined, now: number) {
   const drink = event?.vodka?.drinkAt
   const swallowed =
     drink !== undefined && now >= drink + VODKA_SWALLOW_MS && now < drink + VODKA_SWALLOW_MS + VODKA_SHAKE_MS
   return swallowed || (event?.shakeUntil ?? 0) > now ? 3 : 1
+}
+
+function pourRise(t: number, aisle: boolean) {
+  return aisle ? pulse(t, 0.067, 0.225, 0.81, 0.944) : pulse(t, 0, 0.174, 0.811, 1)
 }
 
 // Waiting for another pour or an answer to a toast can extend a gesture.
@@ -52,13 +56,16 @@ export function shotFrame(event: SeatGesture | undefined, now: number, enabled: 
   const v = event?.vodka
   if (!v || !enabled || event?.cancelled || now >= v.endAt) return
   const pour = pourPhase(v, now)
-  const rise = pulse(pour, 0, 0.23, 0.79, 1)
+  const rise = pourRise(pour, !!v.helperId)
   // A member of the toast can free a hand to pass the bottle, then
   // pick up the same full glass again. Don't drive that wrist in between.
   const resumed = v.resumeAt !== undefined && now >= v.resumeAt
   const raised = (resumed ? v.resumeAt : v.raiseAt) ?? Infinity
   const lowered = !resumed && v.lowerAt !== undefined ? v.lowerAt + TOAST_LOWER_MS : v.endAt
-  const lift = step(260, TOAST_RAISE_MS, now - raised) * step(SHOT_CONTACT_MS, TOAST_LOWER_MS, lowered - now)
+  // When interrupted partway up, descend from the current height. A
+  // subsequent lift uses the updated room clock, including after reconnect.
+  const age = Math.min(now, lowered - TOAST_LOWER_MS) - raised
+  const lift = cardStroke(SHOT_LIFTOFF_MS, TOAST_RAISE_MS, age) * cardStroke(SHOT_CONTACT_MS, TOAST_LOWER_MS, lowered - now)
   // Start only once the join window has closed. A late participant can
   // still extend the deadline until then. Stand before reaching over the edge.
   const clink = v.clinkAt === undefined ? -1 : (now - v.clinkAt) / TOAST_CLINK_MS
@@ -68,9 +75,10 @@ export function shotFrame(event: SeatGesture | undefined, now: number, enabled: 
   const lips = pulse(drink, 790, 1310, 2040, 2380)
   const tilt = pulse(drink, 1295, 2090, 2110, 2280)
   const fill = step(0.425, 0.624, pour) * (1 - step(VODKA_SWALLOW_MS - 405, VODKA_SWALLOW_MS + 405, drink))
-  const grip = step(95, 250, now - raised) * step(0, 175, lowered - now)
-  const reach = step(0, 245, now - raised) * step(0, 158, lowered - now)
-  return { pour, rise, lift, toastRise, contact, lips, tilt, fill, grip, reach }
+  const grip = cardStroke(12, 258, age) * cardStroke(0, 184, lowered - now)
+  const reach = cardStroke(0, 250, age) * cardStroke(0, SHOT_CONTACT_MS, lowered - now)
+  const phase = (now - (event?.started ?? now)) * 0.001
+  return { pour, rise, lift, toastRise, contact, lips, tilt, fill, grip, reach, phase }
 }
 type Shot = NonNullable<ReturnType<typeof shotFrame>>
 
@@ -142,6 +150,7 @@ export function shotGlass(parent: Group, home: Vector3, lite: boolean) {
   parent.add(shadow)
   // Contact is in world space, independently of seat yaw.
   const contact = new Vector3(0, 1.116, 0)
+  const clink = { axis: new Vector3(1, 0, 0), tilt: 0 }
   function pose(
     event: SeatGesture | undefined,
     f: Shot | undefined,
@@ -157,9 +166,18 @@ export function shotGlass(parent: Group, home: Vector3, lite: boolean) {
       return
     }
     const { lift, lips, tilt } = f
-    const target = new Vector3(-0.153, 1.091 + 0.128 * f.toastRise, 0.474)
+    // Breathing, a slight settling of the wrist and the carriage sway.
+    // Keep the rim constraints exact at both clink and sip.
+    const beat = f.phase + 0.89 * parent.position.x + parent.position.z
+    const sway = Math.sin(beat * 1.61) + 0.27 * Math.sin(beat * 3.83 + 0.51)
+    const target = new Vector3(
+      -0.153 + 0.009 * sway,
+      1.066 + 0.104 * f.toastRise + 0.008 * Math.cos(beat * 1.73 - 0.42),
+      0.474 + 0.012 * Math.sin(beat * 1.09)
+    )
     if (f.contact) target.lerp(parent.worldToLocal(contact.clone()), f.contact)
     const rotation = glass.quaternion.setFromAxisAngle(xAxis, -0.307 * lips - 1.333 * tilt)
+    if (f.contact) rotation.setFromAxisAngle(clink.axis, clink.tilt * f.contact)
     const mouth = camera ? new Vector3() : getMouth()
     if (camera) {
       // Keep the near rim just below the eye even in a narrow portrait view.
@@ -177,16 +195,19 @@ export function shotGlass(parent: Group, home: Vector3, lite: boolean) {
     }
     const rim = new Vector3(0, 0, 0.03).applyQuaternion(rotation).add(mouth)
     glass.position.lerp(target, lift).lerp(rim, lips)
-    glass.position.y += 0.035 * Math.sin(lift * Math.PI) + 0.022 * Math.sin(lips * Math.PI)
+    glass.position.y += 0.027 * Math.sin(lift * Math.PI) + 0.022 * Math.sin(lips * Math.PI)
+    glass.position.x -= 0.015 * Math.sin(Math.PI * lift) + 0.012 * Math.sin(Math.PI * f.contact)
     // A round glass can turn about its own axis while keeping both the rim
     // and liquid level fixed. Approach from the side with a neutral wrist,
     // then roll the forearm as the base of the glass is raised.
-    rotation.multiply(new Quaternion().setFromAxisAngle(up, 1.04 * lips * (1 - tilt)))
+    const swivel = clamp(-0.74 * clink.axis.z, clink.axis.x < 0.5 ? 0.05 : -0.15, 0.6)
+    const salute = (0.12 + 0.038 * sway) * lift * (1 - f.contact) + swivel * f.contact
+    rotation.multiply(new Quaternion().setFromAxisAngle(up, salute * (1 - lips) + 1.04 * lips * (1 - tilt)))
     setLiquid(fill)
-    const hold = new Vector3(0, -0.042, 0).applyQuaternion(rotation).add(glass.position)
+    const hold = new Vector3(0, -0.042 - 0.033 * f.contact, 0).applyQuaternion(rotation).add(glass.position)
     return gripPose(hold, rotation, f.reach, f.grip)
   }
-  return { home, contact, pose, glass }
+  return { home, contact, clink, pose, glass }
 }
 
 type Place = { root: Group; shot: ReturnType<typeof shotGlass> | null }
@@ -208,24 +229,24 @@ export function drinks(scene: Scene, lite: boolean, seats: Place[]) {
     // someone on the aisle. Both wrists meet at the same transfer point.
     const aisle = helper >= 0
     const side = Math.sign(seat.position.z)
-    const pass = aisle ? pulse(t, 0.088, 0.239, 0.802, 0.942) : 0
+    const pass = aisle ? pulse(t, 0.098, 0.236, 0.805, 0.91) : 0
     const lift = pulse(t, aisle ? 0.237 : 0.19, 0.418, 0.64, 0.805)
     const tip = pulse(t, 0.32, 0.443, 0.62, 0.728)
-    const exchange = new Vector3(0.012, 0.921, 0.364 * side)
+    const exchange = new Vector3(-0.026, 0.898, 0.405 * side)
     const start = rest.clone().lerp(exchange, pass)
-    start.y += 0.156 * Math.sin(pass * Math.PI)
-    start.z += 0.14 * side * Math.sin(pass * Math.PI)
+    start.y += 0.102 * Math.sin(pass * Math.PI)
+    start.z += 0.083 * side * Math.sin(pass * Math.PI)
     // Pour by rolling the forearm about its long axis. In each passenger's
     // own frame the bottle base swings out to their right, away from cards.
     const way = new Vector3(0.915, 0, -0.404).normalize().applyQuaternion(seat.quaternion)
     // Rotate about the opening, then recover the base. Aim the stream
     // into the glass instead of moving a detached pouring effect.
-    const angle = 2.06 * tip
+    const angle = (2.06 + 0.018 * Math.sin((t - 0.44) * 41)) * tip
     const neck = up.clone().multiplyScalar(Math.cos(angle)).addScaledVector(way, Math.sin(angle))
     bottle.root.quaternion.setFromUnitVectors(up, neck)
     const lip = target.clone().addScaledVector(up, 0.17)
     bottle.root.position.copy(start).lerp(lip.addScaledVector(neck, -0.317), lift)
-    bottle.root.position.y += 0.178 * Math.sin(lift * Math.PI)
+    bottle.root.position.y += 0.142 * Math.sin(lift * Math.PI)
     stream.visible = t >= STREAM_START && t < 0.635
     if (stream.visible) {
       const spout = bottle.root.position.clone().addScaledVector(neck, 0.317)
@@ -234,7 +255,7 @@ export function drinks(scene: Scene, lite: boolean, seats: Place[]) {
       stream.scale.y = spout.distanceTo(end)
       stream.quaternion.setFromUnitVectors(up, end.sub(spout).normalize())
     }
-    const hold = (j: number, reach: number, grip: number, height: number) => {
+    const hold = (j: number, reach: number, grip: number, height: number, stand: number) => {
       if (j < 0 || !reach) return
       const root = seats[j].root
       // The receiver reaches towards the exchange point, never across
@@ -244,18 +265,34 @@ export function drinks(scene: Scene, lite: boolean, seats: Place[]) {
         : j === helper
           ? start.clone()
           : exchange.clone().add(bottle.root.position).sub(start)
-      const hand = root.worldToLocal(base.addScaledVector(neck, height))
-      const q = new Quaternion().setFromUnitVectors(up, neck.clone().applyQuaternion(root.quaternion.clone().invert()))
-      wrists.set(j, gripPose(hand, q, reach, grip, j === helper ? 0.047 : 0.016))
+      const handing = j === helper
+      const axis = handing ? up : neck
+      const hand = root.worldToLocal(base.addScaledVector(axis, height))
+      if (handing) {
+        // Keep the free palm nearby between handoffs. Move clear of the
+        // bottle before it tips, then reach up to catch the lower body.
+        const wait = pulse(t, 0.24, 0.392, 0.628, 0.803)
+        hand.lerp(new Vector3(-0.29, 0.901 + 0.011 * Math.cos(18 * t), 0.414), wait)
+      }
+      const q = new Quaternion().setFromUnitVectors(up, axis.clone().applyQuaternion(root.quaternion.clone().invert()))
+      // The cylinder can swivel within the fingers. Approach from our
+      // own shoulder, not from the same world direction at every seat.
+      const swivel = Math.atan2(hand.x + 0.218, Math.max(0.2, hand.z - 0.066))
+      q.multiply(new Quaternion().setFromAxisAngle(up, (0.88 * swivel - 0.126) * (handing ? 1 : 1 - tip)))
+      const pose = gripPose(hand, q, reach, grip, handing ? 0.047 : 0.016)
+      pose.stand = stand
+      wrists.set(j, pose)
     }
     const a = aisle ? 0.23 : 0.18
-    hold(i, pulse(t, aisle ? 0.085 : 0, a, 0.805, aisle ? 0.941 : 1), pulse(t, a - 0.047, a, 0.81, 0.872), 0.257)
+    hold(i, pulse(t, aisle ? 0.079 : 0, a, 0.805, aisle ? 0.941 : 1), pulse(t, a - 0.083, a, 0.81, 0.899), 0.257,
+      pourRise(t, aisle))
     if (aisle) {
       hold(
         helper,
-        pulse(t, 0, 0.085, 0.244, 0.33) + pulse(t, 0.724, 0.803, 0.949, 1),
-        pulse(t, 0.04, 0.084, 0.237, 0.28) + pulse(t, 0.757, 0.8, 0.944, 0.98),
-        0.114
+        pulse(t, 0, 0.097, 0.913, 1),
+        pulse(t, 0.025, 0.095, 0.236, 0.307) + pulse(t, 0.724, 0.8, 0.913, 0.974),
+        0.114,
+        pulse(t, 0, 0.077, 0.913, 1) * (1 - 0.36 * pulse(t, 0.235, 0.44, 0.563, 0.8))
       )
     }
   }
@@ -297,16 +334,33 @@ export function drinks(scene: Scene, lite: boolean, seats: Place[]) {
       const center = new Vector3()
       for (const i of clinking) center.add(seats[i].root.position)
       center.divideScalar(clinking.length)
-      center.z *= 0.49
+      // The four torsos lean toward the middle, even for a two-person toast.
+      // Keep the contact within both forearms' reach on either diagonal.
+      center.x *= clinking.length === 2 ? 0.46 : 0.22
+      center.z *= clinking.length === 2 ? 0.28 : 0.12
       center.y = 1.116
-      // Regular polygon gives each pair of neighbouring rims a 61 mm gap between centres.
-      const radius = clinking.length < 2 ? 0 : 0.0305 / Math.sin(Math.PI / clinking.length)
+      // Only the rims meet. Tilting each glass inward shortens the
+      // projected diameter along the line between neighbouring centres.
+      const clinkTilt = clinking.length === 2 ? 0.35 : 0.41
+      const gap = Math.sin(Math.PI / clinking.length)
+      const radius = clinking.length < 2 ? 0 : 0.0307 * Math.sqrt(1 - (gap * Math.sin(clinkTilt)) ** 2) / gap
       clinking.sort((a, b) => seats[a].root.rotation.y - seats[b].root.rotation.y)
-      const first = seats[clinking[0]].root.position.clone().sub(center)
-      const angle = Math.atan2(first.x, first.z)
+      // Rotate the polygon as a whole to put each base on its own
+      // passenger's side, including two people on the same bench.
+      let x = 0, z = 0
+      clinking.forEach((i, j) => {
+        const seat = seats[i].root.position
+        const a = Math.atan2(seat.x - center.x, seat.z - center.z) - (2 * Math.PI * j) / clinking.length
+        x += Math.sin(a)
+        z += Math.cos(a)
+      })
+      const angle = Math.atan2(x, z)
       clinking.forEach((i, j) => {
         const a = angle + (2 * Math.PI * j) / clinking.length
-        seats[i].shot!.contact.set(radius * Math.sin(a), 0, radius * Math.cos(a)).add(center)
+        const shot = seats[i].shot!
+        shot.contact.set(radius * Math.sin(a), 0, radius * Math.cos(a)).add(center)
+        shot.clink.tilt = clinkTilt
+        shot.clink.axis.set(-Math.cos(a), 0, Math.sin(a)).applyQuaternion(seats[i].root.quaternion.clone().invert())
       })
     }
     return clinking.length >= 2 ? clink : undefined

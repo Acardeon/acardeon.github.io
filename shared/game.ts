@@ -146,9 +146,11 @@ export function pourProgress(elapsedMs: number, helperId?: string) {
 export const VODKA_SWALLOW_MS = 1700
 export const VODKA_SHAKE_MS = 60000
 export const TOAST_RAISE_MS = 800
-export const TOAST_WAIT_MS = 5000
+export const TOAST_WAIT_MS = 10000
 export const TOAST_CLINK_MS = 1000
 export const TOAST_LOWER_MS = 600
+// Enough for the full throw, including its return, at the slowest card speed.
+export const TOAST_CARD_MS = 1300
 // The two shot gestures additionally carry an absolute schedule. GESTURE_MS
 // gives their shortest duration, without waiting to pour or sharing a toast.
 export const GESTURE_MS = {
@@ -184,8 +186,9 @@ export interface VodkaSchedule {
   /** Absolute server times. Queued actions have no start times yet. */
   pourAt?: number
   raiseAt?: number
-  /** A toast member may set their glass down to pass the bottle. */
+  /** Lower for a handoff or a throw. No resume means a solo toast ends on the table. */
   lowerAt?: number
+  cardAt?: number
   resumeAt?: number
   clinkAt?: number
   /** A solo toast returns the shot without a drink. */
@@ -216,6 +219,8 @@ export type CueKind = 'transfer' | 'challenge' | 'shuffle' | 'deal' | 'attack' |
 export interface GameCue {
   kind: CueKind
   cardId?: CardId
+  /** Server time at which the throwing hand releases its glass or bottle. */
+  cardAt?: number
   openTrump?: true
   playerId?: string
   count?: number

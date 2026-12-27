@@ -2,34 +2,56 @@ import type { CardId } from '../../../../shared/game.js'
 import { Quaternion, Vector3 } from 'three'
 import { clamp } from './mesh.js'
 import { thickness } from './paper.js'
-import { landed, pinchPose, showTrump, step, type Landing } from './throw.js'
+import { cardStroke, landed, pinchPose, showTrump, step, type Landing } from './throw.js'
 
-export interface OpponentPlay {
+export interface PlayTime {
   start: number
   duration: number
+  /** Local render time by which the hand must be free to lift the glass. */
+  deadline?: number
+}
+
+export interface OpponentPlay extends PlayTime {
   count: number
   ids: CardId[]
   targets: Landing[]
 }
 
-// A player can throw several cards faster than a slow client can animate.
-// Finish the current stroke without skipping a pose, then lift the next packet.
-export function queuePlay(queue: OpponentPlay[], next: OpponentPlay) {
-  const now = next.start
-  while (queue.length && queue[0].start + queue[0].duration <= now) queue.shift()
-  if (queue.length > 1) {
-    queue[1].ids.push(...next.ids)
-    queue[1].targets.push(...next.targets)
-    return
+// Both cameras use the same hand clock. Only a packet still in the fan can
+// accept more cards. Retiming a moving packet preserves its current pose.
+export function queueStroke<T extends PlayTime>(queue: T[], next: T, now: number) {
+  const waiting = queue.at(-1)
+  if (waiting && now <= waiting.start) {
+    waiting.start = Math.max(waiting.start, next.start)
+    waiting.deadline = next.deadline
+    waiting.duration = Math.min(next.duration, (next.deadline ?? Infinity) - waiting.start)
+    return waiting
   }
   const current = queue[0]
   if (current) {
     const fraction = (now - current.start) / current.duration
-    current.duration = Math.min(current.duration, 265 / (1 - fraction))
-    current.start = now - current.duration * fraction
-    next.start = current.start + current.duration
+    const remaining = current.duration * (1 - fraction)
+    // Share a toast pause between the remaining motion and the new throw.
+    // Do not accelerate while there is enough time for both at normal speed.
+    const budget = next.deadline === undefined ? 265 : ((next.deadline - now) * remaining) / (remaining + next.duration)
+    const tail = Math.max(next.start - now, budget)
+    if (tail < remaining) {
+      current.duration = tail / (1 - fraction)
+      current.start = now - current.duration * fraction
+    }
+    next.start = Math.max(current.start + current.duration, next.start)
+    if (next.deadline !== undefined) next.duration = Math.min(next.duration, next.deadline - next.start)
   }
   queue.push(next)
+}
+
+export function queuePlay(queue: OpponentPlay[], next: OpponentPlay, now = next.start) {
+  while (queue.length && queue[0].start + queue[0].duration <= now) queue.shift()
+  const waiting = queueStroke(queue, next, now)
+  if (waiting) {
+    waiting.ids.push(...next.ids)
+    waiting.targets.push(...next.targets)
+  }
 }
 
 const forward = new Vector3(0, 0, 1)
@@ -63,8 +85,9 @@ export function opponentThrow(grip: Vector3, fan: Quaternion, count: number, tar
     last = start[start.length - 1]
   const middle = (first.z + last.z) * 0.5
   const gather = step(0.074, 0.236, t)
-  const lift = step(0.29, 0.446, t)
-  const flick = step(0.425, 0.61, t)
+  const lift = cardStroke(0.29, 0.446, t)
+  const flick = cardStroke(0.39, 0.633, t)
+  const roll = cardStroke(0.421, 0.635, t)
   const center = new Vector3(-0.052 - 0.023 * lift, 0.087 + 0.088 * lift, middle).applyQuaternion(fan).add(grip)
   // Pull up parallel to the other backs, then rotate the packet as one
   // rigid body. Both pads follow the same frame up to release.
@@ -72,10 +95,11 @@ export function opponentThrow(grip: Vector3, fan: Quaternion, count: number, tar
   const x = clamp(goal.x * 0.23, -0.115, 0.048)
   // Release while the elbow still has some bend, even facing a neighbour.
   center.lerp(new Vector3(x, 1.022, 0.462), flick)
+  center.y += 0.084 * flick * (1 - flick)
   const rotation = fan.clone().multiply(turnOver)
   rotation.slerp(
     new Quaternion().copy(turnOver).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -1.22)),
-    flick
+    roll
   )
   const packetDepth = last.z - first.z + width * thickness * first.depth
   const wrist = pinchPose(
@@ -84,8 +108,8 @@ export function opponentThrow(grip: Vector3, fan: Quaternion, count: number, tar
     width,
     packetDepth,
     t,
-    0.101 * (1 - step(0.16, 0.27, t)),
-    0.102 * step(0.59, 0.684, t)
+    0.101 * (1 - cardStroke(0.145, 0.27, t)),
+    0.102 * cardStroke(0.59, 0.721, t)
   )
   const flight = clamp((t - releaseAt) / (landed - releaseAt), 0, 1)
   const sheets = start.map((source, i) => {

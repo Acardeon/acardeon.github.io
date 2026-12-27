@@ -27,6 +27,8 @@ export interface WristPose {
   grip?: number
   /** Local radius of the glass, bottle body or neck in metres. */
   gripRadius?: number
+  /** Weight on the legs during a handoff, including the window seat. */
+  stand?: number
 }
 export interface Packet {
   tilt: Quaternion
@@ -94,14 +96,23 @@ export function showTrump(
   return { card, wrist }
 }
 
+// Spread the speed of a long hand movement across the middle of the stroke.
+// Both velocity and acceleration reach zero at each end. The peak speed is
+// 1.5 times the average, so a short reach stays readable on slower displays.
+export function cardStroke(a: number, b: number, t: number) {
+  const u = clamp((t - a) / (b - a), 0, 1)
+  return step(0, 1, u) + 12 * (u * (1 - u)) ** 3 * (1 - 2 * u)
+}
+
 // All positions in the fan and the release are measured in the same frame.
 // Until extraction, only the in-plane coordinates and roll can change.
 export function throwMotion(packet: Packet, targets: Landing[], t: number) {
   const { tilt, center, cards } = packet
   const w = cards[0].size
   const gather = step(0.073, 0.241, t)
-  const lift = step(0.29, 0.445, t)
-  const flick = step(0.425, 0.61, t)
+  const lift = cardStroke(0.29, 0.445, t)
+  const flick = cardStroke(0.39, 0.633, t)
+  const roll = cardStroke(0.421, 0.635, t)
   const flight = clamp((t - 0.642) / (landed - 0.642), 0, 1)
   const normal = new Vector3(0, 0, 1).applyQuaternion(tilt)
   const depth = (card: HandPose) => card.position.clone().sub(center).dot(normal)
@@ -119,20 +130,22 @@ export function throwMotion(packet: Packet, targets: Landing[], t: number) {
     .addScaledVector(along, pickup * (1 - lift))
     .add(new Vector3(0, w * (0.025 + lift * 0.885), 0).applyQuaternion(tilt))
   const target = targets[0]
-  const castRotation = tilt.clone().slerp(target.rotation, 0.48 * flick)
+  const castRotation = tilt.clone().slerp(target.rotation, 0.48 * roll)
   const castSize = w * (1 + flick * 0.39)
   // Carry the packet forward and open the fingers before it starts to turn.
   const forward = target.position.clone().sub(castPoint)
   castPoint.addScaledVector(forward, Math.min(0.165 / Math.max(0.001, forward.length()), 0.31) * flick)
-  castPoint.add(new Vector3(0.052 * flick, 0.035 * flick, 0).applyQuaternion(tilt))
-  const separate = step(0.59, 0.685, t)
+  // The elbow starts forward before the wrist rolls. Both fingers and all
+  // sheets travel on this arc together until the packet leaves the hand.
+  castPoint.add(new Vector3(0.052 * flick, 0.035 * flick + 0.056 * flick * (1 - flick), 0).applyQuaternion(tilt))
+  const separate = cardStroke(0.59, 0.721, t)
   const wrist = pinchPose(
     castPoint,
     castRotation,
     castSize,
     ((near - far) * castSize) / w,
     t,
-    (1 - step(0.16, 0.27, t)) * w * 1.35,
+    (1 - cardStroke(0.145, 0.27, t)) * w * 1.35,
     // Clear the trailing sheet even when the player looks down across the fan.
     0.155 * separate
   )
@@ -187,8 +200,8 @@ export function pinchPose(
       .add(castPoint),
     rotation: castRotation.clone().multiply(pinch),
     scale,
-    reach: step(0, 0.185, t) * (1 - step(0.68, 1, t)),
-    curl: step(0.025, 0.16, t) * (1 - step(0.71, 0.95, t)),
+    reach: cardStroke(0, 0.226, t) * (1 - cardStroke(0.662, 1, t)),
+    curl: cardStroke(0.025, 0.185, t) * (1 - cardStroke(0.688, 0.96, t)),
     opening: (packetDepth * gripWidth) / (2 * castSize) + 0.00045 + 0.014 * (1 - step(0.235, 0.292, t) + release),
   }
 }

@@ -24,9 +24,11 @@ function walkPath(progress: number, steps: number, path: (t: number) => Stop, fi
   const phase = progress * steps
   const k = Math.min(steps - 1, Math.floor(phase))
   const swing = k % 2 ? -first : first
-  const amount = step(1 - FOOT_CONTACT, FOOT_CONTACT, phase - k)
+  const amount = travel((phase - k - (1 - FOOT_CONTACT)) / (2 * FOOT_CONTACT - 1))
   const lift = Math.sin(amount * Math.PI)
   const here = path(progress)
+  // The eyes find the next heading a fraction of a step before the feet.
+  const lead = (path(Math.min(1, progress + 0.48 / steps)).yaw - here.yaw) * step(0, 0.63, phase)
   function footprint(side: number, beat: number) {
     const t = beat <= 0 ? 0 : beat >= steps - 1 ? 1 : (beat + 0.5) / steps
     // At the table she shifts some of her weight over the leading shoe.
@@ -34,7 +36,12 @@ function walkPath(progress: number, steps: number, path: (t: number) => Stop, fi
     const { x, z, yaw, approach } = path(t)
     const px = x + side * 0.082 * Math.cos(yaw)
     const pz = z * (1 - 0.29 * step(0.58, 1, approach)) - side * 0.082 * Math.sin(yaw)
-    return { point: v(px, 0.079 + floorAt(px), pz), yaw: yaw + side * 0.065 }
+    const toe = yaw + side * 0.065
+    // Both the heel and the ball of the foot have to clear the brass sill.
+    const heelX = px - 0.028 * Math.sin(toe)
+    const toeX = px + 0.113 * Math.sin(toe)
+    const floor = Math.max(floorAt(heelX - 0.025), floorAt(heelX + 0.025), floorAt(toeX - 0.05), floorAt(toeX + 0.05))
+    return { point: v(px, 0.079 + floor, pz), yaw: toe }
   }
   function foot(side: number) {
     const active = side === swing
@@ -45,19 +52,28 @@ function walkPath(progress: number, steps: number, path: (t: number) => Stop, fi
     const strideAxis = to.point.clone().sub(from.point)
     const forward = strideAxis.dot(v(Math.sin(from.yaw), 0, Math.cos(from.yaw)))
     const pos = from.point.lerp(to.point, amount)
-    pos.y += (active ? lift : 0) * Math.min(0.079, stride * 0.19)
+    const yaw = from.yaw + (to.yaw - from.yaw) * amount
+    // Sweep the lifted shoe around the planted one during a tight turn.
+    // Interpolating on a straight chord would cross the two ankles.
+    const arc = Math.min(1, Math.abs(to.yaw - from.yaw) / 2)
+    const outer = side * (to.yaw - from.yaw) < 0
+    const sweep = side * (0.066 + (outer ? 0.084 * step(0.35, 0.55, stride) : 0)) * lift * arc
+    pos.x += sweep * Math.cos(yaw)
+    pos.z -= sweep * Math.sin(yaw)
+    pos.y += (active ? lift : 0) * Math.min(0.079, stride * 0.19 + 0.038 * arc)
     const floor = floorAt(pos.x)
     pos.sub(v(here.x, 0, here.z)).applyAxisAngle(up, -here.yaw)
     return {
       pos,
       floor,
-      yaw: from.yaw + (to.yaw - from.yaw) * amount - here.yaw,
-      roll: active ? 0.17 * Math.sin(2 * Math.PI * amount) * clamp(forward * 2.45, -1, 1) : 0,
+      yaw: yaw - here.yaw,
+      roll: active ? 0.12 * Math.sin(2 * Math.PI * amount) * clamp(forward * 2.45, -1, 1) : 0,
     }
   }
   return {
     ...here,
     foot,
+    lead,
     bob: lift * lift,
     sway: -swing * lift,
     stride: swing * Math.cos(Math.PI * amount) * Math.sin(Math.PI * progress),
@@ -75,13 +91,37 @@ function travel(t: number) {
   return (u - 0.1) / 0.8
 }
 
-function doorway(t: number, stop: Stop, leaving: boolean): Stop {
+function doorway(t: number, stop: Stop): Stop {
   const corridor = travel(t / 0.395)
   const approach = travel((t - 0.423) / 0.577)
   return {
     x: 2.535 + (stop.x - 2.535) * approach,
-    z: (leaving ? -1 : 1) * 1.025 * (1 - corridor) + stop.z * step(0.62, 1, approach),
+    z: 1.025 * (1 - corridor) + stop.z * step(0.62, 1, approach),
     yaw: -Math.PI + (Math.PI / 2) * step(0.28, 0.502, t),
+    approach,
+  }
+}
+
+// Turn into the space between the passengers, leading with the foot on
+// the inside of the turn. Keep a continuous heading across ±π. Three
+// short steps at the table leave eight beats for the doorway and aisle.
+function departure(t: number, stop: Stop): Stop {
+  const beat = t * WALK_STEPS
+  const turn = stop.z > 0 ? -1 : 1
+  const pivot = travel(beat / 3.15)
+  const approach = 1 - step(0.46, 2.95, beat)
+  const corner = 2.02
+  const radius = 0.47
+  const arc = (Math.PI / 2) * radius
+  const straight = corner - stop.x
+  // Traverse a quarter circle at walking speed. Its tangent is also the
+  // direction of the tray, keeping the outer rim clear of the windows.
+  const distance = (straight + arc + 0.68) * travel((beat - 2.85) / (WALK_STEPS - 2.85))
+  const angle = clamp((distance - straight) / radius, 0, Math.PI / 2)
+  return {
+    x: stop.x + Math.min(straight, distance) + radius * Math.sin(angle),
+    z: stop.z * approach - radius * (1 - Math.cos(angle)) - Math.max(0, distance - straight - arc),
+    yaw: facing + turn * Math.PI * pivot + angle,
     approach,
   }
 }
@@ -136,7 +176,7 @@ function attendant(scene: Scene, lite: boolean) {
     grip: number,
     now: number
   ) {
-    const { bob, sway, stride } = walk
+    const { bob, sway, stride, lead } = walk
     const t = now / 1000
     const breath = 0.0024 * Math.sin(2.4 * t)
     jacket.position.set(
@@ -144,15 +184,20 @@ function attendant(scene: Scene, lite: boolean) {
       0.876 + 0.012 * bob - 0.032 * lean + breath,
       0.067 * lean
     )
-    jacket.rotation.set(0.754 * lean + 0.018 * stride, turn + 0.048 * stride, 0.023 * sway - 0.051 * lean, 'YXZ')
+    jacket.rotation.set(
+      0.754 * lean + 0.018 * stride,
+      turn + 0.048 * stride + 0.17 * lead,
+      0.023 * sway - 0.051 * lean + 0.018 * lead,
+      'YXZ'
+    )
     head.rotation.set(
       0.132 - 0.112 * lean + 0.185 * watch + 0.013 * bob,
-      0.43 * turn - 0.045 * stride,
-      -0.12 * turn - 0.018 * sway,
+      0.43 * turn - 0.045 * stride + 0.54 * lead,
+      -0.12 * turn - 0.018 * sway - 0.046 * lead,
       'YXZ'
     )
     portrait.throat(0.496)
-    portrait.pose(t, 0.003 * turn, -0.0017 * watch - 0.0014 * lean)
+    portrait.pose(t, 0.003 * turn + 0.007 * lead, -0.0017 * watch - 0.0014 * lean - 0.0007 * bob)
     for (const { s, leg, thigh, shoe, shadow, knee, upper, lower, palm } of sides) {
       const foot = walk.foot(s)
       shoe.position.copy(foot.pos)
@@ -185,6 +230,10 @@ function attendant(scene: Scene, lite: boolean) {
         // The elbow stays behind the rim and the wrist below the tray.
         palm.position.copy(tray.position).add(v(0, -0.086, -0.101))
         const elbow = tray.position.clone().add(v(0.35 * (shoulder.x - tray.position.x), 0, -0.366))
+        // When the tray comes in close on a turn the supporting elbow
+        // stays outside her waistcoat, bending the forearm across the front.
+        elbow.x = Math.max(elbow.x, jacket.position.x + 0.234)
+        elbow.z = Math.max(elbow.z, 0.075 - 0.04 * step(0.06, 0.232, tray.position.x))
         const horizontal = (elbow.x - shoulder.x) ** 2 + (elbow.z - shoulder.z) ** 2
         elbow.y = Math.min(tray.position.y - 0.075, shoulder.y - Math.sqrt(Math.max(0, 0.31 ** 2 - horizontal)))
         connect(upper, shoulder, elbow, down)
@@ -286,9 +335,9 @@ export function teaService(scene: Scene, openDoor: (fraction: number) => void, l
     const moving = index > 0 && a < SHIFT_FRACTION
     const gait =
       ms < TEA_ENTER_MS
-        ? walkPath(ms / TEA_ENTER_MS, WALK_STEPS, (t) => doorway(t, here, false))
+        ? walkPath(ms / TEA_ENTER_MS, WALK_STEPS, (t) => doorway(t, here))
         : ms >= exit
-          ? walkPath((ms - exit) / TEA_LEAVE_MS, WALK_STEPS, (t) => doorway(1 - t, here, true))
+          ? walkPath((ms - exit) / TEA_LEAVE_MS, WALK_STEPS, (t) => departure(t, here), here.z > 0 ? -1 : 1)
           : moving
             ? walkPath(
                 a / SHIFT_FRACTION,
@@ -312,10 +361,11 @@ export function teaService(scene: Scene, openDoor: (fraction: number) => void, l
     const turn = (here.z > 0 ? 0.19 : -0.13) * focus + 0.22 * watch
     root.position.set(gait.x, 0, gait.z)
     root.rotation.y = gait.yaw
+    const tuck = ms >= exit ? step(0, 0.5, Math.abs(gait.lead)) : 0
     tray.position.set(
-      0.105 + 0.128 * step(0.63, 1, gait.approach) + 0.056 * lean + 0.009 * gait.sway,
+      0.105 + 0.128 * step(0.63, 1, gait.approach) + 0.056 * lean + 0.009 * gait.sway - 0.065 * tuck,
       1.149 + 0.007 * gait.bob - 0.161 * lean,
-      0.395 + 0.343 * lean - 0.045 * watch
+      0.395 + 0.343 * lean - 0.045 * watch - 0.061 * tuck
     )
     const slot = (j: number) => {
       const row = Math.min(3, ids.length)

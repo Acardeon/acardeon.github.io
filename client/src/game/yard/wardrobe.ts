@@ -1,4 +1,4 @@
-import { Color } from 'three'
+import { Color, DynamicDrawUsage, MathUtils, Quaternion, Vector3 } from 'three'
 import { Shape, type Band, type XYZ } from './shape.js'
 import { clamp } from './mesh.js'
 
@@ -684,17 +684,17 @@ export function sleeveMesh(m: number, p: Outfit, side: number, upper: boolean, l
     ? [
         [-0.244, 0.011],
         [-0.227, 0.031],
-        [-0.203, 0.043],
-        [-0.158, 0.055],
-        [-0.105, 0.063],
-        [-0.06, 0.067],
-        [0.052, 0.073],
-        [0.19, 0.071],
-        [0.31, 0.066],
-        [0.4, 0.065],
-        [0.435, 0.062],
-        [0.483, 0.064],
-        [0.593, 0.062],
+        [-0.203, 0.047],
+        [-0.158, 0.062],
+        [-0.105, 0.074],
+        [-0.06, 0.081],
+        [0.052, 0.086],
+        [0.19, 0.084],
+        [0.31, 0.079],
+        [0.4, 0.074],
+        [0.435, 0.072],
+        [0.483, 0.071],
+        [0.593, 0.066],
         [0.716, 0.057],
         [0.775, 0.058],
         [0.84, 0.054],
@@ -833,7 +833,7 @@ export function sleeveMesh(m: number, p: Outfit, side: number, upper: boolean, l
         y = position.getY(i),
         z = position.getZ(i)
       const theta = Math.atan2(x * side, z)
-      const cloth = Math.sin(pi * clamp(y / (upper ? 1 : 0.852), 0, 1)) * (upper ? 1 : 0.42)
+      const cloth = Math.sin(pi * clamp(y / (upper ? 1 : 0.852), 0, 1)) * (upper ? 0.64 : 0.42)
       const phase = (upper ? 27 : 32) * y + 1.45 * Math.sin(theta) + Math.cos(3 * theta + 5 * y)
       const fold = cloth * (0.5 + 0.5 * Math.sin(phase))
       const r = 1 - (leather ? 0.138 : 0.1) * fold + 0.015 * cloth * Math.sin(theta * 4 + 7 * y)
@@ -965,6 +965,8 @@ export function lower(m: number, p: Outfit, lite: boolean) {
     n,
     0.87
   )
+  const belt = b.vertexCount
+  const legs: { side: number; rings: { start: number; count: number; row: number }[] }[] = []
   for (const s of both) {
     const knee = 0.137 * s
     // One fabric surface passes over the kneecap from hip to ankle.
@@ -990,6 +992,12 @@ export function lower(m: number, p: Outfit, lite: boolean) {
       [0.528, 0.068, 0.094, 0.091, 1.6],
       [0.519, -0.033, 0.083, 0.09, 1.66],
     ]
+    const rings = Array.from({ length: leg.length + thigh.length }, (_, row) => ({
+      start: b.vertexCount + row * n,
+      count: n,
+      row,
+    }))
+    legs.push({ side: s, rings })
     b.surface(n, leg.length + thigh.length, (u, v) => {
       const i = Math.round(v * (leg.length + thigh.length - 1)),
         t = 2 * pi * u
@@ -1024,10 +1032,92 @@ export function lower(m: number, p: Outfit, lite: boolean) {
           [0.203 * s, 0.531 + offset, 0.193],
           [0.184 * s, 0.53 + offset, 0.067]
         )
-        b.tube(stripePath, 0.0043, stripe, 4, stripePath.length + 2)
+        // The braid follows the same bend as the trouser panel below it.
+        const steps = stripePath.length + 2
+        const rows = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10.5, 11, 13, 15]
+        for (let k = 0; k <= steps; k++) {
+          const t = (k / steps) * (rows.length - 1)
+          const i = Math.floor(t)
+          const row = mix(rows[i], rows[i + 1] ?? rows[i], t - i)
+          rings.push({ start: b.vertexCount + k * 4, row, count: 4 })
+        }
+        b.tube(stripePath, 0.0043, stripe, 4, steps)
+        rings.push(
+          { start: b.vertexCount - 2, row: rows[0], count: 1 },
+          { start: b.vertexCount - 1, row: rows[rows.length - 1], count: 1 }
+        )
       }
     }
     footwear(b, m, knee, n)
   }
-  return b.mesh('Legs')
+  const mesh = b.mesh('Legs')
+  const { position, normal } = mesh.geometry.attributes
+  const rest = position.array.slice()
+  const normals = normal.array.slice()
+  for (const a of [position, normal]) if ('setUsage' in a) a.setUsage(DynamicDrawUsage)
+  mesh.geometry.computeBoundingSphere()
+  mesh.geometry.boundingSphere!.radius += 0.27
+
+  // Solve the two rigid links from the planted ankle to the moving hip.
+  // Using the seated knee as the pole keeps each leg in its own plane as
+  // the passenger shifts weight sideways to hand over the bottle.
+  const solve = legs.map(({ side, rings }) => {
+    const ankle = new Vector3(side * 0.137, 0.103, 0.353)
+    const knee = new Vector3(side * 0.137, 0.482, 0.342)
+    const hip = new Vector3(side * 0.083, 0.519, -0.033)
+    const calf = knee.distanceTo(ankle)
+    const thigh = hip.distanceTo(knee)
+    const shinAxis = knee.clone().sub(ankle).normalize()
+    const thighAxis = hip.clone().sub(knee).normalize()
+    const axis = new Vector3(), joint = new Vector3(), v = new Vector3()
+    const shinTurn = new Quaternion(), thighTurn = new Quaternion(), turn = new Quaternion()
+    return (move: Vector3) => {
+      axis.copy(hip).add(move).sub(ankle)
+      const length = axis.length()
+      axis.divideScalar(length)
+      const along = (length * length + calf * calf - thigh * thigh) / (2 * length)
+      const radius = Math.sqrt(Math.max(0, calf * calf - along * along))
+      joint.copy(shinAxis).addScaledVector(axis, -shinAxis.dot(axis)).setLength(radius)
+      joint.addScaledVector(axis, along).add(ankle)
+      shinTurn.setFromUnitVectors(shinAxis, v.copy(joint).sub(ankle).normalize())
+      thighTurn.setFromUnitVectors(thighAxis, v.copy(hip).add(move).sub(joint).normalize())
+      // Rotate each complete cross-section. Linear skin weights at the
+      // knee would pinch the fabric as the leg straightens.
+      for (const { start, row, count } of rings) {
+        const w = MathUtils.smoothstep(row, 7, 14)
+        turn.slerpQuaternions(shinTurn, thighTurn, w)
+        const cuff = MathUtils.smoothstep(row, 1, 5)
+        for (let i = start; i < start + count; i++) {
+          v.fromArray(rest, i * 3).sub(knee).applyQuaternion(turn).add(joint)
+          if (cuff < 1) v.lerp(axis.fromArray(rest, i * 3), 1 - cuff)
+          position.setXYZ(i, v.x, v.y, v.z)
+          v.fromArray(normals, i * 3).applyQuaternion(turn)
+          normal.setXYZ(i, v.x, v.y, v.z)
+        }
+      }
+    }
+  })
+  const previous = new Vector3(), move = new Vector3()
+  const vertical = new Vector3(0, 1, 0)
+  function rise(offset: Vector3, yaw = 0) {
+    // At a diagonal seat, keep the shoes square to the bench. Following
+    // the chest would wedge one knee against the seat and the other
+    // against the underside of the table.
+    const turn = yaw - Math.round(yaw / pi) * pi
+    mesh.rotation.y = -turn
+    move.copy(offset).applyAxisAngle(vertical, turn)
+    if (previous.equals(move)) return
+    previous.copy(move)
+    if (move.lengthSq()) {
+      for (let i = 0; i < belt; i++) {
+        position.setXYZ(i, rest[i * 3] + move.x, rest[i * 3 + 1] + move.y, rest[i * 3 + 2] + move.z)
+      }
+      for (const bend of solve) bend(move)
+    } else {
+      position.array.set(rest)
+      normal.array.set(normals)
+    }
+    position.needsUpdate = normal.needsUpdate = true
+  }
+  return { mesh, rise }
 }

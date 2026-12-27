@@ -102,6 +102,7 @@ const up = new Vector3(0, 1, 0)
 const down = new Vector3(0, -1, 0)
 const flip = new Quaternion(1, 0, 0, 0)
 const initial = new Quaternion().setFromAxisAngle(up, Math.PI)
+const benchFrame = new Quaternion()
 
 export function segment(part: Object3D, from: Vector3, to: Vector3) {
   const axis = new Vector3().subVectors(to, from)
@@ -120,7 +121,8 @@ function armElbow(
   frame: Quaternion,
   fingers?: Vector3,
   lift = 0,
-  raise = 0
+  raise = 0,
+  atTable = false
 ) {
   // Intersect the two joint spheres in jacket space. The upper arm is a
   // little longer than the forearm. Keep the elbow out from the ribs as
@@ -159,10 +161,10 @@ function armElbow(
     const turn = pole.clone().cross(aim).dot(delta)
     pole.applyAxisAngle(delta, -0.68 * weight * Math.tanh(2.1 * turn))
   }
-  if (side < 0) {
+  if (side < 0 || atTable) {
     // At the table the elbow can swivel about the shoulder-to-wrist
     // line, leaving the planted hand and the two bone lengths unchanged.
-    const support = Math.max(
+    const support = atTable ? 1 : Math.max(
       step(0, 0.27, raise),
       step(0.697, 0.78, hand.y) * step(1.001, 0.92, hand.y) * step(0.032, 0.127, delta.z)
     )
@@ -173,10 +175,11 @@ function armElbow(
       const span = vertical.length() * bend
       vertical.normalize()
       const current = pole.dot(vertical)
-      const required = clamp((0.831 - shoulder.y - along * rise) / Math.max(0.001, span), -0.99, 0.89)
+      const floor = side > 0 ? 0.820 : 0.831
+      const required = clamp((floor - shoulder.y - along * rise) / Math.max(0.001, span), -0.99, 0.89)
       const need = required - current
       if (need > 0) {
-        const outward = delta.clone().cross(vertical)
+        const outward = delta.clone().cross(vertical).multiplyScalar(-side)
         const height = current + need * support * step(0, 0.08, need)
         pole
           .copy(vertical)
@@ -286,15 +289,17 @@ function guideHand(
   return elbow
 }
 
-type ToastPose = { toastRise: number; contact: number; lift: number }
+type ToastPose = { toastRise: number; contact: number; lift: number; reach?: number; stand?: number }
+const shoulderLift = (pose: ToastPose) => 0.295 * pose.toastRise - 0.1 * pose.contact + 0.2 * (pose.stand ?? 0)
+const shoulderAdvance = (pose: ToastPose) => 0.32 * pose.contact + 0.16 * (pose.stand ?? 0)
 function localShoulder(width: number, distance: number, lean: number, toast?: ToastPose) {
   // The right shoulder reaches towards the table. The left stays back
   // against the bench so the cards can be held close to the chest.
   const back = width > 0 ? 0.081 : 0.146
   return new Vector3(
     width + 0.122 * lean,
-    0.94 - 0.16 * lean + 0.295 * (toast?.toastRise ?? 0),
-    distance + back - 0.042 * lean - 0.32 * (toast?.contact ?? 0)
+    0.94 - 0.16 * lean + (toast ? shoulderLift(toast) : 0),
+    distance + back - 0.042 * lean - (toast ? shoulderAdvance(toast) : 0)
   )
 }
 
@@ -309,14 +314,15 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
     p = people[m]
   const root = group(id),
     pelvis = group('Pelvis', root),
-    spine = group('Spine', pelvis)
+    spine = group('Spine', root)
   const chest = group('Chest', spine),
     neck = group('Neck', chest)
   const { head, eyes, pose: expression, throat } = face(m, lite)
   neck.add(head)
   neck.position.set(0, p.height - 0.096, 0.019)
   head.position.set(0, 0.096, 0.006)
-  pelvis.add(lower(m, p, lite))
+  const legs = lower(m, p, lite)
+  root.add(legs.mesh)
   const waistcoat = raisedWaist(p, lite)
   pelvis.add(waistcoat)
   const clothes = torso(m, p, lite)
@@ -419,7 +425,9 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
     stretchWeight = 1
   ) {
     const turning = (clamp(Math.abs(bodyYaw) - 30, 0, 75) * Math.sign(bodyYaw)) / 3
-    const y = turning * (1 - 0.8 * lean - 0.6 * drink) * (1 - (toast?.lift ?? 0))
+    // Let the eyes turn before the shoulder while the fingers are still
+    // wrapped around the glass on the table.
+    const y = turning * (1 - 0.8 * lean - 0.6 * drink) * (1 - (toast?.reach ?? toast?.lift ?? 0))
     const phase = t * (1.4 + 0.061 * m) + m * 1.17 + 0.185 * Math.sin(t * 0.565 + m)
     const air = 0.0041 * Math.sin(phase) + 0.0013 * Math.sin(phase * 2 - 0.7)
     const breath = air * (1 - 0.61 * drink - 0.33 * smoking) + 0.0048 * smoking + 0.005 * feeling.inhale
@@ -442,66 +450,80 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
     // Pivot around the seated waist. Neck and shoulders share the same transform.
     chest.rotation.set(0.1 * lean, -y * rad, 0.245 * lean, 'YXZ')
     chest.position.set(0.106 * lean, breath - 0.124 * lean, -0.052 * lean)
-    if (!toast?.toastRise) {
-      chest.rotation.x += 0.048 * intent + nod - sink
-      chest.rotation.y += 0.059 * intent
-      chest.rotation.z -= 0.014 * intent + weightShift
-      chest.position.x += 0.54 * weightShift
-      chest.position.y -= sink * 0.48
-      chest.position.x -= 0.012 * intent
-      chest.position.z -= 0.54 * (0.048 * intent + nod - sink)
-    }
+    // The seated accents already fade with the rise. Keep their residual
+    // rotation on the first and last frames of the lean.
+    chest.rotation.x += 0.048 * intent + nod - sink
+    chest.rotation.y += 0.059 * intent
+    chest.rotation.z -= 0.014 * intent + weightShift
+    chest.position.x += 0.54 * weightShift - 0.012 * intent
+    chest.position.y -= sink * 0.48
+    chest.position.z -= 0.54 * (0.048 * intent + nod - sink)
     // On the diagonal benches leave room for the front corner of the jacket.
     const back = restDepth ? 0.062 : 0
     chest.position.z -= back
     const lift = toast?.toastRise ?? 0
     const forward = toast?.contact ?? 0
-    waistcoat.visible = !!stretch || lift > 0
-    if (lift) {
-      // Unweight the hips first. Bend under the upper bunk, then move the
-      // waist over the table only when the jacket has cleared the edge.
-      const bend = 0.242 * lift + 0.353 * forward
-      chest.rotation.set(bend, -y * rad * (1 - lift), 0, 'YXZ')
-      chest.position.y += 0.38 * lift + 0.54 * (1 - Math.cos(bend))
-      chest.position.z += 0.174 * forward - 0.54 * Math.sin(bend)
-    } else if (stretch) {
-      // Shift along the bench and hinge above the edge of the table.
-      // Translating the whole jacket towards the bottle would put the
-      // lower part of the torso through the tabletop.
-      const start = chest.position.clone()
-      const orientation = chest.quaternion.clone()
-      const distance = Math.hypot(stretch.x, stretch.z)
-      const reach = step(0.38, 0.99, distance)
-      const turn = clamp(Math.atan2(stretch.x + 0.18, stretch.z), -1.42, 1.42) * step(0.12, 0.68, distance)
-      chest.rotation.set(0.83 * reach + 0.08 * stand, turn * (turn < 0 ? 0.5 : 0.88), 0, 'YXZ')
-      const waist = new Vector3(0, 0.554, 0)
-      chest.position.add(waist.clone().sub(waist.applyQuaternion(chest.quaternion)))
-      chest.position.y += 0.18 * stand + (0.316 - 0.18 * stand) * step(0.19, 0.72, distance)
-      const shoulder = new Vector3(-p.shoulder, 0.94, 0).applyQuaternion(chest.quaternion).add(chest.position)
-      const along = new Vector3(1, 0, 0).applyQuaternion(root.quaternion.clone().invert())
-      const travel = shoulderTravel(shoulder, stretch)
-      travel.y = Math.max(0, travel.y)
-      const sideways = travel.dot(along)
-      travel.addScaledVector(along, -sideways).clampLength(0, 0.14).addScaledVector(along, sideways)
-      chest.position.addScaledVector(travel, step(0.28, 0.75, stretch.y))
-      // Blend the whole torso, not the position of the target bottle.
-      // A target scaled toward zero would first be behind our shoulder.
-      chest.position.lerp(start, 1 - stretchWeight)
-      chest.quaternion.slerp(orientation, 1 - stretchWeight)
-    }
+    const distance = stretch ? Math.hypot(stretch.x, stretch.z) : 0
+    const rise = Math.max(lift, stand + (1 - stand) * step(0.26, 0.74, distance) * stretchWeight)
+    // Both feet stay planted. Shift a little to the loaded leg before
+    // leaning across the table. The hips stay on our side of its edge.
+    pelvis.position.set(0, 0.19 * rise, 0.009 * rise)
+    waistcoat.visible = rise > 0 || !!stretch
     if (waistcoat.visible) {
-      const hips = new Vector3(0, 0.49, -back)
-      const torso = new Vector3(0, 0.635, 0).applyQuaternion(chest.quaternion).add(chest.position)
+      const waist = new Vector3(0, 0.56, 0)
+      const hinge = waist.clone().applyQuaternion(chest.quaternion).add(chest.position)
+      hinge.y += 0.269 * rise
+      hinge.z += 0.019 * rise
+      if (lift) {
+        // Bring the shoulders forward only after lifting the hem clear.
+        const bend = 0.285 * lift + 0.57 * forward
+        chest.rotation.x += bend
+        chest.rotation.y *= 1 - lift
+        hinge.z += 0.117 * forward * step(0.62, 1, lift)
+      } else {
+        chest.rotation.x += 0.19 * rise
+        if (stretch) {
+          const reach = step(0.38, 0.99, distance)
+          const turn = clamp(Math.atan2(stretch.x + 0.18, stretch.z), -1.42, 1.42) * step(0.12, 0.68, distance)
+          const orientation = chest.quaternion.clone()
+          chest.rotation.set(0.74 * reach + 0.19 * rise, turn * (turn < 0 ? 0.5 : 0.88), 0, 'YXZ')
+          const shoulder = new Vector3(-p.shoulder, 0.38, 0).applyQuaternion(chest.quaternion).add(hinge)
+          const along = new Vector3(1, 0, 0).applyQuaternion(root.quaternion.clone().invert())
+          const travel = shoulderTravel(shoulder, stretch)
+          travel.y = 0
+          const sideways = travel.dot(along)
+          const pull = stretchWeight * step(0.28, 0.75, stretch.y)
+          travel.addScaledVector(along, -sideways).clampLength(0, 0.11 * step(0.4, 1, rise))
+          hinge.addScaledVector(travel.addScaledVector(along, sideways), pull)
+          pelvis.position.addScaledVector(along, 0.29 * sideways * pull)
+          // Blend about the hinge so the coat follows the spine's arc.
+          chest.quaternion.slerp(orientation, 1 - stretchWeight)
+        }
+      }
+      chest.position.copy(hinge).sub(waist.applyQuaternion(chest.quaternion))
+      const hips = new Vector3(0, 0.5, 0)
+      const torso = new Vector3(0, 0.59, 0).applyQuaternion(chest.quaternion).add(chest.position).sub(pelvis.position)
       segment(waistcoat, hips, torso)
     }
+    legs.rise(pelvis.position, restDepth ? root.rotation.y : 0)
     // Meet the cigarette halfway. The neck turns less than the eyes when
     // looking over a shoulder, keeping the right arm in front of the coat.
     smoking = Math.min(1, smoking * 1.5)
     const relative = clamp(a.yaw - y, -80, 80)
     const contact = Math.max(smoking, drink)
-    const turn = relative + (clamp(relative, -28 + 9 * smoking, 25 - 6 * smoking) - relative) * contact
-    const pitch = a.pitch + (clamp(a.pitch, -1, 18 - 4 * drink) - a.pitch) * contact
+    let turn = relative + (clamp(relative, -28 + 9 * smoking, 25 - 6 * smoking) - relative) * contact
+    let pitch = a.pitch + (clamp(a.pitch, -1, 18 - 4 * drink) - a.pitch) * contact
     neck.position.z = 0.019 + 0.06 * smoking + (restDepth ? 0.078 : 0.046) * drink
+    if (stand && stretch) {
+      // Lead the grasp with the eyes. Solve in the bent torso frame so
+      // the head doesn't double the tilt or look away during the pass.
+      const focus = stretch.clone().sub(chest.position).applyQuaternion(chest.quaternion.clone().invert()).sub(neck.position)
+      const attend = step(0, 0.86, stretchWeight)
+      const targetYaw = clamp(-Math.atan2(focus.x, Math.max(0.13, focus.z)) / rad, -51, 51)
+      const targetPitch = clamp(Math.atan2(focus.y, Math.hypot(focus.x, focus.z)) / rad, -34, 32)
+      turn += (targetYaw - turn) * attend
+      pitch += (targetPitch - pitch + 1.6 * Math.sin(phase + 0.37)) * attend
+    }
     neck.rotation.set(-pitch * rad * 0.28 + 0.36 * accent, -turn * rad * 0.31, 0.018 * feeling.tilt * relax, 'YXZ')
     head.rotation.set(
       -pitch * rad * 0.72 + 0.64 * accent + 0.009 * relax * Math.sin(phase - 0.85),
@@ -535,25 +557,46 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
         // frame as the head. Limit the reach to an arc the elbow can follow.
         const yaw = rest ? 0 : clamp(-a.yaw * 0.68, -42, 44) * rad
         const pitch = rest ? 0 : clamp(a.pitch - neutral.pitch, -32, 45) * rad
-        const roll = rest ? 0 : a.roll * rad * 0.72
+        const settle = (rest ? 0 : 1 - move) * (1 - 0.7 * aside)
+        const roll = rest ? 0 : a.roll * rad * 0.72 + settle * 0.014 * Math.sin(phase * 1.21 - 0.8)
         swing.set(-pitch * 0.47, yaw, roll, 'YXZ')
         fan.quaternion.setFromEuler(swing)
         fan.position.copy(fanOffset).applyQuaternion(fan.quaternion)
         fan.quaternion.multiply(fanRest)
-        hand.x += 0.2 * Math.sin(yaw) + 0.094 * aside
+        hand.x += 0.2 * Math.sin(yaw) + 0.094 * aside + 0.0032 * settle * Math.sin(phase * 0.79)
+        hand.z += 0.0035 * settle * Math.cos(phase - 0.43)
         hand.y += Math.max(-0.027, 0.113 * Math.sin(pitch)) - 0.032 * aside + 0.042 * lean
-        hand.y += 0.25 * lift
-        hand.z += 0.189 * forward - 0.051 * (1 - Math.cos(yaw)) + 0.061 * lift
+        hand.y += 0.22 * lift
+        hand.z += 0.266 * forward - 0.051 * (1 - Math.cos(yaw)) + 0.09 * lift
         if (stretch && !rest) {
           // Carry the packet with the left shoulder during the reach.
-          const a = step(0.22, 0.82, stretch.length())
+          const a = step(0.22, 0.82, stretch.length()) * stretchWeight
           hand.x += (shoulder.x - p.shoulder) * 0.68 * a
           hand.y += (shoulder.y - 0.94) * 0.74 * a
           hand.z += (shoulder.z + back) * 0.76 * a
         }
         arm.wrist.rotation.set(-0.53, -side * 0.56, -0.72)
         arm.fingers.rotation.x = 0.48 + Math.sin(t * 2.35 + j) * 0.023
-        const elbow = connect(arm, shoulder, hand, side, rest ? undefined : fan.position)
+        // Keep the fan elbow in the bench frame while the torso hinges
+        // over it. A rotating chest pole can flip past the raised wrist.
+        const trainHand = restDepth !== undefined && !rest
+        if (trainHand) {
+          // On alternate diagonals the elbow is outside the edge. Rest
+          // the cuff on the lip instead, then lift clear with the torso.
+          const cuffRest = restDepth < 0.3 ? (1 - rise) * (1 - lean) : 0
+          hand.y = Math.max(0.858 - 0.03 * cuffRest, hand.y - 0.055 * cuffRest)
+          // Don't swing across the neighbouring tea until the knuckles
+          // have cleared its rim. Reverse that order when sitting down.
+          if (restDepth < 0.3) {
+            const clear = step(0.878, 1.098, hand.y)
+            hand.x += (0.186 - 0.142 * Math.sin(yaw) - 0.06 * aside) * (1 - clear)
+          }
+          hand.z = Math.max(shoulder.z + 0.211, hand.z + 0.035 * cuffRest)
+        }
+        const planted = trainHand
+          ? armElbow(shoulder, hand, 1, benchFrame, fan.position, 0, 0, true)
+          : undefined
+        const elbow = connect(arm, shoulder, hand, side, rest ? undefined : fan.position, planted)
         if (!rest) {
           const forearm = hand.clone().sub(elbow).normalize()
           const aim = fan.position.clone().normalize()
@@ -731,16 +774,24 @@ export function restingRightArm(id: ModelId, lite: boolean, distance = 0.9, rest
 
 // The local body uses the same outfit and seated legs as the full actor.
 // In bench coordinates +Z points towards the back of the bench.
-export function seatedBody(id: ModelId, lite: boolean, distance: number) {
+export function seatedBody(id: ModelId, lite: boolean, distance: number, restDepth = 0) {
   const m = MODELS.indexOf(id),
     p = people[m]
   const root = group('First person')
   const body = group('Seated body', root)
   const chest = torso(m, p, lite)
   const tailor = suit(chest, p.shoulder)
+  const legs = lower(m, p, lite)
+  const pelvis = group('Pelvis', body)
+  const waistcoat = raisedWaist(p, lite)
+  pelvis.add(waistcoat)
+  waistcoat.visible = false
   body.rotation.y = Math.PI
   body.position.z = distance + 0.146
-  body.add(lower(m, p, lite), chest)
+  // The camera is set back from the shoulders. Keep both sets of shoes
+  // in the same place when the view changes to the full character.
+  if (restDepth) legs.mesh.position.z = 0.146
+  body.add(legs.mesh, chest)
   const left = armParts(id, 1, lite)
   const right = sleeve(id, -1, true, lite)
   const relaxed = new Vector3(-0.292, 0.682, body.position.z - 0.036)
@@ -752,26 +803,38 @@ export function seatedBody(id: ModelId, lite: boolean, distance: number) {
   function leftElbow(wrist: Vector3, lean: number, toast?: ToastPose) {
     return armElbow(localShoulder(-p.shoulder, distance, lean, toast), wrist, 1, initial)
   }
-  function reach(lean: number, offset: Vector3) {
-    const turn = new Quaternion().setFromEuler(new Euler(-0.19, 0, 0.245 * lean))
+  const incline = (toast?: ToastPose) => -0.19 + 0.38 * (toast?.stand ?? 0) + 0.69 * (toast?.contact ?? 0)
+  function reach(lean: number, offset: Vector3, toast?: ToastPose) {
+    const turn = new Quaternion().setFromEuler(new Euler(incline(toast), 0, 0.245 * lean))
     const to = offset.clone().applyQuaternion(initial)
     // Slide along the bench before leaning sideways. A full roll about
     // the opposite shoulder would lift the player's left elbow into the fan.
     const slope = new Vector3(0.28 * to.x, 0.43 + to.y, to.z).normalize()
     const hinge = new Quaternion().setFromUnitVectors(up, slope)
+    const rise = Math.max(toast?.stand ?? 0, toast?.toastRise ?? 0)
+    if (rise) {
+      // On the far window seat the right shoulder crosses the centre
+      // line of the body. Turn about the spine first, then pitch towards
+      // the hand. This keeps both shoulders level and the hips in place.
+      const d = new Vector3(-p.shoulder, 0.38, 0).applyQuaternion(turn).add(to)
+      const yaw = 1.5 * Math.tanh(2.6 * to.x)
+      const pitch = Math.atan2(d.z * Math.cos(yaw) + d.x * Math.sin(yaw), d.y)
+      const pose = new Quaternion().setFromEuler(new Euler(pitch, yaw, 0.245 * lean, 'YXZ'))
+      hinge.slerp(pose.multiply(turn.clone().invert()), step(0, 0.42, rise))
+    }
     const span = new Vector3(2 * p.shoulder, 0, 0).applyQuaternion(turn)
     const across = span.clone().applyQuaternion(hinge).sub(span).applyQuaternion(initial)
     return { to, hinge, across }
   }
   function fanArm(wrist: Vector3, palm: Vector3, lean: number, toast?: ToastPose, offset?: Vector3) {
     const shoulder = localShoulder(-p.shoulder, distance, lean, toast)
-    if (offset?.lengthSq()) shoulder.add(offset).add(reach(lean, offset).across)
+    if (offset?.lengthSq()) shoulder.add(offset).add(reach(lean, offset, toast).across)
     // Keep the pinch point on the card. Let the cuff slide across the
     // heel of the hand as the camera tilts, keeping the wrist in range.
     const tip = wrist.clone().add(palm)
     const cuff = wrist.clone()
     const aim = palm.clone().normalize()
-    let elbow = armElbow(shoulder, cuff, 1, initial, aim)
+    let elbow = armElbow(shoulder, cuff, 1, initial, aim, 0, 0, restDepth > 0.3)
     const arm = cuff.clone().sub(elbow).normalize()
     const angle = aim.angleTo(arm)
     if (angle > 0.92) {
@@ -779,7 +842,7 @@ export function seatedBody(id: ModelId, lite: boolean, distance: number) {
       const excess = Math.min(0.61, angle - 0.92) * step(0.92, 1.15, angle)
       aim.applyQuaternion(new Quaternion().slerp(swivel, excess / angle))
       cuff.copy(tip).addScaledVector(aim, -palm.length())
-      elbow = armElbow(shoulder, cuff, 1, initial, aim)
+      elbow = armElbow(shoulder, cuff, 1, initial, aim, 0, 0, restDepth > 0.3)
     }
     return { elbow, cuff }
   }
@@ -791,21 +854,39 @@ export function seatedBody(id: ModelId, lite: boolean, distance: number) {
     toast?: ToastPose,
     reachOffset?: Vector3
   ) {
+    const rise = Math.max(toast?.stand ?? 0, toast?.toastRise ?? 0)
     chest.position.set(0.106 * lean, breath + 0.028 - 0.124 * lean, 0.123 - lean * 0.052)
-    chest.position.y += 0.295 * (toast?.toastRise ?? 0)
-    chest.position.z += 0.22 * (toast?.contact ?? 0)
+    if (restDepth) chest.position.z += 0.092
     chest.rotation.set(-0.19, 0, 0.245 * lean)
+    if (rise && toast) {
+      // Move the same shoulder point as the first-person arm solver,
+      // bending the spine to keep the hem over the lifted hips.
+      const shoulder = new Vector3(0, 0.94, 0)
+      chest.position.add(shoulder.clone().applyQuaternion(chest.quaternion))
+      chest.rotation.x = incline(toast)
+      chest.position.sub(shoulder.applyQuaternion(chest.quaternion))
+      chest.position.y += shoulderLift(toast)
+      chest.position.z += shoulderAdvance(toast)
+    }
     const shoulder = localShoulder(p.shoulder, distance, lean, toast)
     const other = localShoulder(-p.shoulder, distance, lean, toast)
     if (reachOffset?.lengthSq()) {
       // Reconstruct the visible jacket around the same shoulder used by
       // first-person IK. The camera faces -Z, the jacket faces +Z.
-      const { to, hinge, across } = reach(lean, reachOffset)
+      const { to, hinge, across } = reach(lean, reachOffset, toast)
       const rightPoint = new Vector3(-p.shoulder, 0.94, 0).applyQuaternion(chest.quaternion)
       chest.position.add(to).add(rightPoint).sub(rightPoint.applyQuaternion(hinge))
       chest.quaternion.premultiply(hinge)
       shoulder.add(reachOffset)
       other.add(reachOffset).add(across)
+    }
+    pelvis.position.set(0, 0.19 * rise, 0.009 * rise)
+    legs.rise(pelvis.position, restDepth ? root.rotation.y : 0)
+    pelvis.position.add(legs.mesh.position)
+    waistcoat.visible = rise > 0
+    if (rise) {
+      const torso = new Vector3(0, 0.59, 0).applyQuaternion(chest.quaternion).add(chest.position).sub(pelvis.position)
+      segment(waistcoat, new Vector3(0, 0.5, 0), torso)
     }
     shoulder.y += breath
     segment(right, shoulder, r)

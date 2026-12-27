@@ -111,7 +111,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
   const left = myIndex < 0 ? null : forearm(models[myIndex], 1, lite)
   const distance = Math.hypot(origin.x, origin.z)
   const right = myIndex < 0 ? null : restingRightArm(models[myIndex], lite, distance, plan[myIndex].restDepth)
-  const body = myIndex < 0 ? null : seatedBody(models[myIndex], lite, distance)
+  const body = myIndex < 0 ? null : seatedBody(models[myIndex], lite, distance, plan[myIndex].restDepth)
   if (body) {
     body.root.rotation.y = origin.yaw
     scene.add(body.root)
@@ -271,20 +271,23 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
         'YXZ'
       )
     }
-    if (local.shot?.rise && bar) {
-      const amount = local.shot.rise
+    const standing = bar?.wrists.get(myIndex)?.stand ?? local.shot?.rise
+    if (standing && bar && !spectator) {
+      const amount = standing
       const facing = camera.quaternion.clone()
       camera.position.y += .192 * amount
       camera.position.z -= Math.sign(origin.z) * .172 * amount
-      const focus = bar.bottle.position.clone().lerp(props[myIndex].root.localToWorld(props[myIndex].shot!.home.clone()),.33)
-      focus.y += .122
+      // Watch the neck and the receiving glass. The base sweeps through a
+      // much wider arc as the bottle tips, which used to whip the camera.
+      const focus = bar.bottle.localToWorld(new Vector3(0, .212, 0))
+      focus.lerp(props[myIndex].root.localToWorld(props[myIndex].shot!.home.clone()), .35)
       camera.lookAt(focus)
       camera.quaternion.slerp(facing,1 - .86 * amount)
     }
     if (local.shot?.toastRise) {
       const { toastRise, contact } = local.shot
       const facing = camera.quaternion.clone()
-      camera.position.y += 0.281 * toastRise
+      camera.position.y += 0.281 * toastRise - 0.1 * contact
       camera.position.x -= 0.298 * contact * Math.sin(origin.yaw)
       camera.position.z -= 0.298 * contact * Math.cos(origin.yaw)
       camera.lookAt(props[myIndex].shot!.contact)
@@ -318,7 +321,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     if (next.game && cards) {
       const active = next.animate && next.connected && next.game.phase !== 'PAUSED' && !document.hidden
       const now = performance.now()
-      cards.update(next.game, next.batch, active, now)
+      cards.update(next.game, next.batch, active, now, Date.now() + useLive.getState().clockOffset)
       attention?.update(next.batch, now, active && !resume)
       for (const seat of actors) seat?.expression.update(next.game,next.batch,now,active && !resume)
       const result = next.game.result
@@ -484,7 +487,8 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
           const { head, gaze, shoulder } = a.tracker(remote, now, dt, !state.animate)
           const { reach, sweep } = cardReach(id, now)
           const event = readGesture(id)
-          const tossing = cards.throws.has(id)
+          const move = cards.throws.get(id)?.[0]
+          const tossing = move && now >= move.start && now < move.start + move.duration
           const f = actionFrame(event, roomTime, enabled && (!tossing || !!event?.vodka), train)
           const help = bar?.wrists.get(i) ?? service?.wrists.get(i)
           const hold = !f.kind || f.shot ? help : undefined
@@ -509,7 +513,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
             f.smokeLift,
             f.drink,
             f.anger,
-            f.shot?.rise ?? 0,
+            hold?.stand ?? f.shot?.rise ?? 0,
             hold?.position,
             f.shot,
             hold?.reach
@@ -535,11 +539,13 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       if (!closing) {
         cards.fan?.shift(Math.max(local.show, focusVisit * 2.45))
         const motion = cards.render(now, game, changed || seated, proof, seated || (spectator && state.animate))
+        const help = bar?.wrists.get(myIndex) ?? service?.wrists.get(myIndex)
+        const stance = help?.stand ?
+          { toastRise: 0, contact: 0, lift: 0, ...local.shot, stand: help.stand } : local.shot
         if (right) {
           const seat = props[myIndex]
           const pose = seat.pose(personal, local, roomTime / 1000, enabled, undefined, look.facing, camera)
-          const help = bar?.wrists.get(myIndex) ?? service?.wrists.get(myIndex)
-          right.pose(motion ?? seat.world(pose ?? help), local.lean, local.shot)
+          right.pose(motion ?? seat.world(pose ?? help), local.lean, stance)
         }
         let elbow: Vector3 | undefined
         if (left && body && cards.fan) {
@@ -550,7 +556,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
             // up to that same elbow even when the camera rolls or leans.
             const target = body.root.worldToLocal(hands.localToWorld(wrist.clone()))
             const palm = body.root.worldToLocal(hands.localToWorld(grip.position.clone())).sub(target)
-            const arm = body.fanArm(target, palm, local.lean, local.shot, right?.reachOffset)
+            const arm = body.fanArm(target, palm, local.lean, stance, right?.reachOffset)
             elbow = arm.elbow
             const cuff = hands.worldToLocal(body.root.localToWorld(arm.cuff))
             segment(left, hands.worldToLocal(body.root.localToWorld(elbow.clone())), cuff)
@@ -558,7 +564,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
           }
         }
         if (body && right) {
-          body.pose(0.65 * breath, elbow, right.elbow, local.lean, local.shot, right.reachOffset)
+          body.pose(0.65 * breath, elbow, right.elbow, local.lean, stance, right.reachOffset)
           bendLimb(body.rightUpper, right.sleeve)
           right.fitSleeve(right.sleeve)
           if (left?.visible && elbow) {

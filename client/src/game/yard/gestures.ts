@@ -37,6 +37,11 @@ const ease = (t: number, a: number, b: number, c: number, d: number) => step(a, 
 const rotate = (pitch: number, yaw: number, roll = 0) =>
   new Quaternion().setFromEuler(new Euler(pitch, yaw, roll, 'YXZ'))
 
+// Approach the filter from above with the knuckles high. Express the
+// grip in cigarette space so the hand can roll over as it leaves the rim.
+const trayGrip = rotate(0.028, -0.32, -0.74).invert().multiply(rotate(-0.09, -1.72, 1.55))
+const trayFilter = new Vector3(-0.074, 0.056, -0.071)
+
 // Sample absolute time so a delayed packet, a newly opened 3D view and a
 // returning spectator all enter the same phase without replaying the action.
 export function actionFrame(event: SeatGesture | undefined, now: number, enabled: boolean, train = false) {
@@ -158,12 +163,13 @@ function holding(
   rotation: Quaternion,
   kind: 'smoke' | 'beer',
   reach: number,
-  grip: number
+  grip: number,
+  lift = 1
 ): WristPose {
-  const wrist = rotation.clone().multiply(kind === 'smoke' ? acrossFingers : bottleGrip)
-  const socket = kind === 'smoke' ? filterGrip : neckGrip
+  const wrist = rotation.clone().multiply(kind === 'smoke' ? trayGrip.clone().slerp(acrossFingers, lift) : bottleGrip)
+  const socket = kind === 'smoke' ? trayFilter.clone().lerp(filterGrip, lift) : neckGrip.clone()
   return {
-    position: position.clone().sub(socket.clone().applyQuaternion(wrist)),
+    position: position.clone().sub(socket.applyQuaternion(wrist)),
     rotation: wrist,
     scale: 1,
     reach,
@@ -396,7 +402,12 @@ export type Bench = { x: number; z: number; yaw: number; angle: number; train?: 
 export function trayPosition(point: Bench) {
   // Align to the straight table edge, including the two seats on a shared bench.
   const offset = point.x * Math.cos(point.angle) - point.z * Math.sin(point.angle)
-  if (point.train) return new Vector3(-0.276, 0.7577, offset > 0 ? 0.414 : 0.563)
+  if (point.train) {
+    // Leave room for the fingertips as the throwing hand settles flat.
+    // Window seats also need a clear route back from the bottle.
+    if (point.x > 0) return new Vector3(-0.3, 0.7577, offset > 0 ? 0.46 : 0.609)
+    return new Vector3(-0.276, 0.7577, offset > 0 ? 0.454 : 0.598)
+  }
   const lateral = offset > 0.2 ? 0.394 : offset < -0.2 ? -0.109 : 0.161
   const pos = new Vector3(lateral, 0.7577, 0.568).applyAxisAngle(up, point.angle)
   return pos.sub(new Vector3(point.x, 0, point.z)).applyAxisAngle(up, -point.yaw - Math.PI)
@@ -504,8 +515,21 @@ export function seatProps(point: Bench, lite: boolean) {
         stick.quaternion,
         kind,
         ease(t, 0, 0.163, 0.859, 1),
-        ease(t, 0.045, 0.18, 0.852, 0.98)
+        ease(t, 0.045, 0.18, 0.852, 0.98),
+        lift
       )
+      // Clear the rim with the open hand before closing the fingertips.
+      // Reach also weights the wrist in the arm rig, so the detour is
+      // zero both at rest and at the instant of contact with the filter.
+      const clear = 1 - wrist.reach
+      wrist.position.y += 0.1 * clear
+      if (point.train) wrist.position.x -= 0.062 * clear
+      else wrist.position.z -= 0.08 * clear
+      if (frame.used >= PUFFS_PER_CIGARETTE) {
+        // Pivot the shortened tube between the pads and press the ember
+        // into the ash before the filter is released into the bowl.
+        stick.quaternion.slerp(rotate(0.41, trayYaw - 0.32, -0.74), step(0.78, 0.844, t))
+      }
     } else if ((kind === 'like' || kind === 'middle') && event) {
       // Start direction is a fallback until the first head update arrives.
       wrist = raisedHand(view ?? event, t, kind)
