@@ -85,11 +85,15 @@ export function SettingsPanel({ done, phoneLayout }: { done: () => void; phoneLa
   const room = useLive(state => state.room)
   const self = useLive(state => state.playerId)
   const game = room?.game ?? room?.poker ?? room?.frontier ?? room?.club
+  const roomModel = room?.members.find(m => m.id === self)?.model
   const signedIn = useLive(state => state.session?.mode === 'telegram' && Boolean(state.playerId))
   const [draft, setDraft] = useState<Preferences>(() => ({
     yard:saved.yard, yardControls:saved.yardControls, location:saved.location, ambience:saved.ambience, yardHints:saved.yardHints,
     cameraSensitivity: saved.cameraSensitivity,
-    profile: saved.profile, sound: saved.sound, volume: saved.volume, effects: saved.effects,
+    // Display a room-assigned portrait without making it a preference
+    // for future rooms when saving unrelated settings.
+    profile: roomModel && saved.profile.model ? { ...saved.profile, model: roomModel } : saved.profile,
+    sound: saved.sound, volume: saved.volume, effects: saved.effects,
     oled: saved.oled, russianRanks: saved.russianRanks, animated: saved.animated, animationSpeed: saved.animationSpeed, hints: saved.hints,
     mobileTextHints: saved.mobileTextHints,
     sort: saved.sort, back: saved.back, table: saved.table, scale: saved.scale, showPing: saved.showPing,
@@ -184,7 +188,7 @@ export function SettingsPanel({ done, phoneLayout }: { done: () => void; phoneLa
         <Toggle label="3D-двор" checked={draft.yard} onChange={yard=>setDraft(d=>({...d,yard,oled:yard?false:d.oled}))}/>
         <div className="field">
           <span>Ваш персонаж в 3D</span>
-          <Portraits id={draft.profile.model} select={model=>put('profile',{...draft.profile,model})}/>
+          <Portraits id={draft.profile.model ?? roomModel} select={model=>put('profile',{...draft.profile,model})}/>
         </div>
         {draft.yard && <>
           <div className="yard-input-choice">

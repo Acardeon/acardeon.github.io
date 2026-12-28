@@ -1,4 +1,5 @@
 import { mioHair } from './mioHair.js'
+import { mioHandShadow } from './mioHands.js'
 import { mioGreeting, mioMotion } from './mioMotion.js'
 import { bendLimb } from './bend.js'
 import { suit, armhole } from './skin.js'
@@ -81,6 +82,7 @@ const people = [
     height: 1.168,
   },
   {
+    mio: true,
     skin: 0xffe6db,
     tan: 0xe9a4a3,
     flush: 0xf6a0ad,
@@ -88,7 +90,7 @@ const people = [
     trim: 0x958692,
     cuff: 0x3c3141,
     pants: 0x2a2330,
-    shoulder: 0.162,
+    shoulder: 0.141,
     height: 1.156,
   },
 ]
@@ -619,7 +621,7 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
       if (rest && style) {
         // Fold the hands inwards over the lap, lifting them slightly on a bow.
         hand.x = side * (0.103 - style.lap * 0.24)
-        hand.y = 0.610 + Math.max(0, style.lap) ** 2 * 21 + 0.026 * j - (restDepth ? 0.003 : 0)
+        hand.y = 0.610 + Math.max(0, style.lap) ** 2 * 21 + 0.024 * j - (restDepth ? 0.003 : 0)
         hand.z = 0.161 + 0.33 * style.lap
       }
       if (j) {
@@ -674,7 +676,7 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
             hand.z += 0.008 * tucked
           }
           const settleToTable = restDepth < 0.3 ? step(0, -0.5, pitch) * tucked : 0
-          hand.y = Math.max(0.833, hand.y) - 0.016 * settleToTable
+          hand.y = Math.max(0.833, hand.y) - 0.028 * settleToTable
         } else if (trainHand) {
           // On alternate diagonals the elbow is outside the edge. Rest
           // the cuff on the lip instead, then lift clear with the torso.
@@ -802,6 +804,7 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
     head,
     eyes,
     fan,
+    pinchFan: 'pinchFan' in packet ? packet.pinchFan : undefined,
     pose,
     react,
     watchCard,
@@ -827,7 +830,7 @@ export function restingRightArm(id: ModelId, lite: boolean, distance = 0.9, rest
   const { wrist, fingers, bend, fitSleeve } = playingHand(people[MODELS.indexOf(id)], lite)
   const sleeve = forearm(id, -1, lite)
   root.add(wrist, sleeve)
-  const shadow = contactShadow(lite)
+  const shadow = mio ? mioHandShadow(fingers) : contactShadow(lite)
   root.add(shadow)
   const home = new Vector3(),
     elbow = new Vector3(),
@@ -881,7 +884,7 @@ export function restingRightArm(id: ModelId, lite: boolean, distance = 0.9, rest
     if (mio) home.set(0.246, 0.758, distance - mioPalmDepth(restDepth))
     else if (restDepth) home.set(0.335, 0.758, distance - restDepth)
     else home.set(clamp(aspect * 0.433, 0.293, 0.342), 0.758, 0.544)
-    shadow.position.copy(home).add(new Vector3(0.004, 0.00055, 0))
+    shadow.position.copy(home).add(new Vector3(mio ? 0 : 0.004, 0.00055, 0))
     shadow.quaternion.copy(relaxed)
     active = true
     pose()

@@ -59,12 +59,21 @@ const turnOver = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI
 const width = 0.083
 const releaseAt = 0.646
 
+function fanPitch(count: number) {
+  return Math.min(0.0019, 0.01 / Math.max(1, count - 1))
+}
+
+export function fanHalfDepth(count: number) {
+  const pitch = fanPitch(count)
+  return (Math.max(0, count - 1) * pitch + Math.min(thickness * width, 0.68 * pitch)) / 2
+}
+
 // The server exposes a count, never an opponent's hand order. Always peel
 // the edge nearest the right hand. +Z in the fan points towards the table.
 export function fanSlot(grip: Vector3, fan: Quaternion, index: number, count: number) {
   const lane = index - (count - 1) / 2
   const d = lane * Math.min(0.18, 1.15 / count)
-  const pitch = Math.min(0.0019, 0.01 / Math.max(1, count - 1))
+  const pitch = fanPitch(count)
   const z = lane * pitch
   const position = new Vector3(Math.sin(d) * 0.102, 0.031 - 0.057 * (1 - Math.cos(d)), z).applyQuaternion(fan).add(grip)
   const rotation = fan.clone().multiply(new Quaternion().setFromAxisAngle(forward, -d))

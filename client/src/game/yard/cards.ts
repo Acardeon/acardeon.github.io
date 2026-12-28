@@ -8,7 +8,7 @@ import { firstPersonHand, type HandPose } from './fan.js'
 import { cardKit } from './stock.js'
 import { thickness, projectFace, edgeMaterial, edgePlane } from './paper.js'
 import { step, landed, playMs, showTrump, throwMotion, type Packet, type WristPose } from './throw.js'
-import { fanSlot, opponentThrow, opponentTrump, queuePlay, queueStroke, type OpponentPlay, type PlayTime } from './opponent.js'
+import { fanHalfDepth, fanSlot, opponentThrow, opponentTrump, queuePlay, queueStroke, type OpponentPlay, type PlayTime } from './opponent.js'
 import type { man } from './men.js'
 import { clamp, rad } from './mesh.js'
 
@@ -721,6 +721,10 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
         place([kit.ink(shown), back], trumpPosition, card.rotation.premultiply(actor.root.quaternion), card.size, false, card.depth)
       }
       const settle = move ? step(0.45, 0.62, (now - move.start) / move.duration) : 1
+      if (actor.pinchFan) {
+        const depth = fanHalfDepth(count)
+        actor.pinchFan(move ? depth + (fanHalfDepth(move.count) - depth) * (1 - settle) : depth)
+      }
       for (let i = presenting ? 1 : 0; i < count; i++) {
         const card = fanSlot(grip, facing, i, count)
         if (move && settle < 1) {

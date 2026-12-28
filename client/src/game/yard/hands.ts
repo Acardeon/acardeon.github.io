@@ -1,3 +1,4 @@
+import { mioPlayingHand, mioFirstGrip, mioOpponentGrip } from './mioHands.js'
 import {
   Box3,
   BufferAttribute,
@@ -20,7 +21,7 @@ import { palmSeam } from './skin.js'
 import { rad } from './mesh.js'
 import type { WristPose } from './throw.js'
 
-type Skin = { skin: number; tan: number; flush: number; shoulder: number }
+type Skin = { mio?: boolean; skin: number; tan: number; flush: number; shoulder: number }
 const tone = (a: number, b: number, n: number) => new Color(a).lerp(new Color(b), n).getHex()
 const nail = (p: Skin) => tone(tone(p.skin, 0xd68379, 0.29), 0xffe6d4, 0.45)
 const breadth = (p: Skin) => 1 + (p.shoulder - 0.219) * 2.2
@@ -378,6 +379,7 @@ function vesselGrip(radius: number) {
 }
 
 export function playingHand(p: Skin, lite: boolean) {
+  if (p.mio) return mioPlayingHand(p)
   const wrist = group('RightWrist')
   const fingers = group('Fingers', wrist)
   const hand = new Object3D()
@@ -507,6 +509,7 @@ export function openHand(p: Skin, side: number, lite: boolean) {
 // Across the table the packet stays between z = ±6 mm. Each fingertip
 // hooks under the bottom edge before curving back towards a card back.
 export function opponentGrip(p: Skin, lite: boolean) {
+  if (p.mio) return mioOpponentGrip(p)
   const b = new Shape(lite)
   const n = lite ? 8 : 16,
     quarter = n / 4
@@ -673,6 +676,7 @@ function weld(hand: Mesh) {
 // First-person hand geometry is in card widths. The bottom fold stretches
 // with packet thickness while both sides of the pinch stay rigid.
 export function firstGrip(p: Skin, lite: boolean) {
+  if (p.mio) return mioFirstGrip(p)
   const grip = group('Card grip')
   const rear = group('Behind the cards', grip)
   const front = group('Across the cards', grip)

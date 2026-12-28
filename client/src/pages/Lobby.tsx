@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import { TopicPicker } from '../components/RoomForms.js'
 import { Modal } from '../components/Modal.js'
-import { QUIZ_TURN_OPTIONS, DEFAULT_BOT_DELAY, BOT_LEVELS, DEFAULT_BOT, LEVEL_LABEL, STYLE_LABEL, DURAK_LABEL, MODEL_NAMES, assignModels, cheaters, yardChairs, yardSlots } from '../../../shared/game.js'
+import { QUIZ_TURN_OPTIONS, DEFAULT_BOT_DELAY, BOT_LEVELS, DEFAULT_BOT, LEVEL_LABEL, STYLE_LABEL, DURAK_LABEL, MODEL_NAMES, assignModels, automaticBotName, cheaters, yardChairs, yardSlots } from '../../../shared/game.js'
 import type { BotConfig, ModelId, RoomMember, RoomView } from '../../../shared/game.js'
 import { Avatar } from '../components/Avatar.js'
 import { Chat } from '../components/Chat.js'
@@ -57,8 +57,7 @@ export function Lobby({ room, self, settings, summary }: {
   const models = seating ? assignModels(players) : []
   const botIndex = host && !finished ? players.findIndex(member => member.bot && member.id === editor?.id) : -1
   const editing = players[botIndex]
-  const occupied = models.filter((_, i) => i !== botIndex)
-  const validSkin = botModel && !occupied.includes(botModel)
+  const skinChanged = botModel && botModel !== models[botIndex]
   const train = room.location === 'train'
   const places = seating ? yardChairs(players) : []
   const slots = seating ? yardSlots(players, train) : []
@@ -205,7 +204,7 @@ export function Lobby({ room, self, settings, summary }: {
     {editing && <Modal title={(skinOnly ? 'Скин бота ' : 'Настроить ') + editing.name} onClose={() => edit(null)}>
       <form className="dialog-form" onSubmit={async event => {
         event.preventDefault()
-        if (busy || (skinOnly && !validSkin)) return
+        if (busy || (skinOnly && !skinChanged)) return
         setBusy(true)
         const reply = await request('room:bot', {
           playerId: editing.id, config: skinOnly ? currentConfig(editing) : config,
@@ -217,14 +216,15 @@ export function Lobby({ room, self, settings, summary }: {
       }}>
         {!skinOnly && <label className="field"><span>Имя бота</span>
           <input required minLength={2} maxLength={24}
-            value={botName ?? (botModel && botModel !== editing.model && !editing.customBotName ? MODEL_NAMES[botModel] : editing.name)}
+            value={botName ?? (botModel && skinChanged && !editing.customBotName
+              ? automaticBotName(room.members, editing.id, botModel) : editing.name)}
             onChange={event => setBotName(event.target.value)} />
         </label>}
         {seating && <div className="field">
           <span>{skinOnly ? 'Выберите персонажа для 3D-стола' : 'Персонаж бота в 3D'}</span>
           <Portraits id={botModel ?? models[botIndex]} select={model => { setBotModel(model); setBotError('') }}
-            disabled={busy} occupied={occupied} />
-          {skinOnly && <small className="muted">Серые портреты уже заняты.</small>}
+            disabled={busy} />
+          {skinOnly && <small className="muted">Один скин можно выбрать для нескольких игроков и ботов.</small>}
         </div>}
         {!skinOnly && <label className="field"><span>Сложность</span><select value={config.level}
           onChange={event => configure({ ...config, level: event.target.value as BotConfig['level'] })}>
@@ -245,7 +245,7 @@ export function Lobby({ room, self, settings, summary }: {
           risk: poker ? 'Делает крупные ставки и чаще идёт олл-ин.' : 'Охотно подкидывает козыри и атакует парами.',
         }[config.style]}</p></>}
         {botError && <p role="alert">{botError}</p>}
-        <button className="button primary" disabled={busy || (skinOnly && (!validSkin || botModel === models[botIndex]))}>Сохранить</button>
+        <button className="button primary" disabled={busy || (skinOnly && !skinChanged)}>Сохранить</button>
       </form>
     </Modal>}
   </main>

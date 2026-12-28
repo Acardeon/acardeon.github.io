@@ -414,7 +414,7 @@ function bindCuff(arm: Mesh) {
 }
 
 const up = new Vector3(0, 1, 0)
-export function palmSeam(hand: Mesh, span: number) {
+export function palmSeam(hand: Mesh, span: number, wristScale = 1) {
   const { position: pos, normal } = hand.geometry.attributes
   for (const a of [pos, normal]) if ('setUsage' in a) a.setUsage(DynamicDrawUsage)
   if (!hand.geometry.boundingSphere) {
@@ -475,7 +475,7 @@ export function palmSeam(hand: Mesh, span: number) {
     end.copy(v).addScaledVector(z, 0.5)
     const depth = z.length() / 2
     axis.crossVectors(z, x).normalize().multiplyScalar(side)
-    const size = MathUtils.clamp(x.length() / 0.033, 0.94, 1.16)
+    const size = wristScale * MathUtils.clamp(x.length() / 0.033, 0.94, 1.16)
     // Transport the thumb side along the shortest arc back to the
     // forearm, so that pronation changes the oval without twisting the skin.
     swing.setFromUnitVectors(axis, up)

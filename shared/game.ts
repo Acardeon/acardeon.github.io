@@ -33,8 +33,18 @@ export const MODEL_NAMES: Record<ModelId, string> = {
 }
 
 export function assignModels(players: Pick<Profile, 'model'>[]): ModelId[] {
+  // Only automatic choices should prefer a different portrait.
   const available = MODELS.filter(id => !players.some(p => p.model === id))
   return players.map((p, i) => p.model ?? available.shift() ?? MODELS[i])
+}
+
+export function automaticBotName(members: Pick<RoomMember, 'id' | 'name'>[], botId: string, model: ModelId) {
+  const base = MODEL_NAMES[model]
+  let name = base
+  for (let n = 2; members.some(m => m.id !== botId && m.name.toLowerCase() === name.toLowerCase()); n++) {
+    name = base + ' ' + n
+  }
+  return name
 }
 
 export interface Profile {

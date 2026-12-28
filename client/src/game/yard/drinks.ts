@@ -225,7 +225,7 @@ export function shotGlass(parent: Group, home: Vector3, lite: boolean) {
     rotation.multiply(new Quaternion().setFromAxisAngle(up, salute * (1 - lips) + 1.04 * lips * (1 - tilt)))
     setLiquid(fill)
     const hold = new Vector3(0, -0.042 - clink.depth * f.contact, 0).applyQuaternion(rotation).add(glass.position)
-    return gripPose(hold, rotation, f.reach, f.grip)
+    return { ...gripPose(hold, rotation, f.reach, f.grip), rimDrop: clink.depth * f.contact }
   }
   return { home, contact, clink, pose, glass, lip }
 }

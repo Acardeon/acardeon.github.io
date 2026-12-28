@@ -64,14 +64,16 @@ export function mioJacket(coat: number, trim: number, lite: boolean) {
     [.855, .132, .115, .020, .48],
     [.874, .135, .116, .020, .51],
     [.905, .139, .109, .015, .55],
-    [.935, .146, .100, .008, .57],
-    [.967, .154, .090, .003, .56],
-    [.988, .147, .084, .003, .55],
-    [1.006, .125, .078, .006, .54],
-    [1.018, .096, .074, .008, .49],
+    [.935, .141, .100, .008, .57],
+    [.967, .140, .090, .003, .56],
+    [.988, .130, .084, .003, .55],
+    [1.006, .111, .078, .006, .54],
+    [1.018, .090, .074, .008, .49],
     [1.026, .078, .070, .010, .592],
   ]
-  const shirt: Band[] = rows.slice(16).map(([y, w, d, z]) => [y, w - .017, d - .012, 0, z])
+  // The raglan seam draws the jacket in by 5 mm at the upper chest.
+  // Keep the jersey's full width there before tapering to the collar.
+  const shirt: Band[] = rows.slice(16).map(([y, w, d, z]) => [y, w - (y === .935 ? .012 : .017), d - .012, 0, z])
   panel ??= decodePanel()
   b.loft(shirt, jersey, 40, 1, 'bottom')
   b.panel(panel.vertices, panel.triangles, jersey, Array.from({ length: 40 }, (_, i) => i))

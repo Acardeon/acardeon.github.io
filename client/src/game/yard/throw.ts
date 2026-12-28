@@ -27,6 +27,8 @@ export interface WristPose {
   grip?: number
   /** Local radius of the glass, bottle body or neck in metres. */
   gripRadius?: number
+  /** Height change along a tapered shot glass while clinking. */
+  rimDrop?: number
   /** Weight on the legs during a handoff, including the window seat. */
   stand?: number
 }

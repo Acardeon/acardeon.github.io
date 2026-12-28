@@ -726,10 +726,11 @@ export function sleeveMesh(m: number, p: Outfit, side: number, upper: boolean, l
         [1.022, 0.025],
       ]
   // Milltina_Costume_Black, in mm: distance from the midline in the
-  // T-pose, vertical and depth radii. The hidden arm mesh is collapsed.
+  // T-pose, vertical and depth radii. Blend the source garment's abrupt
+  // join at 250 mm into a single continuous sleeve below the deltoid.
   const mio = bomber ? [
     [130, 58, 64], [150, 60, 67.5], [162, 62.5, 67], [180, 65, 66],
-    [200, 66.5, 66], [240, 53, 57.5], [260, 41, 44.5], [300, 41, 44.5],
+    [200, 66.5, 66], [240, 50.5, 55], [260, 44, 47], [280, 41, 44.5], [300, 41, 44.5],
     [350, 39.5, 41.5], [395, 38.5, 41.5], [416, 38, 42.5], [440, 40.5, 44.5],
     [470, 42, 47], [520, 41, 45.5], [550, 37.5, 41], [580, 33, 37],
     [600, 30, 34], [630, 26, 31], [645, 25.5, 31.5],
@@ -743,9 +744,15 @@ export function sleeveMesh(m: number, p: Outfit, side: number, upper: boolean, l
       const t = upper ? (x - 293) / 68 : (x - 599) / 42
       const ease = (upper ? 4 : 18) * Math.exp(-t * t)
       const radius = (axis: number) => mix(r * factor, (section(mio, x, axis) + ease) * 0.001, fit)
-      const width = radius(1)
-      const cuffFit = upper ? 0 : MathUtils.smoothstep(y, 0.54, 0.844)
-      return [y, width, mix(radius(2), width, cuffFit)]
+      // Take in both axes of the biceps. Leave room at the deltoid
+      // and release the fabric gradually from the elbow to the cuff.
+      const cap = upper ? 1 - MathUtils.smoothstep(y, 0.12, 0.43) : 0
+      const cut = upper
+        ? 0.8 - 0.035 * (1 - cap) * (1 - MathUtils.smoothstep(y, 0.58, 0.94))
+        : 0.8 + 0.2 * MathUtils.smoothstep(y, 0.1, 0.69)
+      const width = radius(1) * (cut + 0.01 * cap)
+      const depth = radius(2) * (cut + 0.07 * cap)
+      return [y, width, upper ? depth : mix(depth, width, MathUtils.smoothstep(y, 0.54, 0.844))]
     }
     if (bare) {
       // Round the deltoid and taper the biceps into the inner elbow.
@@ -756,7 +763,8 @@ export function sleeveMesh(m: number, p: Outfit, side: number, upper: boolean, l
     return [y, r * factor, r * factor * (upper ? 1.02 : 0.97)]
   })
   const joint = upper ? bands.length - 1 : 0
-  bands[joint] = [upper ? 1 : 0, 0.052 * factor, 0.052 * factor]
+  const elbow = 0.052 * factor * (bomber ? 0.8 : 1)
+  bands[joint] = [upper ? 1 : 0, elbow, elbow]
   const cuff = 14
   if (!upper) {
     // Roll the facing into the opening. The last, recessed ring sits
