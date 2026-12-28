@@ -810,7 +810,7 @@ function gaze(m: number, a: Anatomy, lite: boolean) {
   root.add(rim.mesh('Eye folds'))
   function pose(t: number, x = 0, y = 0, anger = 0, drink = 0, smoke = 0, mood: Expression = neutralFace) {
     const cycle = (t + 0.71 * m + 0.16 * Math.sin(t * 0.49)) % (3.37 + m * 0.187)
-    const blink = t ? 1 - smooth(0.015, 0.102, Math.abs(cycle - 1.6)) : 0
+    const blink = Math.max(mood.blink ?? 0, t ? 1 - smooth(0.015, 0.102, Math.abs(cycle - 1.6)) : 0)
     const focus = Math.max(drink, smoke)
     eyes.visible = true
     const { smile, dismay, surprise, focus: study } = mood

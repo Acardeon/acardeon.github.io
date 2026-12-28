@@ -4,7 +4,7 @@ import { clamp } from './mesh.js'
 import { step } from './throw.js'
 
 export const neutralFace = { jaw: 0, smile: 0, dismay: 0, surprise: 0, focus: 0, nod: 0, tilt: 0, inhale: 0 }
-export type Expression = typeof neutralFace
+export type Expression = typeof neutralFace & { blink?: number }
 
 type Table = Pick<GameView, 'phase' | 'id' | 'version' | 'attackerId' | 'defenderId' | 'collecting' | 'table'> & {
   players: Pick<GameView['players'][number], 'id' | 'out' | 'passed'>[]

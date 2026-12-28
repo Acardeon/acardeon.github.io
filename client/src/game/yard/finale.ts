@@ -237,6 +237,8 @@ export function finale(
     held.add(sheet)
   }
   const hat = jesterHat(actor.root.name === 'M03')
+  const mio = actor.root.name === 'M07'
+  if (mio) hat.root.scale.set(1.05, 1, 1.2)
   actor.head.add(hat.root)
   const decorated = sixes.length > 0
   const straps = shoulderFlight(actor, sixes)
@@ -311,12 +313,19 @@ export function finale(
         head.yaw = glance * (24 - (sixes.length > 1 ? 46 * ease(0.44, 0.55, t) : 0))
         head.pitch -= 22 * glance
       }
-      actor.react({jaw:0,smile:0,dismay:ease(.19,.62,t),surprise:ease(.107,.237,t)-ease(.32,.54,t),focus:0,nod:0,tilt:-.51*approach,inhale:-.32*approach})
+      // Drive the eyelids and eyeballs together. Scaling the eye group here
+      // would accumulate when the face reuses the same aperture on two frames.
+      actor.react({
+        jaw: 0, smile: 0, dismay: ease(0.19, 0.62, t),
+        surprise: ease(0.107, 0.237, t) - ease(0.32, 0.54, t),
+        focus: 0, nod: 0, tilt: -0.51 * approach, inhale: -0.32 * approach,
+        blink: ease(0, 0.016, nod) * (1 - ease(0.021, 0.041, nod)),
+      })
       actor.pose(head, head, 0, settled ? 0 : now / 1000, 0, !hand.length)
-      if (nod > 0 && nod < 0.041) actor.eyes.scale.y *= 1 - 0.96 * Math.sin((Math.PI * nod) / 0.041)
     }
     straps(t)
     hat.pose(capTime)
+    if (mio) hat.root.position.y += 0.014
     return t
   }
   return { frame }

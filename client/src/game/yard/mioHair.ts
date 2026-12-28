@@ -1,7 +1,7 @@
 import {
-  BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, Mesh, MeshPhongMaterial,
-  Quaternion, Vector3, type Object3D,
+  BufferAttribute, DynamicDrawUsage, Matrix4, Mesh, Quaternion, Vector3, type Object3D,
 } from 'three'
+import { mioLengths } from './mioLocks.js'
 import { clamp } from './mesh.js'
 import { step } from './throw.js'
 
@@ -18,80 +18,99 @@ function above(value: number, floor: number, margin = 0.009) {
 
 const mix = (a: number, b: number, u: number) => a + (b - a) * u
 
-// Each lock is an oval sweep. Scalp coordinates follow the skull, two
-// guides route the hair round the collar and the loose ends trail the
-// shoulders. All locks share a single indexed mesh and material.
+// Bind the original vertices to the two temple locks and two ponytails.
+// All seams, including duplicated UVs, use the same height-based weights.
+// The first station on each curve is rigidly attached to the crown.
+function guide(front: boolean, sign: number, lite: boolean) {
+  const count = (front ? 16 : 24) * (lite ? 1 : 2)
+  const top = front ? -0.007 : 0.064, bottom = front ? -0.31 : -0.66
+  const rows = Array.from({ length: count + 1 }, (_, j) => {
+    const y = mix(top, bottom, j / count)
+    const x = front ? 0.097 - 0.015 * step(0, -0.08, y) + 0.016 * step(-0.2, -0.28, y)
+      : 0.14 - 0.015 * step(0.06, -0.05, y) + 0.057 * step(-0.074, -0.32, y)
+    const z = front ? 0.031 + 0.072 * step(-0.01, -0.09, y) + 0.03 * step(-0.12, -0.28, y)
+      : -0.096 - 0.075 * step(0.08, -0.061, y) - 0.02 * step(-0.11, -0.32, y)
+    return {
+      rest: new Vector3(x * sign, y, z), center: new Vector3(), turn: new Quaternion(),
+      frame: new Matrix4(),
+    }
+  })
+  return { sign, front, rows, top, count, bottom }
+}
+
 export function mioHair(chest: Object3D, neck: Object3D, head: Object3D, lite: boolean) {
-  const edges = lite ? 5 : 8
-  const divisions = lite ? 2 : 3
-  const segments = 8 * divisions
-  const locks: {
-    sign: number, angle: number, outer: number, front: boolean, width: number, depth: number, length: number
-  }[] = []
-  for (const sign of [-1, 1]) {
-    const count = lite ? 6 : 9
-    for (let i = 0; i < count; i++) {
-      const u = (i + 0.5) / count
-      locks.push({
-        sign, angle: 1.60 + u * (PI - 1.60), outer: 1 - u, front: false,
-        width: (lite ? 0.031 : 0.022) * (1 + 0.1 * cos(4 * i)), depth: 0.014,
-        length: 0.598 + 0.054 * cos(i * 1.94 + sign) + 0.058 * sin(PI * u),
-      })
-    }
-    for (let i = 0; i < (lite ? 2 : 3); i++) {
-      locks.push({
-        sign, angle: [1.052, 1.144, 0.982][i], outer: [0.42, 0.98, 0.08][i], front: true,
-        width: [0.012, 0.006, 0.0019][i], depth: [0.008, 0.004, 0.0015][i],
-        length: [0.359, 0.291, 0.225][i] + 0.051 * sign,
-      })
-    }
-  }
-  const geo = new BufferGeometry()
-  const size = locks.length * (segments + 1) * edges
-  const points = new BufferAttribute(new Float32Array(size * 3), 3).setUsage(DynamicDrawUsage)
-  const normals = new BufferAttribute(new Float32Array(size * 3), 3).setUsage(DynamicDrawUsage)
-  const colors = new BufferAttribute(new Float32Array(size * 3), 3)
-  const indices = []
-  const ring = Array.from({ length: edges }, (_, i) => [cos(2 * PI * i / edges), sin(2 * PI * i / edges)])
-  const crown = new Color(0xcebed1)
-  const shade = new Color(0x927c9f)
-  let index = 0
-  for (const [k, lock] of locks.entries()) {
-    const tone = new Color([0xd8c8d8, 0xe7dbe3, 0xbbaac4, 0xd3c2d7, 0xd1bbd1][k % 5])
-    const gleam = new Color(0xfffaff)
-    for (let row = 0; row <= segments; row++) {
-      const u = row / segments
-      for (let j = 0; j < edges; j++, index++) {
-        const [x, z] = ring[j]
-        const c = tone.clone().multiplyScalar(0.62 + 0.28 * Math.abs(z) + 0.09 * cos(9 * u + k))
-        const band = Math.exp(-(((u - 0.39 + 0.027 * x + 0.037 * sin(k)) / 0.046) ** 2))
-        c.lerp(gleam, (0.04 + 0.27 * band + (j === 1 ? 0.17 : 0)) * (0.67 + 0.3 * sin(k + 4 * u)))
-        const shadow = 1 - step(0.26, 0.58, u)
-        c.lerp(shade, (lock.front ? 0.25 : 0.39) * shadow + Math.abs(x) ** 6 * 0.19)
-        c.lerp(crown, (1 - step(0.14, 0.33, u)) * 0.92)
-        colors.setXYZ(index, c.r, c.g, c.b)
-        if (row === segments) continue
-        const next = index + (j === edges - 1 ? 1 - edges : 1)
-        indices.push(index, next, index + edges, next, next + edges, index + edges)
-      }
-    }
-  }
-  geo.setAttribute('position', points)
-  geo.setAttribute('normal', normals)
-  geo.setAttribute('color', colors)
-  geo.setIndex(indices)
-  const hair = new Mesh(geo, new MeshPhongMaterial({ vertexColors: true, specular: 0x403341, shininess: 53 }))
+  const geo = mioLengths()
+  const crown = head.getObjectByName('Crown') as Mesh
+  const hair = new Mesh(geo, crown.material)
   hair.name = 'MioHair'
   hair.frustumCulled = false
   chest.add(hair)
 
-  const guides = Array.from({ length: 9 }, () => new Vector3())
+  const points = geo.getAttribute('position') as BufferAttribute
+  const normals = geo.getAttribute('normal') as BufferAttribute
+  points.setUsage(DynamicDrawUsage)
+  normals.setUsage(DynamicDrawUsage)
+  const position = points.array.slice(), normal = normals.array.slice()
+  const locks = [-1, 1].flatMap(sign => [guide(true, sign, lite), guide(false, sign, lite)])
+  const frames = locks.flatMap(lock => lock.rows.map(row => row.frame.elements))
+  const starts = locks.map(lock => frames.indexOf(lock.rows[0].frame.elements))
+  const bone = new Uint8Array(points.count), weight = new Float32Array(points.count)
+  for (let i = 0; i < points.count; i++) {
+    // Ponytails occupy the top band of the original Sky_Blue UV atlas.
+    const id = (points.getX(i) < 0 ? 0 : 2) + (geo.attributes.uv.getY(i) < 0.57 ? 1 : 0)
+    const { top, bottom, count } = locks[id]
+    const row = clamp((top - points.getY(i) * 0.001) * count / (top - bottom), 0, count)
+    const j = Math.min(count - 1, Math.floor(row))
+    bone[i] = starts[id] + j
+    weight[i] = row - j
+  }
+
+  // Blend two adjacent local transforms, including the artist's split
+  // normals. Avoid allocating vectors or recalculating faces per vertex.
+  function deform() {
+    for (let i = 0; i < points.count; i++) {
+      const a = frames[bone[i]], b = frames[bone[i] + 1], t = weight[i]
+      const k = 3 * i
+      const x = position[k] * 0.001, y = position[k + 1] * 0.001, z = position[k + 2] * 0.001
+      const nx = normal[k], ny = normal[k + 1], nz = normal[k + 2]
+      for (let j = 0; j < 3; j++) {
+        const u = mix(a[j], b[j], t), v = mix(a[j + 4], b[j + 4], t), w = mix(a[j + 8], b[j + 8], t)
+        points.array[k + j] = u * x + v * y + w * z + mix(a[j + 12], b[j + 12], t)
+        normals.array[k + j] = (u * nx + v * ny + w * nz) / head.scale.x
+      }
+    }
+    points.needsUpdate = normals.needsUpdate = true
+  }
+
+  // The short wisps at the cheek can brush the raised collar in a deep
+  // bow. Curl their ends outwards around the temples as the chin lowers.
+  const bangs = crown.geometry.getAttribute('position') as BufferAttribute
+  const browNormals = crown.geometry.getAttribute('normal') as BufferAttribute
+  const tips: { i: number, x: number, y: number, z: number, amount: number, lift: number, nx: number, nz: number }[] = []
+  for (let i = 0; i < bangs.count; i++) {
+    const x = bangs.getX(i), y = bangs.getY(i), z = bangs.getZ(i)
+    const amount = step(24, -45, y) * step(35, 57, Math.abs(x)) * Math.max(step(74, 83, z), step(-7, -24, y) * step(23, 58, z))
+    const lift = step(95, -14, y) * step(53, 24, Math.abs(x)) * step(87, 108, z)
+    if (amount || lift) tips.push({ i, x, y, z, amount, lift, nx: browNormals.getX(i), nz: browNormals.getZ(i) })
+  }
+  let lastBend = 0
+  function curl(down: number) {
+    const bow = step(0.16, 0.77, down), tuck = step(0.63, 0.92, down)
+    if (lastBend === bow + tuck) return
+    lastBend = bow + tuck
+    for (const { i, x, y, z, amount, lift, nx, nz } of tips) {
+      const t = bow * amount
+      const angle = 0.63 * t * Math.sign(x), s = sin(angle), c = cos(angle)
+      bangs.setXYZ(i, c * x + s * z, y + 28 * t + 42 * lift * tuck, c * z - s * x - 4 * lift * tuck * step(104, 115, z))
+      browNormals.setXYZ(i, c * nx + s * nz, browNormals.getY(i), c * nz - s * nx)
+    }
+    bangs.needsUpdate = browNormals.needsUpdate = true
+  }
+
   const rot = new Quaternion(), inverse = new Quaternion(), origin = new Vector3(), forward = new Vector3(), gravity = new Vector3()
-  const temple = new Vector3(), scalpNormal = new Vector3(), crownCenter = new Vector3(), n = new Vector3()
-  const tangent = new Vector3(), widthAxis = new Vector3(), normalAxis = new Vector3(), center = new Vector3()
+  const target = new Vector3(), offset = new Vector3(), previous = new Vector3()
+  const level = new Quaternion(), up = new Vector3(0, 1, 0)
   const lag = new Vector3(), speed = new Vector3(), goal = new Vector3(), spring = new Vector3()
-  const centers = Array.from({ length: segments + 1 }, () => new Vector3())
-  const lift = new Quaternion(), high = new Quaternion(), low = new Quaternion(), scalpSide = new Vector3()
   const limit = new Vector3(), chin = new Vector3()
   const limbs = Array.from({ length: 4 }, () => ({
     from: new Vector3(), delta: new Vector3(), length2: 1, radius: 0,
@@ -166,19 +185,17 @@ export function mioHair(chest: Object3D, neck: Object3D, head: Object3D, lite: b
     forward.set(0, 0, 1).applyQuaternion(rot)
     const yaw = Math.atan2(forward.x, forward.z)
     gravity.set(0, -1, 0).applyQuaternion(inverse.copy(chest.quaternion).invert())
-    // Pivot the flowing lengths over the crown when looking up. Only
-    // the roots turn fully with the head, keeping the nape uncreased.
     const tip = step(0, 0.85, forward.y)
-    const turnAmount = step(0.19, 0.86, Math.max(Math.abs(forward.x), -forward.y))
-    // Distances on the skull scale with the model. The extra clearance
-    // for the thickness of a lock and the collar stays in chest space.
-    const headSize = Math.max(head.scale.x, head.scale.y, head.scale.z) / 1.13
-    lift.set(0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2))
-    high.copy(rot).slerp(lift, tip * 0.35)
-    low.copy(rot).slerp(lift, tip * 0.84)
+    const bow = step(0.11, 0.76, -forward.y)
+    curl(-forward.y)
     chin.set(0, -0.044, 0.043).multiply(head.scale).applyQuaternion(rot).add(origin)
-    crownCenter.set(0, 0.025, -0.005).multiply(head.scale).applyQuaternion(rot).add(origin)
     sleeves()
+    // When the fan comes close to the blouse the front locks slide into
+    // the space behind the knuckles instead of curling over the cards.
+    const holding = limbs[3]
+    const wrist = limit.addVectors(holding.from, holding.delta)
+    const wristY = wrist.y
+    const tuck = arms.length === 2 ? step(0.237, 0.177, wrist.z) * step(0.135, 0.05, Math.abs(wrist.x)) : 0
     goal.set(0.051 * forward.x + 0.095 * gravity.x, 0.018 * forward.y, 0.024 * gravity.z - 0.036 * forward.y)
     if (time === 0 || dt < 0 || dt > 0.25) {
       lag.copy(goal)
@@ -193,132 +210,61 @@ export function mioHair(chest: Object3D, neck: Object3D, head: Object3D, lite: b
     }
     const dx = clamp(lag.x - goal.x, -0.058, 0.058)
     const dz = clamp(lag.z - goal.z, -0.031, 0.031)
-    index = 0
-    for (const [k, lock] of locks.entries()) {
-      const { sign, angle, front, outer, length } = lock
-      const a = angle * sign
-      temple.set(cos(a), 0, -sin(a)).applyQuaternion(rot)
-      const scalp = (i: number, y: number, radius: number) =>
-        guides[i].set(sin(a) * radius, y, cos(a) * (radius + 0.012) - 0.005)
-          .multiply(head.scale).applyQuaternion(front || i === 0 ? rot : i === 1 ? high : low).add(origin)
-      if (front) {
-        scalp(0, 0.067, 0.095)
-        scalp(1, 0.022, 0.106)
-        scalp(2, -0.044, 0.103)
-      } else {
-        scalp(0, 0.106, 0.068)
-        scalp(1, 0.048 + 0.008 * sin(3.71 * k), 0.096 + 0.004 * tip)
-        scalp(2, -0.034, 0.103 + 0.003 * turnAmount)
-      }
-      // Stay outside the cheeks as the head turns. The roll of the
-      // shoulder takes over gradually from the rotation of the skull.
-      const turn = a + yaw * (front ? 0.69 : 0.52) + (front ? -0.04 : 0.42 * outer) * sign
-      guides[3].set(0.127 * sin(turn) + 0.65 * origin.x, 1.054 + 0.33 * (guides[2].y - 1.1),
-        0.126 * cos(turn) + (front ? 0.56 : 0.13) * origin.z)
-      const wave = 0.008 * sin(time * 1.9 + outer + sign) + 0.005 * sin(time * 3.1 + k)
-      for (let i = 4; i <= 8; i++) {
-        const f = (i - 4) / 4
-        const y = mix(1.012, 1.156 - length, f)
+    for (const { sign, front, rows, count } of locks) {
+      for (let j = 0; j <= count; j++) {
+        const { rest, center, turn } = rows[j]
+        const y = rest.y
+        const release = front ? step(-0.012, -0.146, y) : step(0.062, -0.262, y)
+        const f = front ? step(-0.073, -0.316, y) : step(-0.035, -0.656, y)
+        const wave = 0.008 * sin(time * 1.9 + sign + 2 * f) + 0.005 * sin(time * 3.1 + sign * 2 - f)
         const drift = f * (0.038 * gravity.x + 1.24 * dx + f * wave)
-        const lift = f * (lag.y - goal.y + 0.013 * cos(1.38 * time + k))
+        const lift = f * (lag.y - goal.y + 0.013 * cos(1.38 * time + sign * 2))
+        // First unwind pitch and roll, then turn round the cheek or nape.
+        // Blending the rotation along the arc avoids cutting through the head.
+        level.setFromAxisAngle(up, yaw * (1 - release) + f * (4 * wave + 1.7 * dx))
+        turn.copy(rot).slerp(level, release)
+        center.copy(rest).multiply(head.scale).applyQuaternion(turn).add(origin)
+        if (!j) continue
         if (front) {
-          const x = 0.068 + 0.037 * outer - sin(f * PI) * (0.014 + 0.014 * active) + f * (0.012 * sign + 0.004 * sin(k))
-          const cloth = step(0.982, 0.88, y) * step(0.73, 0.835, y)
-          const z = 0.118 - 0.013 * outer + 0.023 * sin(f * PI) + 0.043 * f + 0.013 * cloth
-          guides[i].set(sign * x + 0.35 * drift, y + lift,
-            z + Math.max(0, 0.076 * gravity.z) * f + 0.39 * dz * f)
+          const cloth = step(-0.115, -0.245, y)
+          target.set(rest.x - sign * 0.014 * active * sin(f * PI) + 0.35 * drift, 1.156 + y + lift,
+            0.132 + 0.042 * cloth + Math.max(0, gravity.z * 0.076) * f + 0.39 * dz * f)
         } else {
-          const flow = sin(PI * f) * (0.025 + 0.027 * sin(time * 1.36 + 4 * outer + sign * 2))
-          const x = (0.136 + 0.035 * f + flow) * outer + f * f * 0.029 * sin(4 * k) + 0.013 * f * sin(6 * f + 4 * outer + sign)
-          const z = -0.134 + 0.016 * outer ** 2 - 0.032 * f - 0.018 * sin(PI * f)
-            - 0.007 * sin(4 * k + f * 3) + 0.028 * f * f * cos(4 * k + time * 1.2)
-          guides[i].set(sign * x + drift, y + lift, z + dz * f + 0.027 * gravity.z * f)
+          const flow = sin(PI * f) * (0.012 + 0.024 * sin(time * 1.36 + sign * 2))
+          target.set(rest.x + sign * flow + drift, 1.156 + y + lift,
+            rest.z + dz * f + 0.027 * gravity.z * f + 0.024 * f * f * cos(3 * f + time * 1.2 + sign))
+        }
+        center.lerp(target, front ? release : step(0.044, -0.217, y))
+        const guard = front ? step(-0.008, -0.066, y) : step(0.064, 0, y)
+        const radius = front ? 0.02 : 0.033
+        if (y > -0.24) {
+          clearCollar(center, guard * radius)
+          clearHead(center, origin, front ? 0.100 + (0.03 + 0.037 * bow + 0.009 * tip) * step(-0.006, -0.049, y) : 0.164 * guard)
+          if (front) clearHead(center, chin, 0.084 + 0.021 * guard)
+          clearCollar(center, guard * radius)
+        }
+        if (y < -0.07) clearSleeves(center, radius)
+        if (front && f > 0) {
+          const contact = tuck * step(0.15, 0.049, Math.abs(wristY - center.y)) * step(0.05, 0.57, f)
+          center.z -= contact * (above(center.z, 0.141) - 0.141)
         }
       }
-      // Smooth the corner over the shoulder, especially in profile.
-      guides[3].multiplyScalar(0.56).addScaledVector(guides[2], 0.22).addScaledVector(guides[4], 0.22)
-      guides[4].multiplyScalar(0.92).addScaledVector(guides[5], 0.08)
-      for (let row = 0; row <= segments; row++) {
-        const u = row / segments
-        const i = Math.min(7, Math.floor(row / divisions))
-        const v = row / divisions - i, vv = v * v, vvv = v * vv
-        const b = guides[i], c = guides[i+1], p = guides[Math.max(0,i-1)], q = guides[Math.min(8,i+2)]
-        // Constrain the Catmull-Rom centre, then fit a frame to the corrected curve.
-        center.copy(b).multiplyScalar(1 - 2.5 * vv + 1.5 * vvv)
-          .addScaledVector(c, 0.5 * v + 2 * vv - 1.5 * vvv)
-          .addScaledVector(p, -0.5 * v + vv - 0.5 * vvv).addScaledVector(q, 0.5 * (vvv - vv))
-        const r = (front ? lock.width : 0.021) * step(0.1, 0.35, u)
-        if (u > 0.14 && u <= 0.57) {
-          clearCollar(center, r)
-          const guard = step(0.14 - 0.044 * tip, 0.27, u)
-          const radius = front
-            ? 0.105 * headSize + (0.014 + 0.01 * tip + 0.021 * step(0.35, 0.76, -forward.y)) * guard
-            : (0.106 + 0.006 * tip) * headSize + (0.009 + 0.005 * cos(a) ** 2 + tip * 0.008) * guard
-          clearHead(center, origin, radius)
-          if (front) clearHead(center, chin, 0.089 * headSize + 0.01 * guard)
-          clearCollar(center, r)
-          if (!front) clearHead(center, origin, radius)
-        }
-        if (u > 0.44) clearSleeves(center, r)
-        centers[row].copy(center)
-      }
-      // Relax local kinks between contacts. The denser desktop mesh
-      // needs more passes for the same physical smoothing distance.
-      for (let pass = lite ? 1 : 4; pass > 0; pass--) {
-        tangent.copy(centers[0])
-        for (let row = 1; row < segments; row++) {
-          const prev = centers[row]
-          center.copy(prev).multiplyScalar(0.5).addScaledVector(tangent, 0.25).addScaledVector(centers[row + 1], 0.25)
-          tangent.copy(prev)
-          prev.copy(center)
+      // Smooth contact transitions while leaving the seam exactly on the skull.
+      for (let pass = front ? (lite ? 1 : 3) : (lite ? 4 : 15); pass > 0; pass--) {
+        previous.copy(rows[0].center)
+        for (let j = 1; j < count; j++) {
+          const c = rows[j].center
+          target.copy(c).multiplyScalar(0.5).addScaledVector(previous, 0.25).addScaledVector(rows[j + 1].center, 0.25)
+          previous.copy(c)
+          c.copy(target)
         }
       }
-      for (let row = 0; row <= segments; row++) {
-        const u = row / segments
-        center.copy(centers[row])
-        // Attach the first cross-section rigidly to the scalp. Relaxing
-        // the adjacent row must not move the root as the gaze changes.
-        if (row === 0) tangent.set(sin(a), front ? -4 : -2, cos(a)).applyQuaternion(rot)
-        else tangent.subVectors(centers[Math.min(row + 1, segments)], centers[row - 1])
-        // Bias the section downwards over the shoulder so its frame
-        // never flips when a lock flattens against the collar.
-        tangent.y -= (0.084 / divisions) * step(0.13, 0.3, u) * step(0.63, 0.49, u)
-        tangent.normalize()
-        const twist = mix(a + yaw, front ? sign * 0.18 : sign * (PI - 0.26 * outer), step(0.13, 0.63, u))
-        widthAxis.set(cos(twist), 0, -sin(twist)).lerp(temple, 1 - step(0.13, 0.39, u))
-        normalAxis.crossVectors(tangent, widthAxis).normalize()
-        if (u > 0.17 && u < 0.57) {
-          const pivot = step(0.17, 0.29, u) * step(0.57, 0.44, u)
-          scalpSide.subVectors(center, origin).normalize()
-          normalAxis.lerp(scalpSide, pivot * 0.68)
-        }
-        widthAxis.crossVectors(normalAxis, tangent).normalize()
-        normalAxis.crossVectors(tangent, widthAxis)
-        const taper = (1 - 0.988 * step(0.66 + 0.11 * sin(k), 1, u)) * (0.12 + 0.88 * step(0, 0.155, u))
-        const blend = 1 - step(0.14, 0.32, u)
-        const w = lock.width * taper * (1 - 0.31 * step(0.4, 0, u))
-        const d = lock.depth * taper * (0.24 + 0.76 * step(0.15, 0.3, u))
-        for (const [x, z] of ring) {
-          const px = center.x + w * x * widthAxis.x + d * z * normalAxis.x
-          const py = center.y + w * x * widthAxis.y + d * z * normalAxis.y
-          const pz = center.z + w * x * widthAxis.z + d * z * normalAxis.z
-          points.setXYZ(index, px, py, pz)
-          const inv = 1 / Math.sqrt(d*d*x*x + w*w*z*z)
-          n.set(
-            inv * (d*x*widthAxis.x + w*z*normalAxis.x),
-            inv * (d*x*widthAxis.y + w*z*normalAxis.y),
-            inv * (d*x*widthAxis.z + w*z*normalAxis.z))
-          // Match the crown lighting across the full width of a root.
-          // A single normal per ring makes the back look faceted.
-          if (blend) {
-            scalpNormal.set(px, py, pz).sub(crownCenter).normalize()
-            n.lerp(scalpNormal, blend).normalize()
-          }
-          normals.setXYZ(index++, n.x, n.y, n.z)
-        }
+      for (const { rest, center, turn, frame } of rows) {
+        offset.copy(rest).multiply(head.scale).applyQuaternion(turn).negate().add(center)
+        frame.compose(offset, turn, head.scale)
       }
     }
-    points.needsUpdate = normals.needsUpdate = true
+    deform()
   }
   return { pose, follow }
 }

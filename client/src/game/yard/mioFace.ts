@@ -4,8 +4,9 @@ import {
 } from 'three'
 import { unzlibSync } from 'three/addons/libs/fflate.module.js'
 import { neutralFace, type Expression } from './reactions.js'
-import { Shape, type XYZ } from './shape.js'
+import { Shape } from './shape.js'
 import { neckline } from './skin.js'
+import { mioCrown } from './mioLocks.js'
 import { milltina } from './mioHeadData.js'
 
 const { clamp, lerp, smoothstep } = MathUtils
@@ -181,168 +182,6 @@ function mouth(lite: boolean) {
   return outline
 }
 
-// The crown and fringe stay on the skull. The longer, independently moving
-// locks start underneath this shell just past the temples.
-function fringe(lite: boolean) {
-  const b = new Shape(lite)
-  // Swing the part to the right and a little forward, keeping the roots
-  // on the same ellipsoid as the long locks and the shell underneath.
-  const hair = (a: number, lat: number, bulge: number): XYZ => {
-    const r = Math.cos(lat),
-      x = r * Math.sin(a),
-      y = Math.sin(lat),
-      z = r * Math.cos(a)
-    const turn = smoothstep(lat, 0.16, 1.47)
-    const c = Math.cos(0.23 * turn),
-      s = Math.sin(0.23 * turn)
-    const tilt = 0.18 * turn,
-      h = y * c - x * s
-    return [
-      (101 + bulge) * (x * c + y * s),
-      25 + (118 + bulge) * (h * Math.cos(tilt) - z * Math.sin(tilt)),
-      (115 + bulge) * (z * Math.cos(tilt) + h * Math.sin(tilt)) - 5,
-    ]
-  }
-  const pearl: number[] = []
-  function dye(a: number, lat: number, ridge: number) {
-    const streak = Math.cos(a * 31 + 1.8 * lat) + 0.6 * Math.sin(83 * a - lat)
-    const band = 0.79 - 0.08 * Math.cos(2 * a - 0.28) + 0.041 * Math.sin(5 * a)
-    const glint = smoothstep(0.178 + 0.037 * streak - Math.abs(lat - band), 0, 0.12)
-    const reflection = glint * smoothstep(ridge + 0.11 * streak, 0.32, 0.82)
-    pearl[b.vertexCount] = reflection
-    const base = tint(0x927c9f, 0xbdaac1, ridge + 0.19 * streak)
-    const strand = tint(base, 0xe7dbe3, ridge * 0.84 + streak * 0.11)
-    return tint(strand, 0xfffaff, 0.35 * glint + 0.87 * reflection)
-  }
-  b.surface(lite ? 80 : 132, lite ? 20 : 37, (u, v) => {
-    const a = 2 * pi * (u - 0.5)
-    // Continuous underlayer between the pointed locks. Follow the brow
-    // line, wrapping down in front of the ears and behind the jaw.
-    const temple = smoothstep(Math.abs(a), 0.56, 1.24)
-    const start = 29.8 + 1.65 * Math.cos(11 * a - 0.46) - 83 * temple + 8 * smoothstep(Math.abs(a), 1.85, 2.45)
-    const lat = lerp(Math.asin((start - 25) / 118), 1.5706, v)
-    const part = a + 0.25 * v * v
-    return [...hair(part, lat, 0), dye(part, lat, 0.63)]
-  })
-
-  // Each lock starts under a common part and sweeps on the ellipsoid
-  // towards an individual tip. A second fine filament breaks the silhouette.
-  const bangs = [
-    // Root azimuth, quadratic guide, tip azimuth, half-width, tip Y, lift.
-    [-1.28, -1.8, -1.65, 0.35, -53, 2.1],
-    [-1.04, -1.53, -1.45, 0.28, -62, 4.2],
-    [-0.85, -1.42, -1.34, 0.33, -40, 1.7],
-    [-0.55, -1.21, -1.18, 0.34, 3, 3.4],
-    [-0.27, -1.23, -1.07, 0.3, -19, 5.1],
-    [-0.08, -1.34, -0.86, 0.32, -52, 6.8],
-    [0.07, -1.14, -0.78, 0.23, -26, 8.5],
-    [0.19, -1.1, -0.7, 0.088, -3, 3.4],
-    [1.53, 1.96, 1.64, 0.35, -54, 2.1],
-    [1.38, 1.78, 1.46, 0.28, -61, 4.2],
-    [1.32, 1.51, 1.37, 0.25, -40, 1.7],
-    [1.1, 1.32, 1.04, 0.3, 7, 3.4],
-    [0.89, 1.18, 0.81, 0.29, -32, 5.1],
-    [0.61, 1.17, 0.51, 0.115, -50, 6.8],
-    [0.52, 0.88, 0.73, 0.228, -7, 8.5],
-    [0.36, 0.53, 0.66, 0.245, 11, 3.4],
-    [-0.11, -0.62, -0.54, 0.211, 24.9, 2.6],
-    [-0.01, -0.52, -0.372, 0.215, 21.3, 4.5],
-    [0.09, -0.37, -0.265, 0.146, 26.4, 6.1],
-    [0.36, 0.62, 0.562, 0.217, 22.7, 4.9],
-    [0.26, 0.46, 0.419, 0.162, 26.1, 2.7],
-    [0.19, 0.082, 0.266, 0.202, 22.2, 4.3],
-    [0.26, -0.65, -0.18, 0.137, 24, 5.1],
-    [0.31, -0.34, 0.081, 0.24, -12, 6.8],
-    [0.14, -0.42, -0.052, 0.115, 12, 8.5],
-  ]
-  for (let i = 0; i < bangs.length; i++) {
-    const [root, guide, tip, half, end, lift] = bangs[i]
-    function path(v: number) {
-      const t = 1 - v
-      const lat = lerp(Math.asin((end - 25) / 118), 1.5, v)
-      let mid = root * v * v + 2 * v * t * guide + tip * t * t
-      const bang = end >= 20
-      let w = half * (0.016 + Math.sin(pi * v) ** (bang ? 0.44 : 0.83))
-      // Narrow only the tips crossing the bridge of the nose. Keep the
-      // temple locks outside the lashes, then let them curl under the eyes.
-      const y = 25 + (118 + lift) * Math.sin(lat)
-      const clear = smoothstep(y, -44, -19) * (1 - smoothstep(y, 17, 45))
-      if (end < 20 && Math.abs(tip) < 0.3) {
-        // Sweep across the bridge in a continuous arc. A hard clamp
-        // here creates a kink between the eyebrows.
-        const arc = smoothstep(y, -24, 73)
-        const tipWidth = 0.052 + 0.21 * arc
-        w = Math.min(tipWidth, w)
-        mid = lerp(tip - 0.17 * arc, mid, smoothstep(y, -9, 68))
-      } else if (!bang && Math.abs(tip) > 0.45) {
-        const bound = Math.asin(Math.min(1, 63 / ((101 + lift) * Math.cos(lat))))
-        mid = lerp(mid, Math.sign(tip) * Math.max(Math.abs(mid), bound + w), clear)
-      }
-      return { lat, mid, w }
-    }
-    b.surface(
-      lite ? 8 : 13,
-      lite ? 21 : 31,
-      (u, v) => {
-        const { lat, mid, w } = path(v)
-        const offset = 2 * u - 1
-        const a = mid + w * offset
-        // Slightly stagger the cut ends and soften the tips between locks.
-        const hem = end >= 20 ? (0.034 * offset ** 2 + 0.022 * offset * Math.sin(i * 3.8)) * (1 - v) ** 6 : 0
-        const ridge = Math.sin(pi * u) ** 0.57
-        const elevation = lift + ridge * 0.8 - 13 * v ** 8
-        const edge = 0.61 * (1 - ridge) ** 2
-        const color = tint(dye(a, lat, 0.38 + 0.43 * ridge + 0.17 * Math.cos(i * 3.6)), 0x513b58, edge)
-        return [...hair(a, lat + hem, elevation), color]
-      },
-      false
-    )
-    if (!lite || i % 2)
-      b.surface(
-        3,
-        lite ? 15 : 23,
-        (u, v) => {
-          const { lat, mid, w } = path(v)
-          const fly = 0.069 * Math.sin(4.3 * i + 0.7) * (1 - v) ** 2 * smoothstep(lat, -0.09, 0.22)
-          const a = mid + fly - 0.81 * w + 0.009 * (2 * u - 1) * Math.sin(pi * v) ** 0.68
-          const color = tint(dye(a, lat, 0.86), 0x735469, u * 0.68)
-          return [...hair(a, lat - (end >= 20 ? 0.008 : 0.042) * (1 - v), lift + 1.02 - 13 * v ** 8), color]
-        },
-        false
-      )
-  }
-  // A few very fine hairs leave the silhouette and return at the temples.
-  for (const [side, drop, arc, bend] of [
-    [-1, -48, 16, 0.95],
-    [-1, -30, 11, 0.79],
-    [1, -40, 12, 0.89],
-  ]) {
-    b.surface(
-      3,
-      lite ? 20 : 32,
-      (u, v) => {
-        const lat = lerp(Math.asin((drop - 25) / 118), 1.36, v)
-        const sweep = Math.sin(pi * v)
-        const azimuth = side * (bend + 0.6 * Math.sin(1.34 * pi * v) - 0.22 * v)
-        const a = azimuth + (u - 0.5) * 0.014 * sweep ** 0.54
-        const lift = 4.5 + arc * bell((v - 0.39) / 0.24) - 7 * v ** 4
-        return [...hair(a, lat, lift), tint(0x927c9f, 0xf0e3f2, u)]
-      },
-      false
-    )
-  }
-  const cap = b.mesh('Crown')
-  // Preserve the pearly streak in shadow without lifting the whole hair colour.
-  const color = cap.geometry.getAttribute('color')
-  for (let i = 0; i < pearl.length; i++) {
-    const gain = 1 + 0.52 * pearl[i]
-    color.setXYZ(i, gain * color.getX(i), gain * color.getY(i), gain * color.getZ(i))
-  }
-  cap.material.shininess = 49
-  cap.material.specular.setHex(0x49394a)
-  return cap
-}
-
 type MuscleRig = (
   mesh: ReturnType<Shape['mesh']>,
   middle: number,
@@ -365,7 +204,7 @@ export function mioFace(lite: boolean, muscles: MuscleRig) {
   lips.position.y = mouthY
   lips.add(outline)
   const flex = muscles(model, mouthY, mouthRadius, false, skip)
-  sculpture.add(model, fringe(lite), eyes, lash, ...brows, lips)
+  sculpture.add(model, mioCrown(), eyes, lash, ...brows, lips)
   const chin = new Group(),
     anchor = new Group()
   chin.name = 'Chin'
@@ -390,6 +229,7 @@ export function mioFace(lite: boolean, muscles: MuscleRig) {
 
     const cycle = t % 5.86
     const blink = Math.max(
+      mood.blink ?? 0,
       bell((cycle - 1.72) / 0.068),
       bell((cycle - 4.65) / 0.079),
       0.79 * bell((cycle - 4.93) / 0.052)

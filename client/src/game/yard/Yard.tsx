@@ -116,7 +116,7 @@ export function Portraits({
         </button>
       ))}
       {id === 'M07' && <small className="yard-credit muted">
-        Лицо по <a target="_blank" rel="noreferrer" href="https://sketchfab.com/3d-models/ppp-8050c0c2c1d94e6ea4a1a293534e47d8">Ppp от Duc</a>
+        Мио по <a target="_blank" rel="noreferrer" href="https://sketchfab.com/3d-models/ppp-8050c0c2c1d94e6ea4a1a293534e47d8">Ppp от Duc</a>
         {' · '}<a target="_blank" rel="noreferrer" href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a>
       </small>}
     </div>
