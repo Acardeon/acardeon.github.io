@@ -137,21 +137,33 @@ function armElbow(
   lift = 0,
   raise = 0,
   atTable = false,
-  fold = 0
+  fold = 0,
+  mio?: { tuck: number }
 ) {
   // Intersect the two joint spheres in jacket space. The upper arm is a
   // little longer than the forearm. Keep the elbow out from the ribs as
   // the wrist moves towards the face, back as it drops below the table.
-  const upper = 0.31,
-    lower = 0.302
   const inverse = frame.clone().invert()
   const delta = hand.clone().sub(shoulder).applyQuaternion(inverse)
   const distance = Math.max(0.001, delta.length())
+  // Mio has shorter arms. Keep a little compliance near full extension
+  // so the hand still meets a shared card or glass at its world anchor.
+  const tuck = mio?.tuck ?? 0
+  const extension = mio ? step(0.445, 0.6, distance) : 1
+  const upper = 0.31 - 0.034 * (1 - extension)
+  const lower = 0.302 - 0.033 * (1 - extension)
   const forward = step(0, 0.26, delta.z)
   const across = step(0, 0.16, -side * delta.x) * forward
   const pole = new Vector3(side * (0.36 + 0.68 * forward), -0.85, -0.95 + 0.84 * forward + 0.84 * across)
   // A raised, vertical finger leads the forearm upwards. Let the elbow
   // tuck under it rather than cranking the wrist to point at the ceiling.
+  if (tuck) {
+    // Drop the elbows beside the waist and let the wrists come forward.
+    // Keep the fan elbow in the bench frame. The free arm follows the ribs.
+    const soft = new Vector3(side * (side < 0 ? 0.29 : 0.36), -1, side < 0 ? -0.74 : -0.43)
+    if (side > 0) soft.applyQuaternion(inverse)
+    pole.lerp(soft, tuck)
+  }
   if (fold) pole.lerp(new Vector3(side * 0.29, -0.61, -1.02), fold)
   if (lift) pole.lerp(new Vector3(side * 0.18, -1, 0.14), lift)
   const along = (distance * distance + upper * upper - lower * lower) / (2 * distance)
@@ -173,17 +185,17 @@ function armElbow(
       .clone()
       .multiplyScalar(distance - along)
       .addScaledVector(pole, -bend)
-    const weight = step(0.58, 1.42, aim.angleTo(forearm))
+    const weight = step(0.58, 1.42, aim.angleTo(forearm)) * (1 - tuck)
     const turn = pole.clone().cross(aim).dot(delta)
     pole.applyAxisAngle(delta, -0.68 * weight * Math.tanh(2.1 * turn))
   }
-  if (side < 0 || atTable) {
+  if ((side < 0 || atTable) && tuck < 1) {
     // At the table the elbow can swivel about the shoulder-to-wrist
     // line, leaving the planted hand and the two bone lengths unchanged.
-    const support = atTable ? 1 : Math.max(
+    const support = (1 - tuck) * (atTable ? 1 : Math.max(
       step(0, 0.27, raise),
       step(0.697, 0.78, hand.y) * step(1.001, 0.92, hand.y) * step(0.032, 0.127, delta.z)
-    )
+    ))
     if (support > 0) {
       const vertical = up.clone().applyQuaternion(inverse)
       const rise = delta.dot(vertical)
@@ -213,8 +225,8 @@ const handAxis = (wrist: Object3D) => new Vector3(0, 0, -1).applyQuaternion(wris
 // Holding a card fixes the distance between thumb and index, but still
 // allows a swivel in its plane. Pivot at the pinch instead of rotating
 // the whole wrist through the sheet when turning over the trump.
-function cardWrist(wrist: Object3D, shoulder: Vector3, frame: Quaternion, amount: number) {
-  const elbow = armElbow(shoulder, wrist.position, -1, frame, handAxis(wrist))
+function cardWrist(wrist: Object3D, shoulder: Vector3, frame: Quaternion, amount: number, mio?: { tuck: number }) {
+  const elbow = armElbow(shoulder, wrist.position, -1, frame, handAxis(wrist), 0, 0, false, 0, mio)
   const arm = wrist.position.clone().sub(elbow).normalize().applyQuaternion(wrist.quaternion.clone().invert())
   const strength = step(-0.78, -0.04, arm.z) * amount
   if (!strength) return
@@ -230,6 +242,12 @@ function shoulderTravel(shoulder: Vector3, target: Vector3) {
   const delta = target.clone().sub(shoulder)
   const reach = delta.length()
   return delta.setLength(Math.max(0, reach - 0.581) * step(0.581, 0.64, reach))
+}
+
+// A tucked elbow approaches the hand from below. Raise the near edge
+// of Mio's first-person cuff while keeping the palm pads on the table.
+function localCuff(mio: boolean, reach: number) {
+  return new Vector3(0, 0.038 + (mio ? 0.01 * (1 - step(0, 0.78, reach)) : 0), 0.033)
 }
 
 // Treat the sleeve end as the joint. On the way down the cuff leads and
@@ -248,7 +266,7 @@ function guideHand(
   if (a === 0) return
   const middle = motion.gesture === 'middle'
   const grip = motion.grip ?? 0
-  const pivot = local ? new Vector3(0, 0.038, 0.033) : new Vector3(0, 0.031, 0.026)
+  const pivot = local ? localCuff(mio, a) : new Vector3(0, 0.031, 0.026)
   const start = pivot.clone().applyQuaternion(wrist.quaternion).add(wrist.position)
   const axis = handAxis(wrist)
   const aim = new Vector3(0, 0, -1).applyQuaternion(facing)
@@ -271,7 +289,8 @@ function guideHand(
   cuff.addScaledVector(offset, active * (limit / distance - 1))
 
   function axes(at: Vector3, raise = 0) {
-    const elbow = armElbow(shoulder, at, -1, frame, undefined, middle ? 0.92 * raise : 0, raise)
+    const elbow = armElbow(shoulder, at, -1, frame, undefined, middle ? 0.92 * raise : 0, raise,
+      false, 0, mio ? { tuck: 1 - step(0, 0.75, raise) } : undefined)
     const forearm = at.clone().sub(elbow).normalize()
     const outside = elbow.clone().sub(shoulder).cross(forearm).normalize()
     return { forearm, outside, elbow }
@@ -328,6 +347,21 @@ export interface Angles {
   roll: number
 }
 export const neutral: Angles = { yaw: 0, pitch: -17, roll: 0 }
+// Wrist origins just outside the lip of the table. The fingertips extend
+// onto the felt. A diagonal seat has a different lip depth on each side.
+function mioPalmDepth(restDepth?: number) {
+  return restDepth ? (restDepth < 0.3 ? 0.139 : 0.31) : 0.185
+}
+
+// From the tucked pose the palm travels farther to the glass. Spread
+// the travel across the pickup/release and keep the arc shallow. At
+// contact the original grip, timing and zero end velocities are exact.
+function mioGlassReach(motion?: WristPose) {
+  if (motion?.gesture !== 'beer' || !motion.gripRadius || motion.stand !== undefined) return
+  const a = motion.reach
+  return a + 0.4 * a * (1 - a) * (1 - 2 * a)
+}
+
 export function man(id: ModelId, lite = false, restDepth?: number) {
   const m = rigIndex(id),
     p = people[MODELS.indexOf(id)]
@@ -389,12 +423,13 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
     hand: Vector3,
     side: number,
     aim?: Vector3,
-    guided?: Vector3
+    guided?: Vector3,
+    tuck = 0
   ) {
     // When the hands rest over the lap the elbows settle beside the waist.
     // Fade back into the regular pole before the palm reaches the tabletop.
     const fold = hair ? step(0.754, 0.682, hand.y) * step(0.188, 0.14, Math.abs(hand.x)) : 0
-    const elbow = guided ?? armElbow(shoulder, hand, side, chest.quaternion, aim, 0, 0, false, fold)
+    const elbow = guided ?? armElbow(shoulder, hand, side, chest.quaternion, aim, 0, 0, false, fold, hair ? { tuck } : undefined)
     segment(arm.upper, shoulder, elbow)
     segment(arm.lower, elbow, hand)
     bendLimb(arm.upper, arm.lower)
@@ -410,24 +445,27 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
       .add(wrist.position)
   }
   function play(motion: WristPose) {
+    const glass = hair ? mioGlassReach(motion) : undefined
     const { wrist } = right,
-      a = motion.reach
+      a = glass ?? motion.reach
     const shoulder = new Vector3(-p.shoulder, 0.94, 0).applyQuaternion(chest.quaternion).add(chest.position)
     const free = motion.gesture === 'like' || motion.gesture === 'middle'
     let guided: Vector3 | undefined
     if (free) guided = guideHand(wrist, shoulder, chest.quaternion, motion, motion.position, motion.rotation, false, id === 'M07')
     else {
       wrist.position.lerp(motion.position, a)
-      wrist.position.y += 0.072 * Math.sin(a * Math.PI)
+      wrist.position.y += (glass === undefined ? 0.072 : 0.055) * Math.sin(a * Math.PI)
       wrist.quaternion.slerp(motion.rotation, a)
     }
     wrist.scale.setScalar(1 + (motion.scale - 1) * a)
     right.bend(motion)
     articulated = true
-    if (motion.curl) cardWrist(wrist, shoulder, chest.quaternion, motion.curl)
+    const tuck = 1 - step(0, 0.78, a)
+    if (motion.curl) cardWrist(wrist, shoulder, chest.quaternion, motion.curl, hair ? { tuck } : undefined)
     const end = cuff()
-    connect(arms[0], shoulder, end, -1, free ? undefined : handAxis(wrist), guided)
+    connect(arms[0], shoulder, end, -1, free ? undefined : handAxis(wrist), guided, tuck)
     drape()
+    hair?.follow()
   }
   function pose(
     a: Angles,
@@ -450,7 +488,7 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
     const turning = (clamp(Math.abs(bodyYaw) - 30, 0, 75) * Math.sign(bodyYaw)) / 3
     // Let the eyes turn before the shoulder while the fingers are still
     // wrapped around the glass on the table.
-    const y = turning * (1 - 0.8 * lean - 0.6 * drink) * (1 - (toast?.reach ?? toast?.lift ?? 0))
+    const y = turning * (hair ? 0.48 : 1) * (1 - 0.8 * lean - 0.6 * drink) * (1 - (toast?.reach ?? toast?.lift ?? 0))
     const phase = t * (1.4 + 0.061 * m) + m * 1.17 + 0.185 * Math.sin(t * 0.565 + m)
     const relax = (1 - drink) * (1 - smoking) * (1 - (toast?.toastRise ?? 0)) * (1 - stand) * (1 - lean)
     const style = hair && mioMotion(t, feeling, rest, relax, reach, aside, anger)
@@ -537,7 +575,9 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
     const contact = Math.max(smoking, drink)
     let turn = relative + (clamp(relative, -28 + 9 * smoking, 25 - 6 * smoking) - relative) * contact
     let pitch = a.pitch + (clamp(a.pitch, -1, 18 - 4 * drink) - a.pitch) * contact
-    neck.position.z = 0.019 + 0.06 * smoking + (restDepth ? 0.078 : 0.046) * drink
+    // Mio's shorter face needs a little more forward travel to clear
+    // the collar with the little finger, keeping the filter at her lips.
+    neck.position.z = 0.019 + (style ? 0.067 : 0.06) * smoking + (restDepth ? 0.078 : 0.046) * drink
     if (stand && stretch) {
       // Lead the grasp with the eyes. Solve in the bent torso frame so
       // the head doesn't double the tilt or look away during the pass.
@@ -556,7 +596,6 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
       'YXZ'
     )
     throat(0.984, neck)
-    hair?.pose(t, Math.max(reach, aside, drink, smoking, rise))
     expression(
       t,
       clamp((look.yaw - a.yaw) * -0.00051, -0.008, 0.008),
@@ -597,10 +636,11 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
         hand.x += 0.2 * Math.sin(yaw) + 0.094 * aside + 0.0032 * settle * Math.sin(phase * 0.79)
         hand.z += 0.0035 * settle * Math.cos(phase - 0.43)
         hand.y += Math.max(-0.027, 0.113 * Math.sin(pitch)) - 0.032 * aside + 0.042 * lean
+        const tucked = (1 - rise) * (1 - lean)
         if (style && !rest) {
-          hand.y += style.fanLift
-          hand.x -= style.fanIn
-          hand.z += 0.18 * style.fanLift
+          hand.y += style.fanLift + (0.007 - 0.089 * Math.max(0, Math.sin(pitch))) * tucked
+          hand.x += (0.034 - 0.064 * Math.sin(yaw) - 0.035 * aside) * tucked - style.fanIn
+          hand.z += 0.18 * style.fanLift - (restDepth && restDepth > 0.3 ? 0.093 : 0.056) * tucked
         }
         hand.y += 0.22 * lift
         hand.z += 0.266 * forward - 0.051 * (1 - Math.cos(yaw)) + 0.09 * lift
@@ -616,7 +656,21 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
         // Keep the fan elbow in the bench frame while the torso hinges
         // over it. A rotating chest pole can flip past the raised wrist.
         const trainHand = restDepth !== undefined && !rest
-        if (trainHand) {
+        if (trainHand && style) {
+          // Carry the fan clear of the cups on the near bench and let
+          // the cuff stay at the edge when the player looks down.
+          if (restDepth < 0.3) {
+            hand.y -= 0.038 * tucked
+            hand.x += (0.023 - 0.062 * Math.sin(yaw) - 0.018 * aside) * tucked
+            hand.z -= 0.022 * tucked
+          } else {
+            hand.x -= (0.008 + 0.066 * Math.sin(yaw)) * tucked
+            hand.y -= (0.012 + 0.67 * style.fanLift) * tucked
+            hand.z += 0.008 * tucked
+          }
+          const settleToTable = restDepth < 0.3 ? step(0, -0.5, pitch) * tucked : 0
+          hand.y = Math.max(0.833, hand.y) - 0.016 * settleToTable
+        } else if (trainHand) {
           // On alternate diagonals the elbow is outside the edge. Rest
           // the cuff on the lip instead, then lift clear with the torso.
           const cuffRest = restDepth < 0.3 ? (1 - rise) * (1 - lean) : 0
@@ -630,9 +684,10 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
           hand.z = Math.max(shoulder.z + 0.211, hand.z + 0.035 * cuffRest)
         }
         const planted = trainHand
-          ? armElbow(shoulder, hand, 1, benchFrame, fan.position, 0, 0, true)
+          ? armElbow(shoulder, hand, 1, benchFrame, fan.position, 0, 0, true, 0,
+            hair ? { tuck: tucked } : undefined)
           : undefined
-        const elbow = connect(arm, shoulder, hand, side, rest ? undefined : fan.position, planted)
+        const elbow = connect(arm, shoulder, hand, side, rest ? undefined : fan.position, planted, rest ? 0 : tucked)
         if (!rest) {
           const forearm = hand.clone().sub(elbow).normalize()
           const aim = fan.position.clone().normalize()
@@ -649,12 +704,16 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
           hand.x = -0.335 + (sweep * 0.18 + 0.026) * move
           hand.z += (restDepth - 0.218) * (1 - move)
         }
+        if (style && !rest) {
+          hand.x += ((restDepth ? 0.335 : 0.302) - 0.246) * (1 - move)
+          hand.z += (mioPalmDepth(restDepth) - (restDepth ?? 0.218)) * (1 - move)
+        }
         arm.wrist.rotation.set(move * 0.18, Math.PI + (rest && hair ? 0.41 : restDepth ? 0.23 - 0.04 * move : 0.19), 0)
         arm.wrist.scale.setScalar(1)
         if (!rest) hand.y = 0.758 + move * 0.12
         if (articulated) right.bend()
         articulated = false
-        connect(arm, shoulder, cuff(), side)
+        connect(arm, shoulder, cuff(), side, undefined, undefined, rest ? 0 : 1 - step(0, 0.76, move))
       }
     }
     breathing = breath
@@ -665,6 +724,7 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
     if (rest) arms[1].fitSleeve(arms[1].lower)
     else packet.fitSleeve(arms[1].lower)
     grip.copy(fan.position).add(holdingWrist.position)
+    hair?.pose(t, Math.max(reach, aside, drink, smoking, rise), arms)
   }
   // Applied after the normal pose so the shoulders and the cards in the
   // observer's own hand keep their resting position. +Z is face forward.
@@ -720,6 +780,7 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
       if (j) arm.fitSleeve(arm.lower)
     }
     drape()
+    hair?.follow()
   }
   function lobby(t: number) {
     if (!hair) return pose(neutral, neutral, 0, t, 0, true)
@@ -755,6 +816,7 @@ export function cardGrip(id: ModelId, lite = false) {
 
 export function restingRightArm(id: ModelId, lite: boolean, distance = 0.9, restDepth?: number) {
   const width = people[MODELS.indexOf(id)].shoulder
+  const mio = id === 'M07'
   const root = group('Right arm at table')
   const { wrist, fingers, bend, fitSleeve } = playingHand(people[MODELS.indexOf(id)], lite)
   const sleeve = forearm(id, -1, lite)
@@ -769,7 +831,8 @@ export function restingRightArm(id: ModelId, lite: boolean, distance = 0.9, rest
   function pose(motion?: WristPose, lean = 0, toast?: ToastPose) {
     if (!motion && !active) return
     active = !!motion
-    const a = motion?.reach ?? 0
+    const glass = mio ? mioGlassReach(motion) : undefined
+    const a = glass ?? motion?.reach ?? 0
     wrist.position.copy(home)
     wrist.quaternion.copy(relaxed)
     wrist.scale.setScalar(1)
@@ -783,15 +846,16 @@ export function restingRightArm(id: ModelId, lite: boolean, distance = 0.9, rest
       if (free) guided = guideHand(wrist, shoulder, initial, motion, target, facing, true, id === 'M07')
       else {
         wrist.position.lerp(target, a)
-        wrist.position.y += Math.sin(a * Math.PI) * 0.084
+        wrist.position.y += Math.sin(a * Math.PI) * (glass === undefined ? 0.084 : 0.055)
         wrist.quaternion.slerp(facing, a)
       }
       wrist.scale.setScalar(1 + (motion.scale - 1) * a)
     }
     bend(motion)
     shadow.visible = a < 0.01
-    if (motion?.curl) cardWrist(wrist, shoulder, initial, motion.curl)
-    const cuff = new Vector3(0, 0.038, 0.033)
+    const style = mio ? { tuck: 1 - step(0, 0.78, a) } : undefined
+    if (motion?.curl) cardWrist(wrist, shoulder, initial, motion.curl, style)
+    const cuff = localCuff(mio, a)
       .multiplyScalar(wrist.scale.x)
       .applyQuaternion(wrist.quaternion)
       .add(wrist.position)
@@ -802,13 +866,14 @@ export function restingRightArm(id: ModelId, lite: boolean, distance = 0.9, rest
     }
     // Match the shoulder used by seatedBody, including the lean on pickup.
     // First person looks down -Z, so turn into the same frame as the actor.
-    elbow.copy(guided ?? armElbow(shoulder, cuff, -1, initial, free || !motion ? undefined : handAxis(wrist)))
+    elbow.copy(guided ?? armElbow(shoulder, cuff, -1, initial, free || !motion ? undefined : handAxis(wrist), 0, 0, false, 0, style))
     segment(sleeve, elbow, cuff)
     sleeve.scale.x = sleeve.scale.z = 0.82 * wrist.scale.x
     fitSleeve(sleeve)
   }
   function rest(aspect: number) {
-    if (restDepth) home.set(0.335, 0.758, distance - restDepth)
+    if (mio) home.set(0.246, 0.758, distance - mioPalmDepth(restDepth))
+    else if (restDepth) home.set(0.335, 0.758, distance - restDepth)
     else home.set(clamp(aspect * 0.433, 0.293, 0.342), 0.758, 0.544)
     shadow.position.copy(home).add(new Vector3(0.004, 0.00055, 0))
     shadow.quaternion.copy(relaxed)
@@ -846,8 +911,9 @@ export function seatedBody(id: ModelId, lite: boolean, distance: number, restDep
   segment(left.lower, relaxed, left.wrist.position)
   root.add(left.upper, left.lower, left.wrist, right)
   chest.rotation.x = -0.19
+  const slim = id === 'M07' ? { tuck: 0.78 } : undefined
   function leftElbow(wrist: Vector3, lean: number, toast?: ToastPose) {
-    return armElbow(localShoulder(-p.shoulder, distance, lean, toast), wrist, 1, initial)
+    return armElbow(localShoulder(-p.shoulder, distance, lean, toast), wrist, 1, initial, undefined, 0, 0, false, 0, slim)
   }
   const incline = (toast?: ToastPose) => -0.19 + 0.38 * (toast?.stand ?? 0) + 0.69 * (toast?.contact ?? 0)
   function reach(lean: number, offset: Vector3, toast?: ToastPose) {
@@ -880,7 +946,7 @@ export function seatedBody(id: ModelId, lite: boolean, distance: number, restDep
     const tip = wrist.clone().add(palm)
     const cuff = wrist.clone()
     const aim = palm.clone().normalize()
-    let elbow = armElbow(shoulder, cuff, 1, initial, aim, 0, 0, restDepth > 0.3)
+    let elbow = armElbow(shoulder, cuff, 1, initial, aim, 0, 0, restDepth > 0.3, 0, slim)
     const arm = cuff.clone().sub(elbow).normalize()
     const angle = aim.angleTo(arm)
     if (angle > 0.92) {
@@ -888,7 +954,7 @@ export function seatedBody(id: ModelId, lite: boolean, distance: number, restDep
       const excess = Math.min(0.61, angle - 0.92) * step(0.92, 1.15, angle)
       aim.applyQuaternion(new Quaternion().slerp(swivel, excess / angle))
       cuff.copy(tip).addScaledVector(aim, -palm.length())
-      elbow = armElbow(shoulder, cuff, 1, initial, aim, 0, 0, restDepth > 0.3)
+      elbow = armElbow(shoulder, cuff, 1, initial, aim, 0, 0, restDepth > 0.3, 0, slim)
     }
     return { elbow, cuff }
   }

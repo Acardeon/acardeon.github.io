@@ -92,6 +92,15 @@
   gap: 6px;
   margin: 11px 8px 0 0;
 }
+.yard-credit {
+  width: 100%;
+  text-align: center;
+  font-size: 12px;
+}
+.yard-credit a {
+  color: inherit;
+  text-underline-offset: 2px;
+}
 .yard-portraits button {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

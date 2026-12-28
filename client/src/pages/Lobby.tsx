@@ -23,8 +23,9 @@ export function Lobby({ room, self, settings, summary }: {
   const report = useLive(state => state.report)
   const publicOrigin = useLive(state => state.session?.publicOrigin)
   const [showCopy, setShowCopy] = useState(false)
-  const [editingId, edit] = useState<string | null>(null)
-  const editing = room.members.find(member => member.id === editingId)
+  const [editor, edit] = useState<{ id: string; skinOnly: boolean } | null>(null)
+  const skinOnly = editor?.skinOnly
+  const [botError, setBotError] = useState('')
   const [botName, setBotName] = useState<string>()
   const [botModel, setBotModel] = useState<ModelId>()
   const [config, configure] = useState<BotConfig>(DEFAULT_BOT)
@@ -39,6 +40,13 @@ export function Lobby({ room, self, settings, summary }: {
     if (poker || simple) return bot
     return { ...bot, style: bot.style === 'gto' ? 'calc' : bot.style === 'bluff' ? 'risk' : bot.style }
   }
+  function openBot(member: RoomMember, skinOnly = false) {
+    configure(currentConfig(member))
+    setBotName(undefined)
+    setBotModel(undefined)
+    setBotError('')
+    edit({ id: member.id, skinOnly })
+  }
   const [busy, setBusy] = useState(false)
   const players = room.members.filter(member => member.seat === 'player')
   const watchers = room.members.filter(member => member.seat === 'spectator')
@@ -46,6 +54,11 @@ export function Lobby({ room, self, settings, summary }: {
   const host = room.hostId === self
   const finished = (room.game ?? room.poker ?? room.frontier ?? room.club)?.phase === 'FINISHED'
   const seating = !finished && (room.settings.mode ?? 'durak') === 'durak'
+  const models = seating ? assignModels(players) : []
+  const botIndex = host && !finished ? players.findIndex(member => member.bot && member.id === editor?.id) : -1
+  const editing = players[botIndex]
+  const occupied = models.filter((_, i) => i !== botIndex)
+  const validSkin = botModel && !occupied.includes(botModel)
   const train = room.location === 'train'
   const places = seating ? yardChairs(players) : []
   const slots = seating ? yardSlots(players, train) : []
@@ -77,7 +90,8 @@ export function Lobby({ room, self, settings, summary }: {
         <SeatArea players={players} host={host && seating} report={report}>
           <AnimatePresence initial={false} mode="popLayout">
             {shown.map(chair => {
-              const member = players[seating ? places.indexOf(chair) : chair]
+              const playerIndex = seating ? places.indexOf(chair) : chair
+              const member = players[playerIndex]
               const number = slots.indexOf(chair) + 1
               if (!member) return <motion.div layout className="lobby-seat empty" key={'empty-' + chair} data-chair={seating ? chair : undefined}>
                 <span className="seat-placeholder"><UserPlus size={18} /></span><span>Свободное место{seating && ' №' + number}</span>
@@ -98,8 +112,14 @@ export function Lobby({ room, self, settings, summary }: {
                   </small>
                 </div>
                 {host && member.id !== self && !finished && <div className="seat-commands">
+                  {member.bot && seating && <button type="button" className="bot-skin" aria-haspopup="dialog"
+                    aria-label={`Скин бота ${member.name}`} title={`Сменить скин · ${MODEL_NAMES[models[playerIndex]]}`}
+                    onClick={() => openBot(member, true)}>
+                    <img width="34" height="30" src={import.meta.env.BASE_URL + 'yard/' + models[playerIndex] + '.webp'} alt="" />
+                    Скин
+                  </button>}
                   {member.bot && <button className="icon-button" title="Настроить бота" aria-label={`Настроить ${member.name}`}
-                    onClick={() => { configure(currentConfig(member)); setBotName(undefined); setBotModel(undefined); edit(member.id) }}><Settings2 size={17} /></button>}
+                    onClick={() => openBot(member)}><Settings2 size={17} /></button>}
                   {!member.bot && <button className="icon-button" title="Передать права" aria-label={`Передать права игроку ${member.name}`}
                     disabled={!member.online} onClick={() => {
                       if (window.confirm(`Передать права игроку «${member.name}»?`)) void request('player:transfer', { playerId: member.id })
@@ -182,29 +202,35 @@ export function Lobby({ room, self, settings, summary }: {
       </div>
       {room.settings.chat && <div className="lobby-chat"><Chat messages={room.chat} /></div>}
     </div>
-    {editing && <Modal title={'Настроить ' + editing.name} onClose={() => edit(null)}>
+    {editing && <Modal title={(skinOnly ? 'Скин бота ' : 'Настроить ') + editing.name} onClose={() => edit(null)}>
       <form className="dialog-form" onSubmit={async event => {
         event.preventDefault()
+        if (busy || (skinOnly && !validSkin)) return
         setBusy(true)
-        const reply = await request('room:bot', { playerId: editing.id, config, name: botName?.trim(), model: botModel })
+        const reply = await request('room:bot', {
+          playerId: editing.id, config: skinOnly ? currentConfig(editing) : config,
+          name: botName?.trim(), model: botModel,
+        }, false)
         setBusy(false)
         if (reply.ok) edit(null)
+        else setBotError(reply.message)
       }}>
-        <label className="field"><span>Имя бота</span>
+        {!skinOnly && <label className="field"><span>Имя бота</span>
           <input required minLength={2} maxLength={24}
             value={botName ?? (botModel && botModel !== editing.model && !editing.customBotName ? MODEL_NAMES[botModel] : editing.name)}
             onChange={event => setBotName(event.target.value)} />
-        </label>
+        </label>}
         {seating && <div className="field">
-          <span>Персонаж бота в 3D</span>
-          <Portraits id={botModel ?? editing.model} select={setBotModel} disabled={busy}
-            occupied={assignModels(players).filter((_, i) => players[i].id !== editing.id)} />
+          <span>{skinOnly ? 'Выберите персонажа для 3D-стола' : 'Персонаж бота в 3D'}</span>
+          <Portraits id={botModel ?? models[botIndex]} select={model => { setBotModel(model); setBotError('') }}
+            disabled={busy} occupied={occupied} />
+          {skinOnly && <small className="muted">Серые портреты уже заняты.</small>}
         </div>}
-        <label className="field"><span>Сложность</span><select value={config.level}
+        {!skinOnly && <label className="field"><span>Сложность</span><select value={config.level}
           onChange={event => configure({ ...config, level: event.target.value as BotConfig['level'] })}>
           {BOT_LEVELS.map(level => <option value={level} key={level}>{LEVEL_LABEL[level]}</option>)}
-        </select></label>
-        {!simple && <><label className="field"><span>Характер</span><select value={config.style}
+        </select></label>}
+        {!skinOnly && !simple && <><label className="field"><span>Характер</span><select value={config.style}
           onChange={event => configure({ ...config, style: event.target.value as BotConfig['style'] })}>
           {Object.entries(labels).map(([style, label]) => <option value={style} key={style}>{label}</option>)}
         </select></label>
@@ -218,7 +244,8 @@ export function Lobby({ room, self, settings, summary }: {
           timid: poker ? 'Часто сбрасывает карты под давлением, редко повышает.' : 'Осторожно подкидывает и иногда берёт карты, чтобы сохранить козырь.',
           risk: poker ? 'Делает крупные ставки и чаще идёт олл-ин.' : 'Охотно подкидывает козыри и атакует парами.',
         }[config.style]}</p></>}
-        <button className="button primary" disabled={busy}>Сохранить</button>
+        {botError && <p role="alert">{botError}</p>}
+        <button className="button primary" disabled={busy || (skinOnly && (!validSkin || botModel === models[botIndex]))}>Сохранить</button>
       </form>
     </Modal>}
   </main>

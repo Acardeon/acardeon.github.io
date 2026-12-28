@@ -20,8 +20,19 @@
 .seat-info strong { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .seat-info strong svg { margin-left: 5px; color: var(--gold); }
 .seat-info small { font-size: 12px; }
-.seat-commands { display: flex; flex-wrap: wrap; justify-content: end; }
+.seat-commands { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; }
 .seat-commands .icon-button { min-width: 29px; min-height: 32px; }
+.bot-skin {
+  display: grid; justify-items: center; gap: 1px; min-width: 45px; min-height: 48px;
+  padding: 2px 3px 3px; margin-right: 4px; background: #e7bf810a; color: var(--gold);
+  border: 1px solid #e7bf814a; border-radius: 10px; font-size: 11px; font-weight: 600; line-height: 1.15;
+}
+.bot-skin img { display: block; border-radius: 6px; object-fit: cover; object-position: 50% 20%; }
+.bot-skin:hover { background: #e7bf811a; border-color: var(--gold); }
+.lobby-seats:has(.bot-skin) { container: bot-list / inline-size; }
+@container bot-list (max-width: 585px) {
+  .seat-grid { grid-template-columns: minmax(0, 1fr); }
+}
 .spectators { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; margin: 6px 0 14px; }
 .lobby-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .lobby-note { font-size: 13px; margin-top: 10px; }
