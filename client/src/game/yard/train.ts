@@ -337,7 +337,6 @@ function interior(scene: T.Scene, glow: T.SpriteMaterial, rand: () => number) {
   scene.add(blocks.mesh('Sleeper compartment'))
   windowFrame(scene, rand)
   tabletop(scene, rand)
-  supper(scene)
   instruments(scene)
   return door
 }
@@ -729,6 +728,7 @@ export function buildCompartment(lite: boolean) {
     depthWrite: false,
   })
   const door = interior(scene, glow, random(62049))
+  supper(scene, lite)
   const passage = new T.Group()
   passage.name = 'Corridor'
   passage.visible = false

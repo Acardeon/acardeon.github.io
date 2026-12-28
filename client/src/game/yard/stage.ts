@@ -20,6 +20,7 @@ import { compartmentSeats, seatPlan } from './seats.js'
 import { tabletop } from './hit.js'
 import { teaService } from './attendant.js'
 import { trainLiquids } from './liquid.js'
+import { food } from './food.js'
 import { drinks, shakeFactor } from './drinks.js'
 import { buildCompartment } from './train.js'
 import { buildYard } from './world.js'
@@ -74,6 +75,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     return seat
   })
   const bar = compartment ? drinks(scene, lite, props) : null
+  const meal = compartment && state.game ? food(scene, lite, props) : null
   const trainAudio = train && state.game ? railCues(trainSound) : null
   if (train) preloadTrain()
   const service = compartment && state.game ? teaService(scene, compartment.openDoor, lite, props) : null
@@ -284,6 +286,16 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       camera.lookAt(focus)
       camera.quaternion.slerp(facing,1 - .86 * amount)
     }
+    const helping = meal?.wrists.get(myIndex)
+    const plate = meal?.focus.get(myIndex)
+    if (helping && plate && !spectator) {
+      const stand = helping.stand ?? 0
+      const facing = camera.quaternion.clone()
+      camera.position.y += .186 * stand
+      camera.position.z -= Math.sign(origin.z) * .142 * stand
+      camera.lookAt(plate)
+      camera.quaternion.slerp(facing, 1 - .68 * helping.reach)
+    }
     if (local.shot?.toastRise) {
       const { toastRise, contact } = local.shot
       const facing = camera.quaternion.clone()
@@ -408,6 +420,8 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     if (bar) {
       const trainState = readTrain()
       const clink = bar.frame(players, readGesture, roomTime, enabled, trainState?.bottle)
+      meal?.frame(players, readGesture, roomTime, enabled, trainState, myIndex, camera, i =>
+        actors[i]?.actor.head.getObjectByName('Lips')?.getWorldPosition(new Vector3()))
       if (clink && clink !== lastClink && roomTime >= clink + 490) {
         if (roomTime - clink < 730) sound('clink', !!useLive.getState().room?.settings.sound)
         lastClink = clink
@@ -460,7 +474,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       const { yaw, pitch, roll } = look.facing
       const angle = yaw + ',' + pitch + ',' + roll
       const view = angle + (local.kind ?? '') + shot + focusVisit
-      const changed = prevLook !== view || dirty || !!local.kind || !!focusVisit || factor > 1
+      const changed = prevLook !== view || dirty || !!local.kind || !!meal?.wrists.size || !!focusVisit || factor > 1
       prevLook = view
       if (canvas.dataset.gesture !== (local.kind ?? '')) canvas.dataset.gesture = local.kind ?? ''
       if (changed) {
@@ -489,9 +503,10 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
           const event = readGesture(id)
           const move = cards.throws.get(id)?.[0]
           const tossing = move && now >= move.start && now < move.start + move.duration
-          const f = actionFrame(event, roomTime, enabled && (!tossing || !!event?.vodka), train)
+          const f = actionFrame(event, roomTime, enabled && (!tossing || !!event?.vodka || !!event?.food), train)
           const help = bar?.wrists.get(i) ?? service?.wrists.get(i)
-          const hold = !f.kind || f.shot ? help : undefined
+          const servingFood = meal?.wrists.get(i)
+          const hold = servingFood ?? (!f.kind || f.shot ? help : undefined)
           cupSound(id, f, event?.started)
           const tilt = gestureLook(head, f)
           const present = actor === opener ? focus : 0
@@ -505,21 +520,22 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
             gaze,
             shoulder * (1 - focus) * (f.kind === 'tea' ? 1-f.drink : 1),
             t,
-            f.kind ? 0 : reach,
+            hold || f.kind ? 0 : reach,
             game.players[i].out && !cards.throws.has(id),
             sweep,
             f.lean,
             f.show,
             f.smokeLift,
-            f.drink,
+            f.drink + 0.94 * f.bite + 0.23 * f.chew,
             f.anger,
             hold?.stand ?? f.shot?.rise ?? 0,
             hold?.position,
             f.shot,
-            hold?.reach
+            servingFood ? servingFood.reach * Math.min(1, (servingFood.stand ?? 0) * 2) : hold?.reach
           )
           const wrist = props[i].pose(event, f, roomTime / 1000, enabled, actor.head, remote ? head : undefined)
-          if (!tossing && (wrist || hold)) actor.play((wrist ?? hold)!)
+          if (servingFood) actor.play(servingFood)
+          else if (!tossing && (wrist || hold)) actor.play((wrist ?? hold)!)
           if (label.dataset.gesture !== (f.kind ?? '')) label.dataset.gesture = f.kind ?? ''
           grip.copy(actor.grip).applyQuaternion(actor.root.quaternion).add(actor.root.position)
           if (changed || f.shot) projectName(label, actor.root, f.shot?.toastRise)
@@ -538,14 +554,15 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       cards.group.visible = !closing
       if (!closing) {
         cards.fan?.shift(Math.max(local.show, focusVisit * 2.45))
-        const motion = cards.render(now, game, changed || seated, proof, seated || (spectator && state.animate))
-        const help = bar?.wrists.get(myIndex) ?? service?.wrists.get(myIndex)
+        const motion = cards.render(now, game, changed || seated, proof, seated || (spectator && state.animate), meal?.wrists)
+        const servingFood = meal?.wrists.get(myIndex)
+        const help = servingFood ?? bar?.wrists.get(myIndex) ?? service?.wrists.get(myIndex)
         const stance = help?.stand ?
           { toastRise: 0, contact: 0, lift: 0, ...local.shot, stand: help.stand } : local.shot
         if (right) {
           const seat = props[myIndex]
           const pose = seat.pose(personal, local, roomTime / 1000, enabled, undefined, look.facing, camera)
-          right.pose(motion ?? seat.world(pose ?? help), local.lean, stance)
+          right.pose(servingFood ? seat.world(servingFood) : motion ?? seat.world(pose ?? help), local.lean, stance)
         }
         let elbow: Vector3 | undefined
         if (left && body && cards.fan) {
@@ -634,7 +651,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       if (!look || !state.game || spectator || !state.connected || ending) return
       if (!state.animate)
         return useLive.getState().report('Чтобы увидеть жесты, включите «Анимации» в настройках игры.')
-      if (local.kind || cards?.playing()) return useLive.getState().report('Правая рука пока занята.')
+      if (local.kind || meal?.wrists.has(myIndex) || cards?.playing()) return useLive.getState().report('Правая рука пока занята.')
       const { yaw, pitch } = look.facing
       sendGesture({ gameId: state.game.id, kind, yaw, pitch })
     },

@@ -6,6 +6,7 @@ import { cardKit } from './stock.js'
 import { cardGrip } from './men.js'
 import { clamp, rad } from './mesh.js'
 import { aspect, thickness, projectFace, edgeMaterial, edgePlane } from './paper.js'
+import { projectedFace } from './hit.js'
 
 const pickupDepth = 0.189
 // Coordinates in pixels from the top left. Even a very dense fan should
@@ -26,7 +27,12 @@ export function fanDimensions(total: number, width: number, height: number, scal
   const portrait = width / height < 1.08
   const factor = away ? 0.5 : 1
   const margin = portrait ? Math.min(54, width * .14) : Math.min(216, width * .18, height * .32)
-  const room = (width - 2 * margin) * factor
+  // Keep the side action's space even before a vote opens. A new button
+  // must not move any of the cards under a finger that's already down.
+  const actionWidth = Math.round(portrait ? clamp(width * .218, 72, 136) : clamp(width * .14, 94, 148))
+  const gap = Math.round(clamp(width * .018, 7, 14))
+  const reserve = away ? margin : Math.max(margin, actionWidth + gap * 2, 96)
+  const room = (width - margin - reserve) * factor
   const normal = Math.min(
     (portrait ? Math.min(width * .226, height * .135) : height * .161) * scale,
     height * (portrait ? .15 : .17)
@@ -35,7 +41,8 @@ export function fanDimensions(total: number, width: number, height: number, scal
   const pixels = Math.min(normal, Math.max(normal * (portrait ? .56 : .66), room / (1.54 + run)))
   const span = Math.min(pixels * run, Math.max(0, room - pixels * 1.54))
   const slack = Math.max(0, (width - span - pixels * 1.54) / 2 - margin * .8)
-  return { pixels, span, slack, factor, portrait }
+  const rightLimit = (width - span - pixels * 1.54) / 2 - reserve
+  return { pixels, span, slack, factor, portrait, actionWidth, gap, rightLimit }
 }
 export interface HandPose {
   position: Vector3
@@ -83,6 +90,7 @@ export function firstPersonHand(
   root.add(preview)
   let aside = 0
   const anchor = new Vector3()
+  let actionLeft = 0
   let frozen = false
   const sheets = new Map<string, ReturnType<typeof make>>()
   let cards: ReturnType<typeof make>[] = []
@@ -112,7 +120,7 @@ export function firstPersonHand(
   function layout(dt: number, animated: boolean) {
     const total = cards.length
     const { width, height } = rect
-    const { pixels, span, slack, factor, portrait } = fanDimensions(total, width, height, scale, away)
+    const { pixels, span, slack, factor, portrait, actionWidth, gap, rightLimit } = fanDimensions(total, width, height, scale, away)
     const small = width < 620 || height < 550
     const size = (pixels * unit(depth)) / height
     const long = total > 12
@@ -137,7 +145,7 @@ export function firstPersonHand(
     main.toggleAttribute('data-wide-hand', !away && span + pixels * 1.54 > width * 0.47)
     const x = away ? 0 : portrait ? -0.026 - 0.06 * down : -0.085 - 0.16 * down
     anchor.set(
-      Math.max(-slack / height, x - shift * (portrait ? 0.062 : 0.14)) * unit(depth) + 0.00036 * drift,
+      Math.max(-slack / height, Math.min(rightLimit / height, x - shift * (portrait ? 0.062 : 0.14))) * unit(depth) + 0.00036 * drift,
       -(offset + shift * 0.105) * unit(depth) + 0.00055 * sway,
       -depth
     )
@@ -161,6 +169,7 @@ export function firstPersonHand(
     posed.clear()
     dirty = false
     const parent = away ? mini : root
+    let right = rect.left
     for (const [i, sheet] of cards.entries()) {
       const { node, mesh, material } = sheet
       if (mesh.parent !== parent) parent.add(mesh)
@@ -203,6 +212,7 @@ export function firstPersonHand(
         const rest = point(dx, dy, i * spacing - top)
         projectFace(node, rect, camera, rest, rotation, size, true, sheetDepth)
       } else projectFace(node, rect, camera, pos, rotation, w, true, sheetDepth)
+      for (const corner of projectedFace.get(node) ?? []) right = Math.max(right, corner.x)
       mesh.position.copy(pos)
       mesh.quaternion.copy(rotation)
       mesh.scale.set(w, w, w * sheetDepth)
@@ -212,6 +222,13 @@ export function firstPersonHand(
       const dim = node.classList.contains('hand-card--dim')
       material.color.setScalar(chosen || focus ? 1.07 : dim ? 0.84 : 1)
     }
+    // Reuse the printed corners, avoiding any layout reads. Absorb the
+    // hand's idle sway so the button stays still under the pointer.
+    const left = Math.min(width - gap - actionWidth, Math.ceil(right - rect.left) + gap)
+    if (Math.abs(left - actionLeft) > 3) actionLeft = left
+    main.style.setProperty('--decision-left', actionLeft + 'px')
+    main.style.setProperty('--decision-width', actionWidth + 'px')
+    main.style.setProperty('--decision-level', Math.round(height * (0.5 - offset)) + 'px')
   }
   function frame(now: number, animated: boolean, proof?: CardId) {
     const dt = clamp(now - lastTime, 0, 100)
@@ -229,6 +246,12 @@ export function firstPersonHand(
     if (!frozen) grip.visible = !away && !!cards.length
     if (!cards.length) {
       main.removeAttribute('data-wide-hand')
+      if (actionLeft) {
+        actionLeft = 0
+        main.style.removeProperty('--decision-left')
+        main.style.removeProperty('--decision-width')
+        main.style.removeProperty('--decision-level')
+      }
       if (!frozen) posed.clear()
       return
     }

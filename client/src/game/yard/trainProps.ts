@@ -2,6 +2,7 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { random } from './mesh.js'
+import { FOOD_PORTIONS, SAUSAGE_SLICES, type FoodKind } from '../../../../shared/food.js'
 
 const pi = Math.PI
 // All the coloured parts of a rigid prop share a single draw call.
@@ -26,6 +27,10 @@ class Model {
   ring(x: number, y: number, z: number, r: number, thickness: number, color: number) {
     this.add(new T.TorusGeometry(r, thickness, 5, 24).rotateX(pi / 2), color, x, y, z)
   }
+  combine(body: T.BufferGeometry) {
+    body.deleteAttribute('uv')
+    return mergeGeometries([body,...this.parts])
+  }
   mesh(name: string) {
     const m = new T.Mesh(mergeGeometries(this.parts), new T.MeshPhongMaterial({
       vertexColors: true, specular: 0x383430, shininess: 28,
@@ -40,79 +45,180 @@ function cutout(coords: number[][], thickness: number) {
   return new T.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false })
 }
 
-export function supper(scene: T.Scene) {
-  const fish = new Model()
-  const dish = new T.LatheGeometry(
-    [[0, 0], [.071, 0], [.096, .012], [.109, .021], [.11, .024], [.103, .024], [.079, .013], [.066, .01], [0, .01]]
-      .map(([r, y]) => new T.Vector2(r, y)), 40
-  )
-  fish.add(dish.scale(1, 1, 1.65), 0xedece2)
-  for (const [r, y] of [[.096, .0215], [.106, .024]]) {
-    fish.add(new T.TorusGeometry(r, .0017, 5, 36).rotateX(pi / 2).scale(1, 1, 1.65), 0x33578d, 0, y, 0)
-  }
-  // Silver belly, blue back and forked tail of the whole herring.
-  const profile = [[0, -.147], [.017, -.131], [.033, -.09], [.037, -.043], [.029, .012], [.01, .098], [0, .113]]
-    .map(([r, y]) => new T.Vector2(r, y))
-  for (const [start, extent, tint] of [[0, 2 * pi, 0xbfc6bf], [pi, pi, 0x4c6a78], [pi, .65, 0x78919c]]) {
-    fish.add(new T.LatheGeometry(profile, 18, start, extent).rotateX(pi / 2).scale(1, .61, 1), tint, 0, .035 + start * .0004, 0)
-  }
-  fish.add(cutout([[-.011, .083], [-.038, .146], [0, .126], [.032, .147], [.01, .084]], .005)
-    .rotateX(pi / 2), 0x617887, 0, .036)
-  fish.add(cutout([[-.03, -.041], [-.052, .017], [-.023, .008]], .005).rotateX(pi / 2), 0x617887, 0, .037)
-  fish.add(cutout([[.008, -.068], [.013, -.027], [.028, -.036]], .003).rotateX(pi / 2), 0x768586, 0, .056)
-  fish.oval(-.004, .05, -.111, .009, .004, .009, 0xe9d694)
-  fish.oval(-.004, .053, -.111, .005, .002, .005, 0x18202d)
-  for (let i = 0; i < 10; i++) {
-    fish.add(new T.BoxGeometry(.012, .0013, .001).rotateY(-.51), 0x99aeb0, -.013, .058 - (i - 3) ** 2 * .0003, -.071 + .013 * i)
-  }
-  for (const [x, z] of [[.053, -.067], [.046, .003], [-.049, .052], [.038, .078]]) {
-    for (const r of [.018, .024]) fish.ring(x, .024, z, r, .0028, 0xffefcf)
-  }
-  const plate = fish.mesh('Salted herring and onion on porcelain')
-  plate.position.set(-.921, .758, -.271)
-  plate.rotation.y = .142
-  scene.add(plate)
+const silver = 0xb9c9d1
+export const knifeTip = .229
 
-  const board = new Model()
-  board.add(new RoundedBoxGeometry(.289, .016, .368, 2, .008), 0xb9804e, 0, .008)
-  for (let i = -3; i <= 3; i++) board.box(i * .037, .0161, 0, .0017, .0003, .349, 0x93603c)
-  const rand = random(27148)
-  // The cut faces share the same type of fat marbling as the remaining stick.
-  const casing = 0x701f1c, flesh = 0xc65349
-  board.add(new T.CylinderGeometry(.036, .036, .19, 24).rotateX(pi / 2), casing, -.05, .052, -.044)
-  board.oval(-.05, .052, -.139, .036, .036, .022, casing)
-  board.oval(-.05, .052, -.163, .01, .01, .012, 0x923c28)
-  board.add(new T.TorusGeometry(.01, .002, 5, 18), 0xeac098, -.05, .052, -.16)
-  for (let i = -1; i < 5; i++) {
-    const angle = i === -1 ? pi / 2 : -.08
-    const origin = i === -1 ? new T.Vector3(-.05, .052, .051) : new T.Vector3(.021 - .025 * i, .025 + i * .006, .128 - i * .006)
-    const disk = (r: number, h: number, x: number, y: number, z: number, color: number) => {
-      const p = new T.Vector3(x, y, z).applyAxisAngle(new T.Vector3(1, 0, 0), angle).add(origin)
-      board.add(new T.CylinderGeometry(r, r, h, r > .01 ? 24 : 5).rotateX(angle), color, p.x, p.y, p.z)
-    }
-    if (i !== -1) disk(.036, .006, 0, -.003, 0, casing)
-    disk(.034, .0008, 0, 0, 0, flesh)
-    for (let j = 0; j < 17; j++) {
-      const a = rand() * 2 * pi, r = Math.sqrt(rand()) * .03
-      disk(.0013 + rand() * .0024, .0006, Math.sin(a) * r, .0006, Math.cos(a) * r, 0xffc7a6)
-    }
+// The origin bisects the walnut handle. Its positive Y points along the
+// steel. The two halves of the handle are separate grips during a pass.
+function tableKnife(kind: FoodKind) {
+  const b = new Model()
+  const edge = [[-.008, .089], [-.008, .193], [0, knifeTip], [.018, .211], [.035, .182], [.04, .142], [.04, .089]]
+  b.add(cutout(edge, .0032), 0x9baeb9, 0, 0, -.0016)
+  for (const sign of [-1, 1]) {
+    const z = sign < 0 ? -.0022 : .0017
+    b.add(cutout([[.04, .089],[.04, .142],[.035,.182],[.018,.211],[0,knifeTip],
+      [.012,.208],[.027,.179],[.032,.142],[.032,.089]], .0005), 0xf0f6f7, 0, 0, z)
+    b.add(cutout([[-.008,.089],[-.008,.193],[0,knifeTip],[-.003,.189],[-.003,.089]], .0005), 0xdae4e9, 0, 0, z)
+    b.box(.009,.136,sign * .0018,.001,.056,.0008,0x768891)
   }
-  // The steel blade and tang lie flat beside the slices.
-  board.add(cutout([[-.019, -.157], [.011, -.124], [.021, -.073], [.021, .036], [-.019, .036]], .003)
-    .rotateX(pi / 2), 0xbcc9cc, .083, .027)
-  board.add(cutout([[.011, -.124], [.021, -.073], [.021, .036], [.015, .036]], .001)
-    .rotateX(pi / 2), 0xf6f7ee, .083, .028)
-  board.add(new RoundedBoxGeometry(.032, .018, .124, 2, .007), 0x512c20, .079, .025, .096)
-  board.box(.079, .025, .036, .037, .018, .013, 0xaf976a)
-  for (const z of [.061, .095, .129]) board.add(new T.CylinderGeometry(.0036, .0036, .004, 10), 0xc89b61, .079, .034, z)
-  const snack = board.mesh('Sausage, slices and knife')
-  snack.position.set(-.922, .758, .268)
-  snack.rotation.y = -.057
-  scene.add(snack)
-  const cap = new T.Mesh(new T.CylinderGeometry(.017, .017, .017, 24), new T.MeshPhongMaterial({ color: 0xcf9838 }))
-  cap.position.set(-1.027, .767, .033)
+  b.add(new RoundedBoxGeometry(.030,.18,.024,3,.009), kind === 'herring' ? 0x3f261c : 0x7d3920)
+  b.box(0,0,0,.0304,.176,.002,0xb7babe)
+  for (const y of [-.083,.084]) b.add(new RoundedBoxGeometry(.033,.014,.026,2,.005), 0xcaa569, 0,y)
+  for (const y of [-.054,0,.054]) b.add(new T.CylinderGeometry(.0036,.0036,.025,12).rotateX(pi/2), 0xf1c381,0,y)
+  const knife = b.mesh(kind + ' knife')
+  knife.material.shininess = 51
+  knife.material.specular.setHex(0x595b5c)
+  return knife
+}
+
+const profile = (u: number) => .046 + .007 * Math.sin(pi * u) - .025 * u ** 2
+
+// Each bite removes a chord with a scalloped edge. The original skin,
+// cross-section, bone and fat keep their dimensions on the remaining piece.
+function portion(kind: FoodKind, i: number, lite: boolean) {
+  const fish = kind === 'herring'
+  const ready = !fish && i < SAUSAGE_SLICES
+  const depth = fish ? .034 : ready ? .011 : .017
+  const radius = fish ? profile((i + .5) / FOOD_PORTIONS.herring) : .036
+  const home = fish ? new T.Vector3(-.975, .799, -.432 + depth * (i + .5))
+    : ready ? new T.Vector3(-.924 - .024 * i, .782 + (SAUSAGE_SLICES - 1 - i) * .0113, .444 - i * .005)
+    : new T.Vector3(-.975, .810, .37 - depth * (i - SAUSAGE_SLICES + .5))
+  const rest = new T.Quaternion()
+  if (ready) rest.setFromAxisAngle(new T.Vector3(1,0,0), -pi / 2)
+  function shape(bite: number) {
+    const stop = [-1, -.34, .29][bite]
+    const arc = Math.acos(stop)
+    const n = lite ? 20 : 32
+    const polygon: number[][] = []
+    for (let j = 0; j <= n; j++) {
+      const t = (2 * j / n - 1) * arc
+      polygon.push([Math.cos(t), Math.sin(t)])
+    }
+    if (bite) for (let j = 1; j < 17; j++) {
+      const t = j / 17
+      polygon.push([stop + Math.sin(pi * t) * (.094 + .035 * Math.cos(t * pi * 10)), Math.sin(arc) * (1 - 2 * t)])
+    }
+    const body = cutout(polygon, depth)
+    const pos = body.attributes.position, normal = body.attributes.normal
+    const colors = new T.BufferAttribute(new Float32Array(pos.count * 3), 3)
+    const rgb = new T.Color(), back = new T.Color(0x355572), belly = new T.Color(0xd6d7c6)
+    for (let j = 0; j < pos.count; j++) {
+      const x = pos.getX(j), y = pos.getY(j), z = pos.getZ(j)
+      const r = fish ? profile((i + z / depth) / FOOD_PORTIONS.herring) : radius
+      const skin = Math.abs(normal.getZ(j)) < .5 && Math.hypot(x, y) > .994
+      if (skin && fish) {
+        rgb.copy(back).lerp(belly, Math.max(0, Math.min(1, x * .91 + .45)))
+        rgb.multiplyScalar(.94 + .12 * Math.cos(x * 23 + y * 14 + i))
+      } else if (skin) rgb.setHex(0x791e1b).multiplyScalar(.92 + .16 * Math.cos(x * 15 - y * 13 + i))
+      else rgb.setHex(fish ? 0xe7b28d : 0xc85b51)
+      pos.setXYZ(j, x * r, y * (fish ? .015 + .25 * r : radius), z - depth * .5)
+      colors.setXYZ(j, rgb.r, rgb.g, rgb.b)
+    }
+    body.computeVertexNormals()
+    body.setAttribute('color', colors)
+    const detail = new Model()
+    const rand = random(931 + 673 * i)
+    for (const side of [-1, 1]) {
+      const z = side * (depth / 2 + .00008)
+      if (fish) {
+        for (let j = -4; j <= 4; j++) {
+          const x = j * .182
+          if (x < stop + .14) continue
+          for (const a of [-1,1]) {
+            detail.add(new T.BoxGeometry(.00094,.013,.00012).rotateZ(a * .54),0xf7d8b7,x*radius,a*.009,z)
+          }
+        }
+        if (stop < 0) detail.oval(0,0,z,.004,.003,.00024,0xffddb9)
+      } else for (let j = 0; j < (lite ? 12 : 20); j++) {
+        const a = rand() * 2 * pi, r = Math.sqrt(rand()) * .0307
+        const x = Math.sin(a) * r, y = Math.cos(a) * r, size = .0013 + rand() * .0024
+        if (x < (stop + .135) * radius) continue
+        detail.add(new T.CircleGeometry(size, 6).scale(1,.71,1).rotateZ(a).rotateY(side < 0 ? pi : 0), 0xffc7a6,x,y,z)
+      }
+    }
+    return detail.combine(body)
+  }
+  const whole = shape(0)
+  const bites = [whole]
+  const mesh = new T.Mesh(whole, new T.MeshPhongMaterial({ vertexColors: true, shininess: fish ? 46 : 20, specular: fish ? 0x636e76 : 0x372124 }))
+  mesh.name = kind + ' portion ' + (i + 1)
+  mesh.position.copy(home)
+  mesh.quaternion.copy(rest)
+  function bitten(stage: number) {
+    mesh.visible = stage < 3
+    if (mesh.visible) mesh.geometry = bites[stage] ??= shape(stage)
+  }
+  // Alternate bite geometries only exist while this portion is held.
+  function reset() {
+    mesh.position.copy(home)
+    mesh.quaternion.copy(rest)
+    mesh.scale.setScalar(1)
+    mesh.geometry = whole
+    for (const part of bites.splice(1)) part.dispose()
+  }
+  return { mesh, radius, depth, home, rest, bitten, reset }
+}
+
+function dish(scene: T.Scene, kind: FoodKind, lite: boolean) {
+  const fish = kind === 'herring', side = fish ? -1 : 1
+  const tray = new Model()
+  if (fish) {
+    const plate = new T.LatheGeometry(
+      [[0,0],[.075,0],[.095,.012],[.107,.023],[.106,.026],[.099,.026],[.079,.014],[.063,.012],[0,.012]]
+        .map(([r,y]) => new T.Vector2(r, y)), 40
+    )
+    tray.add(plate.scale(1,1,1.94), 0xedece2, -.964,.758,-.286)
+    for (const [r,y] of [[.096,.7825],[.104,.784]]) {
+      tray.add(new T.TorusGeometry(r,.0015,5,44).rotateX(pi / 2).scale(1,1,1.94), 0x33578d, -.964,y,-.286)
+    }
+    // Leave the inedible fin behind after the eighth piece.
+    tray.add(cutout([[-.021,-.161],[-.012,-.139],[-.039,-.085],[-.002,-.109],[.041,-.086],[.012,-.139],[.021,-.161]], .005)
+      .rotateX(pi / 2), 0x516f80, -.975, .801)
+    for (let j = -3; j <= 3; j++) {
+      tray.add(new T.BoxGeometry(.001,.001,.043).rotateY(j * .17),silver,-.975 + j*.006,.801,-.131)
+    }
+    for (const [x,z] of [[-.912,-.235],[-.909,-.304],[-.919,-.367],[-1.035,-.253],[-.924,-.17]]) {
+      for (const r of [.014,.019]) tray.ring(x,.781,z,r,.0027,0xffefd0)
+    }
+  } else {
+    tray.add(new RoundedBoxGeometry(.316,.016,.411,3,.008),0xb9804e,-.914,.766,.301)
+    for (let i = -3; i <= 3; i++) tray.box(-.914+i*.04,.7741,.301,.0017,.00025,.397,0x93603c)
+    tray.oval(-.975,.81,.166,.036,.036,.024,0x701f1c)
+    tray.oval(-.975,.81,.137,.011,.011,.012,0x923c28)
+    tray.add(new T.TorusGeometry(.009,.002,5,18),0xeac098,-.975,.81,.14)
+  }
+  const home = new T.Vector3(-.817,.799,side * .373)
+  const rest = new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0), -side * pi/2)
+  // Two small brass rests keep the fingers clear of the board on pickup.
+  for (const offset of [-.075,.075]) {
+    const base = fish ? .758 : .774
+    tray.add(new RoundedBoxGeometry(.049,.787 - base,.013,2,.003),0xaf8247,home.x,(base+.787)/2,home.z+offset)
+  }
+  const plate = tray.mesh(fish ? 'Salted herring and onion on porcelain' : 'Sausage, slices and knife')
+  const knife = tableKnife(kind)
+  knife.position.copy(home)
+  knife.quaternion.copy(rest)
+  const pieces = Array.from({ length: FOOD_PORTIONS[kind] }, (_,i) => portion(kind,i,lite))
+  scene.add(plate, knife, ...pieces.map(p => p.mesh))
+  return { home, rest, knife, pieces, side }
+}
+
+function makeSupper(scene: T.Scene, lite: boolean) {
+  const cap = new T.Mesh(new T.CylinderGeometry(.017,.017,.017,24),new T.MeshPhongMaterial({ color:0xcf9838 }))
+  cap.position.set(-1.027,.767,.033)
   cap.name = 'Bottle cap'
   scene.add(cap)
+  return { herring: dish(scene,'herring',lite), sausage: dish(scene,'sausage',lite) }
+}
+
+const suppers = new WeakMap<T.Scene, ReturnType<typeof makeSupper>>()
+export function supper(scene: T.Scene, lite = false) {
+  let items = suppers.get(scene)
+  if (!items) {
+    items = makeSupper(scene,lite)
+    suppers.set(scene,items)
+  }
+  return items
 }
 
 function guitar() {

@@ -861,7 +861,8 @@ export function face(m: number, lite: boolean) {
   head.add(chin, anchor)
   if (m !== 6) head.scale.setScalar(1.13)
   function pose(t: number, x = 0, y = 0, anger = 0, drink = 0, smoke = 0, mood: Expression = neutralFace) {
-    const purse = Math.max(drink, smoke)
+    const jaw = mood.jaw
+    const purse = Math.max(drink, smoke) * (1 - jaw)
     const smile = mood.smile * (1 - purse) * (1 - anger) * [0.73, 0.79, 0.84, 1, 0.62, 0.68, 0.94][m]
     const dismay = clamp(
       mood.dismay * (1 - purse) * [0.88, 0.8, 0.71, 1, 0.79, 0.85, 0.85][m] + anger * 0.67 + mood.focus * 0.21,
@@ -870,9 +871,10 @@ export function face(m: number, lite: boolean) {
     )
     const surprise = mood.surprise * (1 - purse) * [0.69, 0.67, 0.75, 1, 0.57, 0.76, 0.7][m]
     look.pose(t, x, y, anger, drink, smoke, mood)
-    flex(smile, dismay, surprise)
-    mouthRig.pose(smile, dismay, surprise)
-    lips.scale.set(1 - 0.13 * purse, 1 - 0.28 * purse, 1 + 0.03 * purse)
+    const opening = Math.max(jaw, surprise)
+    flex(smile, dismay, opening)
+    mouthRig.pose(smile, dismay, opening)
+    lips.scale.set(1 - 0.13 * purse, 1 - 0.28 * purse + 0.13 * jaw, 1 + 0.03 * purse)
     lips.position.y = anchor.position.y * 1000 - 0.95 * anger
   }
   return { head, eyes: look.eyes, pose, throat }

@@ -3,7 +3,7 @@ import type { actionFrame } from './gestures.js'
 import { clamp } from './mesh.js'
 import { step } from './throw.js'
 
-export const neutralFace = { smile: 0, dismay: 0, surprise: 0, focus: 0, nod: 0, tilt: 0, inhale: 0 }
+export const neutralFace = { jaw: 0, smile: 0, dismay: 0, surprise: 0, focus: 0, nod: 0, tilt: 0, inhale: 0 }
 export type Expression = typeof neutralFace
 
 type Table = Pick<GameView, 'phase' | 'id' | 'version' | 'attackerId' | 'defenderId' | 'collecting' | 'table'> & {
@@ -119,12 +119,17 @@ export function reactions(id: string, seat: number) {
         e.inhale += 0.4 * show
       } else if (kind === 'toast' && shot) {
         e.smile += (0.75 + 0.23 * shot.contact) * shot.lift * (1 - shot.lips)
+      } else if (kind === 'herring' || kind === 'sausage') {
+        e.focus += 0.44 * show
+        e.nod += 0.21 * gesture.chew - 0.17 * gesture.bite
+        e.smile += 0.3 * gesture.chew + 0.48 * (step(0.7, 0.8, t) - step(0.84, 1, t))
       } else if (kind === 'smoke') e.focus += 0.37 * show
       else if (kind === 'tea' || kind === 'beer')
         e.smile += 0.5 * (step(0.63, 0.77, t) - step(0.81, 1, t)) * (1 - gesture.anger)
     }
     const balance = e.smile - e.dismay
     return {
+      jaw: gesture ? gesture.bite + 0.19 * gesture.chew : 0,
       smile: unit(balance),
       dismay: unit(-balance),
       focus: unit(e.focus) * (1 - unit(e.surprise)),

@@ -279,8 +279,7 @@ const flexed = {
   rest: [2, 10, 18],
   closed: [81, 169, 236],
   handle: [[], [48, 102, 158], [52, 105, 157], [46, 87, 144], [57, 97, 171]],
-  filter: [43, 102, 127],
-  loose: [31, 96, 142],
+  filter: [[], [10, 22, 30], [14, 25, 34], [36, 90, 133], [42, 105, 149]],
   straight: [-3, 0, 5],
 }
 
@@ -293,7 +292,7 @@ function fingerTarget(kind: WristPose['gesture'], i: number) {
     case 'tea':
       return flexed.handle[i]
     case 'smoke':
-      return i <= 2 ? flexed.filter : flexed.loose
+      return flexed.filter[i]
     default:
       return flexed.rest
   }
@@ -321,6 +320,11 @@ const thumbPose = {
     [-0.021, 0.065, -0.018],
     [-0.049, 0.073, -0.024],
     [-0.071, 0.067, -0.039],
+  ],
+  smoke: [
+    [-0.025, 0.054, -0.024],
+    [-0.048, 0.042, -0.042],
+    [-0.061, 0.023, -0.059],
   ],
   bottle: [
     [-0.026, 0.055, -0.012],
@@ -385,11 +389,20 @@ export function playingHand(p: Skin, lite: boolean) {
   const previous = new Vector3()
   const curlAxis = new Vector3(1, 0, 0)
   const fanAxis = new Vector3(0, 1, 0)
+  // Keep the pads astride the 9 mm shaft. Open at the base knuckles,
+  // then let the fingertips converge slightly beyond the contact.
+  const smoking = [
+    [-4.25 + (width - 1) * 35, -1.15, 3.8],
+    [5.39 + (width - 1) * 28, -3.2, -2.4],
+    [3, 3, 3],
+    [5, 5, 5],
+  ]
   const thumb = {
     rest: thumbBones('rest'),
     up: thumbBones('up'),
     folded: thumbBones('folded'),
     handle: thumbBones('handle'),
+    smoke: thumbBones('smoke'),
     bottle: thumbBones('bottle'),
   }
   let restY = 0
@@ -399,7 +412,7 @@ export function playingHand(p: Skin, lite: boolean) {
     const curl = motion?.curl ?? 0
     const gap = motion?.opening ?? 0
     const kind = motion?.gesture
-    const hold = kind === 'beer' ? vesselGrip(motion?.gripRadius ?? 0.033) : undefined
+    const hold = kind === 'beer' || kind === 'knife' ? vesselGrip(motion?.gripRadius ?? 0.033) : undefined
     const turn = kind === 'middle' ? 0 : grip
     hand.rotation.z = 0.78 * curl - (turn * Math.PI) / 2
     hand.position.set(0.022 * Math.sin(hand.rotation.z), 0.022 * (1 - Math.cos(hand.rotation.z)), 0)
@@ -427,7 +440,7 @@ export function playingHand(p: Skin, lite: boolean) {
                 ? thumb.folded
                 : kind === 'tea'
                   ? thumb.handle
-                  : (hold?.thumb ?? thumb.bottle)
+                  : kind === 'smoke' ? thumb.smoke : (hold?.thumb ?? thumb.bottle)
           )[j]
           q.slerpQuaternions(rest.q, goal.q, grip).multiply(roll.setFromAxisAngle(axis, 1.09 - 0.82 * turn))
           point
@@ -438,7 +451,7 @@ export function playingHand(p: Skin, lite: boolean) {
         } else {
           const splay =
             [-5, -1, 3, 8][i - 1] * (1 - grip) +
-            (kind === 'tea' ? [-7, 1, 1, 3][i - 1] : kind === 'smoke' && i === 2 ? 5 : 0) * grip
+            (kind === 'tea' ? [-7, 1, 1, 3][i - 1] : kind === 'smoke' ? smoking[i - 1][j] : 0) * grip
           const flex = flexed.rest[j] + grip * (target[j] - flexed.rest[j])
           q.setFromAxisAngle(curlAxis, -flex * rad).multiply(roll.setFromAxisAngle(fanAxis, -splay * rad))
           q.premultiply(hand.quaternion)

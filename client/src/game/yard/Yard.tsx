@@ -5,7 +5,7 @@ import {
   Cigarette,
   ThumbsUp,
   Beer,
-  Coffee, Wine, Martini,
+  Coffee, Wine, Martini, Fish, Beef,
   TrainFront,
   Box,
   Grid2X2,
@@ -15,6 +15,7 @@ import {
   Sun,
 } from 'lucide-react'
 import { YARD_LOCATIONS, YARD_NAMES as yards, TEA_SIPS, VODKA_SHOTS, MODEL_NAMES, MODELS, RANK_TEXT, RU_RANK_TEXT, type ModelId, type RoomView, type YardAction } from '../../../../shared/game.js'
+import { FOOD_PORTIONS } from '../../../../shared/food.js'
 import { useLive } from '../../stores/live.js'
 import { useSettings, type YardLocation } from '../../stores/settings.js'
 import { readGesture, readTrain, request, subscribeGestures } from '../../services/realtime.js'
@@ -163,6 +164,8 @@ const trainGestures = [
   ...yardGestures,
   { kind: 'vodka', label: 'Выпить водку', icon: Wine },
   { kind: 'toast', label: 'Чокнуться', icon: Martini },
+  { kind: 'herring', label: 'Съесть селёдку', icon: Fish },
+  { kind: 'sausage', label: 'Съесть колбаску', icon: Beef },
 ] as const
 
 // The server opens the invitation only after the host has finished pouring
@@ -204,6 +207,7 @@ function GestureMenu({ self, train, perform, onOpen }: { self: string; train: bo
   function disabled(kind: YardAction) {
     if (kind === 'beer') return empty
     if (kind === 'vodka') return dry
+    if (kind === 'herring' || kind === 'sausage') return state?.food?.[kind] === 0
     if (kind === 'toast') return dry || (!!state?.toastHost && (joined || !seconds))
     return false
   }
@@ -296,6 +300,7 @@ function GestureMenu({ self, train, perform, onOpen }: { self: string; train: bo
                   <kbd>{i + 1}</kbd>
                   <span>
                     {text}
+                    {(kind === 'herring' || kind === 'sausage') && ` · ${state?.food?.[kind] ?? FOOD_PORTIONS[kind]}`}
                     {tea && !empty && ` · ${TEA_SIPS - sips}/${TEA_SIPS}`}
                     {kind === 'toast' && seconds > 0 && ` · ${seconds} с`}
                   </span>

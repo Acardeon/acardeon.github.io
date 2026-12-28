@@ -1304,32 +1304,31 @@
 }
 .app-shell:not(.app-shell--still) .yard-gesture-list { animation: yard-open .16s ease-out; }
 @keyframes yard-open { from { opacity: 0; transform: scale(.64); } }
-/* Six gestures at 18° intervals, with the longer labels inside the arc. */
-.yard-gestures .train-menu { --radius: clamp(230px, 30dvh, 256px); }
-.yard-gestures .train-menu button:nth-child(2) { bottom: calc(var(--radius) * .9511); right: calc(var(--radius) * .309); }
-.yard-gestures .train-menu button:nth-child(3) { bottom: calc(var(--radius) * .809); right: calc(var(--radius) * .5878); }
-.yard-gestures .train-menu button:nth-child(4) { bottom: calc(var(--radius) * .5878); right: calc(var(--radius) * .809); }
-.yard-gestures .train-menu button:nth-child(5) { bottom: calc(var(--radius) * .309); right: calc(var(--radius) * .9511); }
-.yard-gestures .train-menu button:nth-child(6) { right: var(--radius); }
-.train-menu button:nth-child(-n+2) span { left: 50%; translate: -50% 0; }
-.yard-gestures .train-menu button:nth-child(3) span {
-  top: calc(100% + 2px);
-  right: auto;
-  left: 6px;
+/* Eight equidistant points on a quarter circle. The labels near the
+   top of the arc sit above it, the longer ones fit on the inside. */
+.yard-gestures .train-menu { --radius: clamp(316px, 36dvh, 342px); }
+.yard-gestures .train-menu button:nth-child(2) { bottom: calc(var(--radius) * .97493); right: calc(var(--radius) * .22252); }
+.yard-gestures .train-menu button:nth-child(3) { bottom: calc(var(--radius) * .90097); right: calc(var(--radius) * .43388); }
+.yard-gestures .train-menu button:nth-child(4) { bottom: calc(var(--radius) * .78183); right: calc(var(--radius) * .62349); }
+.yard-gestures .train-menu button:nth-child(5) { bottom: calc(var(--radius) * .62349); right: calc(var(--radius) * .78183); }
+.yard-gestures .train-menu button:nth-child(6) { bottom: calc(var(--radius) * .43388); right: calc(var(--radius) * .90097); }
+.yard-gestures .train-menu button:nth-child(7) { bottom: calc(var(--radius) * .22252); right: calc(var(--radius) * .97493); }
+.yard-gestures .train-menu button:nth-child(8) { right: var(--radius); }
+.yard-gestures .train-menu button:nth-child(-n+3) span {
+  top: auto;
+  bottom: calc(100% + 6px);
+  right: 0;
   translate: none;
 }
 .train-menu button:nth-child(n+4) span { top: 50%; left: calc(100% + 6px); translate: 0 -50%; }
-.train-menu button:nth-child(4) span { top: calc(50% + 15px); }
 .train-menu small {
   position: absolute;
-  right: calc(var(--radius) * .5878 + var(--dial) + 10px);
-  bottom: var(--radius);
+  right: 0;
+  bottom: calc(var(--radius) * .46);
   display: grid;
-  align-content: center;
   gap: 2px;
   width: max-content;
-  min-height: var(--dial);
-  padding: 4px 10px;
+  padding: 5px 8px;
   border: 1px solid #fbd99485;
   border-radius: 12px;
   color: #fff4d8;
@@ -1339,11 +1338,13 @@
 }
 .train-menu small b { color: var(--gold); }
 @media (max-width: 940px), (max-height: 550px) {
-  .yard-gestures .train-menu { --radius: clamp(210px, 60vw, 230px); }
+  .yard-gestures .train-menu { --radius: min(278px, 100vw - 57px, 100dvh - 85px); }
   .train-menu small, .train-menu button span { font-size: 11px; padding: 3px 5px; }
 }
-@media (max-height: 340px) {
-  .yard-gestures .train-menu { --radius: 196px; }
+@media (max-height: 354px), (max-width: 326px) {
+  .yard-gestures .train-menu { --dial: 36px; }
+  .train-menu small { font-size: 10px; }
+  .yard-gestures .train-menu button:nth-child(3) span { right: 12px; }
 }
 
 .yard :is(.toast-invite, .toast-waiting) {
@@ -1364,14 +1365,15 @@
   min-height: clamp(52px, 7.3dvh, 68px);
   padding: 6px 9px 6px 17px;
   border: 2px solid #fff1c6;
-  background: linear-gradient(#ffe3a7, #ffbd62);
+  background: #ffdf29;
+  opacity: .7;
   color: #302619;
   font: 750 clamp(18px, 2.5dvh, 24px) var(--sans);
   pointer-events: auto;
   touch-action: manipulation;
   cursor: pointer;
 }
-.yard .toast-invite:is(:hover, :focus-visible) { background: #ffedc5; }
+.yard .toast-invite:is(:hover, :focus-visible) { background: #fff065; }
 .yard .toast-invite b {
   padding: 6px 11px;
   border-radius: 999px;
@@ -1617,4 +1619,60 @@
 /* Keep both printed corners and the suit visible while scrubbing the fan. */
 .yard .game-workspace:has(.hand-card[data-touch-focus]) .round-controls {
   visibility: hidden;
+}
+
+/* The decision follows the right edge of the projected fan. Keep the
+   other actions in their own row above the hand, clear of the gesture dial. */
+.game-main.yard .game-workspace .game-core .round-controls:has(> :is(.take-button, .pass-button)) {
+  inset: auto 0 0;
+  translate: none;
+  width: 100%;
+  height: auto;
+  padding: 0 16px max(123px, var(--packet-height, 23dvh)) 0;
+}
+.game-main.yard .game-core .round-controls > .button:is(.take-button, .pass-button) {
+  position: absolute;
+  left: var(--decision-left, 64%);
+  bottom: max(calc(var(--decision-level, 15dvh) - 30px), calc(var(--dial-bottom) + var(--dial) + 54px));
+  width: var(--decision-width, 22vw);
+  min-width: 0;
+  padding-inline: 5px;
+  gap: 6px;
+  touch-action: manipulation;
+}
+@media (max-aspect-ratio: 108/100) {
+  .game-main.yard .game-workspace .game-core .round-controls:has(> :is(.take-button, .pass-button)) {
+    padding: 0 0 var(--packet-height, 23dvh);
+  }
+}
+@media (max-width: 520px) {
+  .game-main.yard .round-controls > .button:is(.take-button, .pass-button) svg { display: none; }
+}
+@media (max-width: 550px) and (orientation: portrait) {
+  .game-main.yard .game-workspace:has(.yard-gestures) .hand-options {
+    bottom: var(--dial-bottom);
+    right: calc(var(--dial-right) + var(--dial) + 6px);
+  }
+}
+@media (max-height: 550px) and (orientation: landscape) {
+  .game-main.yard .game-workspace .game-core .round-controls:has(> :is(.take-button, .pass-button)) {
+    padding: 0 6px max(var(--packet-height, 23dvh), calc(var(--dial-bottom) + var(--dial) + 64px)) 0;
+  }
+}
+@media (max-width: 550px), (max-height: 550px) and (orientation: landscape) {
+  .game-main.yard .game-core .round-controls > .button:is(.take-button, .pass-button) {
+    bottom: max(calc(var(--dial-bottom) + var(--dial) + 6px), calc(var(--decision-level, 15dvh) - 26px));
+  }
+}
+@media (max-width: 1200px) {
+  .game-main.yard[data-wide-hand] .game-workspace > .chat:not(.chat--open) .chat-toggle :is(strong, svg:last-child) {
+    display: none;
+  }
+}
+@media (min-width: 851px) and (min-height: 551px) {
+  .game-main.yard[data-wide-hand] .game-workspace:has(.yard-gestures) .hand-toolbar .hand-hint {
+    max-width: min(320px, 25vw, calc(100% - var(--decision-left, 64%) - var(--dial) - var(--dial-right) - 10px));
+    font-size: 12px;
+    padding: 4px 6px;
+  }
 }

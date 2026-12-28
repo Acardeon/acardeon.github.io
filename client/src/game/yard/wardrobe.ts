@@ -39,9 +39,9 @@ function chestProfile(p: Outfit, m: number): Band[] {
     [0.796, w * 1.027, 0.12, 0, 0.008 + belly * 0.5],
     [0.85, w * 1.05, 0.122, 0, 0.006 + belly * 0.2],
     [0.898, w * 1.078, 0.122, 0, 0.004],
-    [0.94, width * 0.985, 0.116, 0, 0.002],
-    [0.97, width * 0.99, 0.109, 0, 0],
-    [0.989, width * 0.954, 0.099],
+    [0.94, width * 1.036, 0.119, 0, 0.002],
+    [0.97, width * 1.027, 0.113, 0, 0],
+    [0.989, width * 0.98, 0.102],
     [1.01, width * 0.777, 0.09],
     [1.024, width * 0.501, 0.075],
     [1.032, width * 0.34, 0.067],
@@ -658,7 +658,7 @@ export function torso(m: number, p: Outfit, lite: boolean) {
     const fine = tank ? 0.1 : 0.65 * side * Math.cos(21 * y + 7 * x)
     const fold = weight * (tank ? 0.86 : 0.33 + 0.7 * side) * (0.5 + 0.5 * Math.cos(phase + fine))
     const chin = clamp((y - 0.88) / 0.13, 0, 1) * clamp(1.1 - side * 1.65, 0, 1)
-    const crease = 1 - 0.31 * fold - 0.21 * chin - (tank ? 0.015 : 0.15) * side ** 3
+    const crease = 1 - 0.31 * fold - 0.21 * chin - (tank ? 0.015 : 0.15 * weight) * side ** 3
     color.setXYZ(i, color.getX(i) * crease, color.getY(i) * crease, color.getZ(i) * crease)
     const drape = 0.013 * weight * Math.sin(x * 14 + y * 7)
     position.setXYZ(i, x, y + drape, z * (1 - (tank ? 0.051 : 0.064) * fold))

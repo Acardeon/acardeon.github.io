@@ -564,7 +564,7 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       }
     }
   }
-  function render(now: number, game: GameView, looking: boolean, proof: number | undefined, animated: boolean) {
+  function render(now: number, game: GameView, looking: boolean, proof: number | undefined, animated: boolean, busyHands?: ReadonlyMap<number, WristPose>) {
     inFlight = undefined
     advancePlay(now)
     const last = plays.at(-1)
@@ -603,7 +603,9 @@ export function deck3D(layer: HTMLElement, camera: PerspectiveCamera, self: stri
       const t = clamp((now - move.start) / move.duration, 0, 1)
       const actor = actors.get(id)!
       const { wrist, sheets, released, placement } = opponentThrow(actor.grip, actor.fan.quaternion, move.count, move.targets, t)
-      if (now >= move.start) actor.play(wrist)
+      // A hand carrying a knife stays on its route. The card can
+      // still leave the fan at the normal time with the other hand.
+      if (now >= move.start && !busyHands?.has(game.players.findIndex(p => p.id === id))) actor.play(wrist)
       if (t < landed)
         sheets.forEach((c, i) => {
           const id = move.ids[i]

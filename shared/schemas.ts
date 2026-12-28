@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { YARD_LOCATIONS, YARD_PLACES, MODELS, QUIZ_TOPICS, BOT_DELAYS, EMOTIONS, PROJECTILES, BOT_STYLES, BOT_LEVELS, AVATARS, PHOTO_PATTERN, ROOM_CODE_PATTERN } from './game.js'
+import { YARD_LOCATIONS, YARD_PLACES, MODELS, QUIZ_TOPICS, BOT_DELAYS, EMOTIONS, PROJECTILES, BOT_STYLES, BOT_LEVELS, AVATARS, PHOTO_PATTERN, ROOM_CODE_PATTERN, TURN_OPTIONS, QUIZ_TURN_OPTIONS } from './game.js'
 import type { ClientCommands, Command } from './protocol.js'
 
 const containsControl = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u
@@ -21,7 +21,7 @@ export const poseSchema = z.strictObject({
 
 export const gestureSchema = z.strictObject({
   gameId: z.string().min(1).max(100),
-  kind: z.enum(['smoke', 'like', 'beer', 'middle', 'vodka', 'toast']),
+  kind: z.enum(['smoke', 'like', 'beer', 'middle', 'vodka', 'toast', 'herring', 'sausage']),
   yaw: poseSchema.shape.yaw,
   pitch: poseSchema.shape.pitch,
 })
@@ -40,11 +40,14 @@ export const settingsSchema = z.strictObject({
   name: safeLabel(2, 40),
   maxPlayers: z.number().int().min(2).max(6),
   deckSize: z.union([z.literal(36), z.literal(52)]),
-  turnSeconds: z.union([z.literal(0), z.literal(5), z.literal(10), z.literal(15), z.literal(20), z.literal(30), z.literal(45), z.literal(60), z.literal(120)]),
+  turnSeconds: z.literal([...TURN_OPTIONS, ...QUIZ_TURN_OPTIONS]),
   spectators: z.boolean(),
   chat: z.boolean(),
   sound: z.boolean(),
 }).refine(value => value.mode !== 'holdem' || value.deckSize === 52)
+  .refine(({ mode = 'durak', turnSeconds }) => turnSeconds === 0 || (mode === 'durak'
+    ? TURN_OPTIONS.some(seconds => seconds === turnSeconds)
+    : QUIZ_TURN_OPTIONS.some(seconds => seconds === turnSeconds)))
   .refine(value => value.mode !== 'checkers' || value.maxPlayers === 2)
   .refine(value => value.mode !== 'blackjack' || value.deckSize === 52)
   .refine(value => value.mode !== 'frontier' || value.maxPlayers === 3)

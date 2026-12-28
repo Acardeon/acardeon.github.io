@@ -1,3 +1,5 @@
+import { foodTiming, type FoodKind, type FoodSchedule } from './food.js'
+
 export const SUITS = ['spades', 'clubs', 'diamonds', 'hearts'] as const
 export const ROOM_CODE_PATTERN = /^[2-9A-HJ-NP-Z]{6}$/
 export type Suit = (typeof SUITS)[number]
@@ -41,8 +43,15 @@ export interface Profile {
   avatar: Avatar
 }
 
-export const TURN_OPTIONS = [0, 5, 10, 15, 20, 30, 45, 60, 120] as const
-export type TurnTime = (typeof TURN_OPTIONS)[number]
+export const TURN_OPTIONS = [0, 7, 10, 15, 20, 25, 30] as const
+export const QUIZ_TURN_OPTIONS = [5, 10, 15, 20, 30, 45, 60, 120] as const
+export type TurnTime = (typeof TURN_OPTIONS | typeof QUIZ_TURN_OPTIONS)[number]
+
+export function turnOptions(mode: GameMode = 'durak'): readonly TurnTime[] {
+  if (mode === 'durak') return TURN_OPTIONS
+  if (mode === 'frontier') return QUIZ_TURN_OPTIONS
+  return [0, 15, 30, 60, 120]
+}
 
 export const FAIR_STYLES = ['risk', 'calc', 'timid', 'optimal'] as const
 export const DURAK_STYLES = [...FAIR_STYLES, 'cheater'] as const
@@ -101,7 +110,7 @@ export interface RoomSettings {
 export const DEFAULT_ROOM: RoomSettings = {
   name: 'Карточный клуб', mode: 'durak', variant: 'throwIn', throwers: 'all', cheats: false, stack: 2000,
   maxPlayers: 6, botDelay: DEFAULT_BOT_DELAY, cheatPenalty: false,
-  deckSize: 52,
+  deckSize: 36,
   turnSeconds: 0,
   spectators: false,
   chat: true,
@@ -129,19 +138,20 @@ export type LivePhase = 'DEALING' | 'ATTACK' | 'DEFENSE' | 'TAKING' | 'ROUND_RES
 // Gestures run on the room clock, regardless of each viewer's card speed.
 export const VODKA_SHOTS = 20
 export const VODKA_POUR_MS = 3000
-// Only the outward and return legs take twice as long across the bench.
+// Only the outward and return legs slow down across the bench.
 const PASS_OUT_MS = VODKA_POUR_MS * 0.24
 const PASS_BACK_MS = VODKA_POUR_MS * 0.20
+const PASS_STRETCH = 4
 export function getPourDuration(helperId?: string) {
-  return VODKA_POUR_MS + (helperId ? PASS_OUT_MS + PASS_BACK_MS : 0)
+  return VODKA_POUR_MS + (helperId ? (PASS_OUT_MS + PASS_BACK_MS) * (PASS_STRETCH - 1) : 0)
 }
 export function pourProgress(elapsedMs: number, helperId?: string) {
   const duration = getPourDuration(helperId)
   const time = Math.max(0, Math.min(duration, elapsedMs))
   if (!helperId) return time / duration
-  if (time < 2 * PASS_OUT_MS) return time / (2 * VODKA_POUR_MS)
-  if (time > duration - 2 * PASS_BACK_MS) return 1 - (duration - time) / (2 * VODKA_POUR_MS)
-  return (time - PASS_OUT_MS) / VODKA_POUR_MS
+  if (time < PASS_STRETCH * PASS_OUT_MS) return time / (PASS_STRETCH * VODKA_POUR_MS)
+  if (time > duration - PASS_STRETCH * PASS_BACK_MS) return 1 - (duration - time) / (PASS_STRETCH * VODKA_POUR_MS)
+  return (time - PASS_OUT_MS * (PASS_STRETCH - 1)) / VODKA_POUR_MS
 }
 export const VODKA_SWALLOW_MS = 1700
 export const VODKA_SHAKE_MS = 60000
@@ -151,11 +161,13 @@ export const TOAST_CLINK_MS = 1000
 export const TOAST_LOWER_MS = 600
 // Enough for the full throw, including its return, at the slowest card speed.
 export const TOAST_CARD_MS = 1300
-// The two shot gestures additionally carry an absolute schedule. GESTURE_MS
-// gives their shortest duration, without waiting to pour or sharing a toast.
+// Drinks and food carry an absolute schedule, including any queue or handoff.
+// These defaults describe the solo gestures without a refill or a transfer.
 export const GESTURE_MS = {
   smoke: 4600, like: 4800, beer: 5400, middle: 3600,
   vodka: 3000, toast: TOAST_RAISE_MS + TOAST_WAIT_MS + TOAST_LOWER_MS,
+  herring: foodTiming({ kind: 'herring', index: 0, route: ['self'] }).endAt,
+  sausage: foodTiming({ kind: 'sausage', index: 0, route: ['self'] }).endAt,
 } as const
 export const PUFFS_PER_CIGARETTE = 6
 export const TEA_SIPS = 4
@@ -173,6 +185,8 @@ export interface TrainState {
   gameId: string
   /** Shots available to pour, excluding those already promised. */
   bottle: number
+  /** Unreserved portions. Omitted while both dishes are still full. */
+  food?: Record<FoodKind, number>
   /** While the host is waiting for the bottle there is no reply window yet. */
   toastHost?: string
   toastFrom?: number
@@ -208,6 +222,7 @@ export interface SeatGesture extends GestureInput {
   shotFull?: boolean
   shakeUntil?: number
   vodka?: VodkaSchedule
+  food?: FoodSchedule
   /** Finished cigarettes before the current one, counted by the server. */
   butts?: number
   cancelled?: true

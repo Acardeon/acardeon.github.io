@@ -1,3 +1,4 @@
+import { foodTiming } from '../../../../shared/food.js'
 import {
   AdditiveBlending,
   Color,
@@ -28,7 +29,8 @@ import { step, type WristPose } from './throw.js'
 const up = new Vector3(0, 1, 0)
 // Index and middle fingers straddle the tube along the wrist's X axis.
 // The mouth end sits just past the pads, with the palm facing the chin.
-const filterGrip = new Vector3(-0.066, 0.04, -0.076)
+const filterGrip = new Vector3(-0.049, 0.0426, -0.104)
+const trayFilter = new Vector3(-0.043, 0.043, -0.125)
 const acrossFingers = new Quaternion().setFromAxisAngle(up, -Math.PI / 2)
 const neckGrip = new Vector3(-0.054, 0.16, -0.053)
 const halfTurn = new Quaternion().setFromAxisAngle(up, Math.PI)
@@ -39,15 +41,27 @@ const rotate = (pitch: number, yaw: number, roll = 0) =>
 
 // Approach the filter from above with the knuckles high. Express the
 // grip in cigarette space so the hand can roll over as it leaves the rim.
-const trayGrip = rotate(0.028, -0.32, -0.74).invert().multiply(rotate(-0.09, -1.72, 1.55))
-const trayFilter = new Vector3(-0.074, 0.056, -0.071)
+const trayGrip = rotate(0, 0, -0.31).multiply(acrossFingers)
+const puffGrip = rotate(0, 0, 0.34).multiply(acrossFingers)
 
 // Sample absolute time so a delayed packet, a newly opened 3D view and a
 // returning spectator all enter the same phase without replaying the action.
 export function actionFrame(event: SeatGesture | undefined, now: number, enabled: boolean, train = false) {
   const shot = train ? shotFrame(event, now, enabled) : undefined
-  const duration = event?.vodka ? event.vodka.endAt - event.started : event && GESTURE_MS[event.kind]
-  const t = !event || !duration || event.cancelled ? 1 : clamp((now - event.started) / duration, 0, 1)
+  const food = event?.food
+  const start = food ? food.startAt : event?.started
+  const end = food?.endAt ?? event?.vodka?.endAt
+  const duration = end !== undefined && start !== undefined ? end - start : event && GESTURE_MS[event.kind]
+  const pending = food && (start === undefined || now < start)
+  const t = pending || start === undefined || !duration || event?.cancelled ? 1 : clamp((now - start) / duration, 0, 1)
+  let bite = 0, chew = 0
+  if (enabled && food?.startAt !== undefined && t < 1) {
+    for (const at of foodTiming(food).bites) {
+      const dt = now - food.startAt - at
+      bite += ease(dt, -375, -74, -12, 118)
+      chew += ease(dt, 75, 235, 855, 1280) * (0.5 - 0.5 * Math.cos(dt * 0.015))
+    }
+  }
   // Both drinks use the same timed room event. The room determines the prop.
   const action = enabled && t < 1 ? event?.kind : undefined
   const kind = train && action === 'beer' ? 'tea' : action
@@ -66,6 +80,8 @@ export function actionFrame(event: SeatGesture | undefined, now: number, enabled
   const used = (event?.puffs ?? 0) - (puff ? 1 - step(0.39, 0.625, t) : 0)
   return {
     kind,
+    bite,
+    chew,
     shot,
     t,
     used,
@@ -104,6 +120,13 @@ export function gestureLook(head: Direction & { roll: number }, f: Frame) {
       yaw: head.yaw * free,
       pitch: head.pitch * free - rise * 27 + 22 * tilt - 14 * (toastRise - contact),
       roll: head.roll * free,
+    }
+  }
+  if (f.kind === 'herring' || f.kind === 'sausage') {
+    return {
+      yaw: head.yaw * (1 - 0.92 * f.show),
+      pitch: head.pitch * (1 - f.show) - 13 * f.show + 8 * f.bite + 1.8 * f.chew,
+      roll: head.roll * (1 - f.show) + 2.4 * f.bite,
     }
   }
   if (f.kind === 'like' || f.kind === 'middle') {
@@ -166,7 +189,7 @@ function holding(
   grip: number,
   lift = 1
 ): WristPose {
-  const wrist = rotation.clone().multiply(kind === 'smoke' ? trayGrip.clone().slerp(acrossFingers, lift) : bottleGrip)
+  const wrist = rotation.clone().multiply(kind === 'smoke' ? trayGrip.clone().slerp(puffGrip, lift) : bottleGrip)
   const socket = kind === 'smoke' ? trayFilter.clone().lerp(filterGrip, lift) : neckGrip.clone()
   return {
     position: position.clone().sub(socket.applyQuaternion(wrist)),
@@ -353,7 +376,14 @@ function cigarette(root: Group, lite: boolean) {
   const stick = new Group()
   stick.name = 'Cigarette'
   root.add(stick)
-  stick.add(filterBlocks().mesh('Filter'))
+  const filter = new Mesh(new CylinderGeometry(0.0045, 0.0045, 0.022, 12), new MeshPhongMaterial({ color: 0xdd9553 }))
+  filter.name = 'Filter'
+  filter.rotation.x = Math.PI / 2
+  filter.position.z = 0.011
+  const band = new Mesh(new CylinderGeometry(0.00459, 0.00459, 0.0016, 12), new MeshPhongMaterial({ color: 0xffdb94 }))
+  band.position.y = 0.009
+  filter.add(band)
+  stick.add(filter)
   const tube = new Mesh(new CylinderGeometry(0.0045, 0.0045, 1, 9), new MeshPhongMaterial({ color: 0xfff9e1 }))
   tube.rotation.x = Math.PI / 2
   const ember = new Mesh(new CylinderGeometry(0.00465, 0.00465, 0.005, 9), new MeshBasicMaterial())
@@ -370,7 +400,8 @@ function cigarette(root: Group, lite: boolean) {
     hot = new Color(0xff2911)
   function burn(frame: Frame, seconds: number, visible: boolean) {
     const { used, drag } = frame
-    const length = 0.006 + 0.066 * (1 - used / PUFFS_PER_CIGARETTE)
+    // Even on the last puff the ember stays beyond the two finger pads.
+    const length = 0.027 + 0.045 * (1 - used / PUFFS_PER_CIGARETTE)
     tube.scale.y = length
     tube.position.z = 0.022 + length * 0.5
     ember.position.z = 0.022 + length + 0.002
@@ -408,8 +439,10 @@ export function trayPosition(point: Bench) {
     if (point.x > 0) return new Vector3(-0.3, 0.7577, offset > 0 ? 0.46 : 0.609)
     return new Vector3(-0.276, 0.7577, offset > 0 ? 0.454 : 0.598)
   }
+  // Bring the corner ashtray inboard so the extended fingers clear
+  // the jacket even when the shoulders turn to follow a neighbour.
   const lateral = offset > 0.2 ? 0.394 : offset < -0.2 ? -0.109 : 0.161
-  const pos = new Vector3(lateral, 0.7577, 0.568).applyAxisAngle(up, point.angle)
+  const pos = new Vector3(lateral, 0.7577, offset > 0.2 ? 0.51 : 0.568).applyAxisAngle(up, point.angle)
   return pos.sub(new Vector3(point.x, 0, point.z)).applyAxisAngle(up, -point.yaw - Math.PI)
 }
 export function seatProps(point: Bench, lite: boolean) {
@@ -447,9 +480,9 @@ export function seatProps(point: Bench, lite: boolean) {
       })
     : []
   // Lay the filter towards the player, including the longer reach in the train.
-  const trayYaw = point.train ? -0.98 : stand.rotation.y
-  const home = new Vector3(0.009, 0.025, -0.052).applyAxisAngle(up, trayYaw).add(tray)
-  const rest = rotate(0.028, trayYaw - 0.32, -0.74)
+  const trayYaw = point.train ? -1.32 : Math.sin(stand.rotation.y) > 0.2 ? -0.82 : stand.rotation.y
+  const home = new Vector3(0.009, 0.039, -0.072).applyAxisAngle(up, trayYaw).add(tray)
+  const rest = rotate(0.37, trayYaw - 0.32, -0.74)
   function pose(
     event: SeatGesture | undefined,
     frame: Frame,
@@ -523,8 +556,7 @@ export function seatProps(point: Bench, lite: boolean) {
       // zero both at rest and at the instant of contact with the filter.
       const clear = 1 - wrist.reach
       wrist.position.y += 0.1 * clear
-      if (point.train) wrist.position.x -= 0.062 * clear
-      else wrist.position.z -= 0.08 * clear
+      wrist.position.x -= 0.062 * clear
       if (frame.used >= PUFFS_PER_CIGARETTE) {
         // Pivot the shortened tube between the pads and press the ember
         // into the ash before the filter is released into the bowl.

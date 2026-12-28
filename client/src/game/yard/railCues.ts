@@ -1,3 +1,4 @@
+import { foodTiming } from '../../../../shared/food.js'
 import {
   TEA_ENTER_MS,
   TEA_LEAVE_MS,
@@ -8,7 +9,8 @@ import {
   type TeaService,
 } from '../../../../shared/game.js'
 
-export const railClips = ['pour-glass', 'door-open', 'door-shut', 'step-1', 'step-2', 'step-3', 'step-4'] as const
+const bites = ['bite-1', 'bite-2', 'bite-3'] as const
+export const railClips = ['pour-glass', 'door-open', 'door-shut', 'step-1', 'step-2', 'step-3', 'step-4', ...bites] as const
 export type RailClip = (typeof railClips)[number] | 'shot-down'
 export const STREAM_START = 0.422
 export const SHOT_LIFTOFF_MS = 260 // The hand closes around the glass before the base leaves the table.
@@ -49,6 +51,7 @@ export function railCues(play: Play) {
     players: readonly { id: string }[],
     read: (id: string) => SeatGesture | undefined
   ) => {
+    const first = previous === -Infinity
     const after = Math.max(previous, now - 170)
     previous = Math.max(previous, now)
     if (!enabled) return
@@ -57,7 +60,21 @@ export function railCues(play: Play) {
     for (const { id } of players) {
       const e = read(id),
         v = e?.vodka
-      if (e?.cancelled || !v) continue
+      if (e?.cancelled) continue
+      const food = e?.food
+      if (food?.startAt !== undefined && after < food.endAt && now >= food.startAt) {
+        const { startAt, kind } = food
+        foodTiming(food).bites.forEach((offset, index) => {
+          // On reopening the scene a bite just before the first frame
+          // may already have sounded in the previous view.
+          const at = startAt + offset
+          if (!crossed(at) || (first && at < now)) return
+          // The firmer sausage casing breaks on the first bite.
+          const clip = (kind === 'sausage' ? [1, 0, 2] : [2, 1, 0])[index]
+          play(bites[clip], [0.53, 0.41, 0.48][clip], (kind === 'sausage' ? 1 : 0.91) + 0.02 * index)
+        })
+      }
+      if (!v) continue
       if (v.raiseAt !== undefined) {
         if (v.lowerAt !== undefined && v.lowerAt - v.raiseAt > SHOT_LIFTOFF_MS
           && crossed(v.lowerAt + TOAST_LOWER_MS - SHOT_CONTACT_MS)) contacts++

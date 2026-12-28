@@ -23,7 +23,7 @@ export interface WristPose {
   reach: number
   curl: number
   opening: number
-  gesture?: YardAction | 'tea'
+  gesture?: YardAction | 'tea' | 'knife'
   grip?: number
   /** Local radius of the glass, bottle body or neck in metres. */
   gripRadius?: number

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowRight, Check, Eye, EyeOff, LockKeyhole, Save } from 'lucide-react'
-import { YARD_LOCATIONS, YARD_NAMES, type YardLocation, QUIZ_TOPICS, BOT_DELAYS, DEFAULT_BOT_DELAY, DEFAULT_ROOM, TURN_OPTIONS } from '../../../shared/game.js'
+import { YARD_LOCATIONS, YARD_NAMES, type YardLocation, QUIZ_TOPICS, BOT_DELAYS, DEFAULT_BOT_DELAY, DEFAULT_ROOM, turnOptions } from '../../../shared/game.js'
 import type { QuizTopic, GameMode, DeckSize, Profile, RoomSettings, RoomView, TurnTime } from '../../../shared/game.js'
 import { passwordSchema, profileSchema, settingsSchema } from '../../../shared/schemas.js'
 import { useSettings } from '../stores/settings.js'
@@ -71,6 +71,7 @@ export function RoomForm({ room, done, mode = 'durak' }: { room?: RoomView; done
   const publicOrigin = useLive(state => state.session?.publicOrigin)
   const titles={frontier:'Квизарион',checkers:'Русские шашки',blackjack:'Блэкджек',durak:DEFAULT_ROOM.name,holdem:DEFAULT_ROOM.name}
   const [settings, setSettings] = useState<RoomSettings>(room?.settings ?? { ...DEFAULT_ROOM, mode, name:titles[mode],
+    deckSize: mode === 'durak' ? DEFAULT_ROOM.deckSize : 52,
     ...(mode==='checkers'&&{maxPlayers:2}), ...(mode === 'frontier' && {maxPlayers: 3, turnSeconds: 15 }) })
   const [location, setLocation] = useState<YardLocation>(() => useSettings.getState().location)
   const durak = (settings.mode ?? 'durak') === 'durak'
@@ -81,7 +82,8 @@ export function RoomForm({ room, done, mode = 'durak' }: { room?: RoomView; done
   const poker = settings.mode === 'holdem'
   const [name, setName] = useState(profile.name)
   const [password, setPassword] = useState('')
-  const [requirePassword, setRequirePassword] = useState(room?.passwordRequired ?? !publicOrigin)
+  const [passwordChoice, setRequirePassword] = useState(room?.passwordRequired)
+  const requirePassword = passwordChoice ?? (!durak && !publicOrigin)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const change = <K extends keyof RoomSettings>(key: K, value: RoomSettings[K]) =>
@@ -117,9 +119,9 @@ export function RoomForm({ room, done, mode = 'durak' }: { room?: RoomView; done
       name: Object.values(titles).includes(settings.name) ? titles[mode] : settings.name,
       ...(mode==='checkers'&&{maxPlayers:2}),
       ...(mode==='durak' && room?.location==='train' && {maxPlayers:4}),
-      ...(mode!=='frontier' && mode!=='durak' && ![0,15,30,60,120].includes(settings.turnSeconds) && {turnSeconds:0 as const}),
-      ...(mode === 'frontier' && { maxPlayers: 3, turnSeconds: settings.turnSeconds || 15 }),
-      deckSize: mode === 'holdem' || mode==='blackjack' ? 52 : settings.deckSize,
+      ...(mode === 'frontier' && { maxPlayers: 3 }),
+      turnSeconds: turnOptions(mode).includes(settings.turnSeconds) ? settings.turnSeconds : mode === 'frontier' ? 15 : 0,
+      deckSize: mode !== 'durak' ? 52 : durak ? settings.deckSize : DEFAULT_ROOM.deckSize,
     })} />
     {quiz && <TopicPicker selected={settings.topics} disabled={busy} change={topics => change('topics', topics)} />}
     <div className="form-grid">
@@ -162,7 +164,7 @@ export function RoomForm({ room, done, mode = 'durak' }: { room?: RoomView; done
       </label>
       <label className="field"><span>{quiz ? 'Время на ответ' : 'Таймер хода'}</span><select value={settings.turnSeconds}
         onChange={event => change('turnSeconds', Number(event.target.value) as TurnTime)}>
-        {TURN_OPTIONS.filter(s => quiz ? s > 0 : settings.mode==='durak' || ![5,10,20,45].includes(s)).map(seconds => <option key={seconds} value={seconds}>{seconds ? seconds + ' секунд' : 'Отключён'}</option>)}
+        {turnOptions(settings.mode).map(seconds => <option key={seconds} value={seconds}>{seconds ? seconds + ' секунд' : 'Отключён'}</option>)}
       </select></label>
     </div>
     <p className="room-form-summary"><LockKeyhole size={15} /> {checkers?'Поле 8 × 8 · Обязательное взятие · Летающие дамки':blackjack?'Пять раздач · Блэкджек 3:2 · Дилер стоит на 17':quiz ? 'Россия · 15 областей · 3 участника' : poker ? 'Безлимитный турнир · 52 карты · Блайнды 10/20' : settings.variant === 'transfer' ? 'До первой защиты можно перевести атаку картой того же достоинства' : 'По 6 карт на руки · Первый отбой до 5 карт'}</p>

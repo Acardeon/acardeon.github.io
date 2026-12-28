@@ -106,6 +106,11 @@ const gripOffset = 0.06
 // of the 32-sided lip, nine segments apart, also present at full detail.
 const rimContact = 7 * Math.PI / 32
 const fourTilt = Math.acos(Math.tan(rimContact))
+// For three seats the two contacts are six segments apart. Two seats
+// have one contact on the line between their glass centres.
+const triangleContact = 5 * Math.PI / 16
+const triangleTilt = Math.acos(Math.tan(triangleContact) / Math.sqrt(3))
+const lipSegments = 15
 
 export function shotGlass(parent: Group, home: Vector3, lite: boolean) {
   const glass = new Group()
@@ -142,12 +147,14 @@ export function shotGlass(parent: Group, home: Vector3, lite: boolean) {
   for (const layer of [inner, wall]) layer.geometry.boundingSphere = new Sphere(new Vector3(0, -.041, 0), .053)
   glass.add(wall)
   const trim = new MeshPhongMaterial({ color: 0xf9dc98, specular: 0xfffef3, shininess: 42 })
+  let lip!: Mesh
   for (const [r, y] of [
     [rimRadius, 0],
     [0.0255, -0.076],
   ]) {
-    const ring = new Mesh(new TorusGeometry(r, rimTube, y ? 5 : 15, y ? n : lite ? 32 : 64), trim)
+    const ring = new Mesh(new TorusGeometry(r, rimTube, y ? 5 : lipSegments, y ? n : lite ? 32 : 64), trim)
     if (!y) {
+      lip = ring
       ring.name = 'Shot rim'
       ring.rotation.z = rimContact - gripOffset
     }
@@ -163,7 +170,7 @@ export function shotGlass(parent: Group, home: Vector3, lite: boolean) {
   parent.add(shadow)
   // Contact is in world space, independently of seat yaw.
   const contact = new Vector3(0, 1.116, 0)
-  const clink = { axis: new Vector3(1, 0, 0), tilt: 0, swivel: 0 }
+  const clink = { axis: new Vector3(1, 0, 0), tilt: 0, swivel: 0, depth: 0.033 }
   function pose(
     event: SeatGesture | undefined,
     f: Shot | undefined,
@@ -216,10 +223,10 @@ export function shotGlass(parent: Group, home: Vector3, lite: boolean) {
     const salute = (0.12 + 0.038 * sway) * lift * (1 - f.contact) + clink.swivel * f.contact
     rotation.multiply(new Quaternion().setFromAxisAngle(up, salute * (1 - lips) + 1.04 * lips * (1 - tilt)))
     setLiquid(fill)
-    const hold = new Vector3(0, -0.042 - 0.033 * f.contact, 0).applyQuaternion(rotation).add(glass.position)
+    const hold = new Vector3(0, -0.042 - clink.depth * f.contact, 0).applyQuaternion(rotation).add(glass.position)
     return gripPose(hold, rotation, f.reach, f.grip)
   }
-  return { home, contact, clink, pose, glass }
+  return { home, contact, clink, pose, glass, lip }
 }
 
 type Place = { root: Group; shot: ReturnType<typeof shotGlass> | null }
@@ -354,11 +361,15 @@ export function drinks(scene: Scene, lite: boolean, seats: Place[]) {
       // Only the rims meet. Tilting each glass inward shortens the
       // projected diameter along the line between neighbouring centres.
       const four = clinking.length === 4
-      const clinkTilt = four ? fourTilt : clinking.length === 2 ? 0.35 : 0.41
+      const pair = clinking.length === 2
+      const sameBench = pair && seats[clinking[0]].root.position.z === seats[clinking[1]].root.position.z
+      const clinkTilt = four ? fourTilt : pair ? (sameBench ? 0.49 : 0.45) : triangleTilt
+      const bearing = four ? rimContact : pair ? Math.PI / 2 : triangleContact
       const gap = Math.sin(Math.PI / clinking.length)
       // Project the centreline of the lip. Its round cross section
       // contributes the same thickness in every direction.
-      const extent = rimRadius * Math.sqrt(1 - (gap * Math.sin(clinkTilt)) ** 2) + rimTube
+      const slope = Math.asin(gap * Math.sin(clinkTilt))
+      const extent = rimRadius * Math.cos(slope) + rimTube * Math.cos(slope - 2 * Math.PI / lipSegments)
       const radius = clinking.length < 2 ? 0 : extent / gap
       clinking.sort((a, b) => seats[a].root.rotation.y - seats[b].root.rotation.y)
       // Rotate the polygon as a whole to put each base on its own
@@ -372,7 +383,7 @@ export function drinks(scene: Scene, lite: boolean, seats: Place[]) {
       })
       // With four right hands, rotate the square towards the thumb side.
       // This leaves room for the elbows without twisting the wrists back.
-      const angle = Math.atan2(x, z) + (four ? 0.33 : 0)
+      const angle = Math.atan2(x, z) + (four ? 0.33 : pair ? 0.24 : 0.29)
       clinking.forEach((i, j) => {
         const a = angle + (2 * Math.PI * j) / clinking.length
         const shot = seats[i].shot!
@@ -385,7 +396,11 @@ export function drinks(scene: Scene, lite: boolean, seats: Place[]) {
         // each other's path even when the rims themselves are tangent.
         shot.clink.swivel = four
           ? -Math.atan2(axis.z, axis.x) - gripOffset
-          : clamp(-0.74 * axis.z, axis.x < 0.5 ? 0.05 : -0.15, 0.6)
+          : clamp(-0.74 * axis.z, pair ? 0.11 : 0.08, 0.6)
+        shot.clink.depth = four ? 0.033 : 0.04
+        // Clock only the circular trim, independently of the grip. Its
+        // actual vertices now hit the same spot even with different yaws.
+        shot.lip.rotation.z = bearing + Math.atan2(axis.z, axis.x) + shot.clink.swivel
       })
     }
     return clinking.length >= 2 ? clink : undefined

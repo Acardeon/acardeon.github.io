@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import { TopicPicker } from '../components/RoomForms.js'
 import { Modal } from '../components/Modal.js'
-import { TURN_OPTIONS, DEFAULT_BOT_DELAY, BOT_LEVELS, DEFAULT_BOT, LEVEL_LABEL, STYLE_LABEL, DURAK_LABEL, cheaters, yardChairs, yardSlots } from '../../../shared/game.js'
+import { QUIZ_TURN_OPTIONS, DEFAULT_BOT_DELAY, BOT_LEVELS, DEFAULT_BOT, LEVEL_LABEL, STYLE_LABEL, DURAK_LABEL, cheaters, yardChairs, yardSlots } from '../../../shared/game.js'
 import type { BotConfig, RoomMember, RoomView } from '../../../shared/game.js'
 import { Avatar } from '../components/Avatar.js'
 import { Chat } from '../components/Chat.js'
@@ -166,7 +166,7 @@ export function Lobby({ room, self, settings, summary }: {
               setBusy(true)
               try { await request('room:settings',{settings:{...room.settings,turnSeconds}}) }
               finally { setBusy(false) }
-            }}>{TURN_OPTIONS.filter(Boolean).map(s=><option value={s} key={s}>{s} с</option>)}</select></label> : quiz ? (room.settings.turnSeconds || 15) + ' с на ответ' : room.settings.turnSeconds ? room.settings.turnSeconds + ' с на ход' : 'Без таймера'}</div>
+            }}>{QUIZ_TURN_OPTIONS.map(s=><option value={s} key={s}>{s} с</option>)}</select></label> : quiz ? (room.settings.turnSeconds || 15) + ' с на ответ' : room.settings.turnSeconds ? room.settings.turnSeconds + ' с на ход' : 'Без таймера'}</div>
           <div><UsersRound size={16} /> {checkers?'2 игрока · обязательное взятие':blackjack?(room.settings.stack??2000)+' фишек · 5 раздач':quiz ? '3 участника · 6 походов' : poker ? (room.settings.stack ?? 2000) + ' фишек · Блайнды 10/20' : (room.settings.throwers === 'neighbors' ? 'Подкидывают соседи' : 'Подкидывают все') + (room.settings.cheats ? room.settings.cheatPenalty ? ' · Шулеры (+1)' : ' · Шулеры' : '')}</div>
           {quiz && <>
             <TopicPicker selected={room.settings.topics} disabled={busy} change={host && !finished ? async topics => {

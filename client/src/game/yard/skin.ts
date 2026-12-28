@@ -151,6 +151,16 @@ export function neckline(mesh: Mesh, head: Object3D, count: number, rows: number
   }
 }
 
+// Evaluate the same curved surface in rib-cage space on both sides of the
+// armhole. A soft falloff preserves the folds under the arm and at the neck.
+function blendShoulder(n: Vector3, work: Vector3, side: number, x: number, y: number, z: number) {
+  const weight = ease(x, -0.105, -0.056) * (1 - ease(x, 0.008, 0.065)) * ease(y, -0.122, -0.033)
+  if (weight <= 0) return
+  const out = Math.max(0, x + 0.057)
+  work.set(side * (0.008 + 8.5 * out * out), Math.max(-0.02, y + 0.014), z * 0.76).normalize()
+  n.lerp(work, weight).normalize()
+}
+
 // Soft weights for the lumbar spine, ribcage and clavicles. Garment
 // stitching and buttons have the same weights as the surrounding cloth.
 export function suit(mesh: Mesh, width: number, collar = 0.94, belt = 0.56) {
@@ -214,12 +224,8 @@ export function suit(mesh: Mesh, width: number, collar = 0.94, belt = 0.56) {
         n.y -= 69 * gradient
         n.normalize()
       }
-      // Share a field of normals on the exposed deltoid and chest. Unlike
-      // a jacket, a bare shoulder has no seam in the reflected light.
-      if (mesh.userData.bare && Math.abs(p.x) > 0.126 && p.y > collar - 0.115) {
-        const k = ease(Math.abs(p.x), 0.126, 0.165) * ease(p.y, collar - 0.115, collar - 0.045)
-        offset.set(Math.sign(p.x) * Math.max(0, Math.abs(p.x) - 0.177), p.y - collar, p.z * 0.85).normalize()
-        n.lerp(offset, k).normalize()
+      if (collar === 0.94 && p.y > collar - 0.122 && Math.abs(p.x) > width - 0.11) {
+        blendShoulder(n, offset, side ? 1 : -1, Math.abs(p.x) - width, p.y - collar, p.z)
       }
       pos.setXYZ(i, p.x, p.y, p.z)
       normal.setXYZ(i, n.x, n.y, n.z)
@@ -260,19 +266,16 @@ function shoulderBind(mesh: Mesh) {
       // Fit the cap to the slope of the clavicle. Shape this region
       // in chest space so it stays smooth even as the arm swings up.
       const k = w * (1 - 0.35 * lift)
-      p.x -= side * 0.031 * k
+      p.x -= side * 0.023 * k
       p.y += 0.009 * k
       const x = side * p.x
       const across = ease(x, -0.067, 0.064)
-      const curve = 0.083 + 0.015 * lift - 0.03 * across - 3.4 * p.z * p.z
+      const curve = 0.086 + 0.015 * lift - 0.033 * across - 3.4 * p.z * p.z
       const shoulder = ease(p.y, 0.018, 0.059) * w * (1 - ease(x, 0.002, 0.071))
       p.y += (curve - p.y) * shoulder * 0.86
       surface.set(side * 0.32, 1, 6.8 * p.z).normalize()
       n.lerp(surface, shoulder * 0.88)
-      if (mesh.userData.bare) {
-        surface.set(side * Math.max(0, x + 0.029), p.y, p.z * 0.85).normalize()
-        n.lerp(surface, (1 - ease(x, -0.018, 0.04)) * ease(p.y, -0.097, -0.037))
-      }
+      blendShoulder(n, surface, side, x, p.y, p.z)
       p.applyQuaternion(back)
       n.applyQuaternion(back)
       n.y *= length
@@ -292,8 +295,8 @@ function shoulderBind(mesh: Mesh) {
         for (let row = 0; row < 4; row++) {
           const t = row / 4
           const i = start + 4 * row + j
-          p.set(-side * 0.129, 0.087, z).lerp(surface, t)
-          p.y += (0.0025 + 0.009 * lift) * Math.sin(Math.PI * t)
+          p.set(-side * 0.129, 0.082, z).lerp(surface, t)
+          p.y += (0.0015 + 0.004 * lift) * Math.sin(Math.PI * t)
           p.z += (surface.z - z) * t * (1 - t) * 0.67
           p.applyQuaternion(back)
           n.set(0.16 * side, 1, z * 4)
