@@ -1,6 +1,6 @@
 import { bendLimb } from './bend.js'
 import { Group, InstancedMesh, Mesh, Points, Sprite, PerspectiveCamera, Vector3, WebGLRenderer, type Object3D } from 'three'
-import { GESTURE_MS, TEA_IMPACT, PROOF_MS, type GameView, type ModelId, type YardAction } from '../../../../shared/game.js'
+import { GESTURE_MS, TEA_IMPACT, TOAST_CLINK_MS, PROOF_MS, type GameView, type ModelId, type YardAction } from '../../../../shared/game.js'
 import { railCues } from './railCues.js'
 import { sound, preloadTrain, trainSound } from '../../services/audio.js'
 import { useLive } from '../../stores/live.js'
@@ -422,8 +422,8 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       const clink = bar.frame(players, readGesture, roomTime, enabled, trainState?.bottle)
       meal?.frame(players, readGesture, roomTime, enabled, trainState, myIndex, camera, i =>
         actors[i]?.actor.head.getObjectByName('Lips')?.getWorldPosition(new Vector3()))
-      if (clink && clink !== lastClink && roomTime >= clink + 490) {
-        if (roomTime - clink < 730) sound('clink', !!useLive.getState().room?.settings.sound)
+      if (clink && clink !== lastClink && roomTime >= clink + TOAST_CLINK_MS * .49) {
+        if (roomTime - clink < TOAST_CLINK_MS * .73) sound('clink', !!useLive.getState().room?.settings.sound)
         lastClink = clink
       }
       trainAudio?.(roomTime, enabled, trainState?.service, players, readGesture)

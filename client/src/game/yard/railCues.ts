@@ -5,6 +5,8 @@ import {
   TEA_SWAP_MS,
   TOAST_LOWER_MS,
   pourProgress,
+  VODKA_SPEED,
+  vodkaMs,
   type SeatGesture,
   type TeaService,
 } from '../../../../shared/game.js'
@@ -13,8 +15,8 @@ const bites = ['bite-1', 'bite-2', 'bite-3'] as const
 export const railClips = ['pour-glass', 'door-open', 'door-shut', 'step-1', 'step-2', 'step-3', 'step-4', ...bites] as const
 export type RailClip = (typeof railClips)[number] | 'shot-down'
 export const STREAM_START = 0.422
-export const SHOT_LIFTOFF_MS = 260 // The hand closes around the glass before the base leaves the table.
-export const SHOT_CONTACT_MS = 160 // Time left for the fingers to release after the base touches the table.
+export const SHOT_LIFTOFF_MS = vodkaMs(260) // The hand closes around the glass before the base leaves the table.
+export const SHOT_CONTACT_MS = vodkaMs(160) // Time left for the fingers to release after the base touches the table.
 export const DOOR_SLIDE_MS = 1260
 export const WALK_STEPS = 11
 export const FOOT_CONTACT = 0.94
@@ -86,7 +88,7 @@ export function railCues(play: Play) {
         pourProgress(after - v.pourAt, v.helperId) < STREAM_START &&
         pourProgress(now - v.pourAt, v.helperId) >= STREAM_START
       )
-        play('pour-glass', 0.22, 1)
+        play('pour-glass', 0.22, VODKA_SPEED)
     }
     // Simultaneous glasses share a single, slightly stronger impact.
     if (contacts) play('shot-down', 0.63 + 0.06 * contacts, 1)

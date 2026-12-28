@@ -2,6 +2,7 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { random } from './mesh.js'
+import { herringSurface, section, sliceDepth } from './herring.js'
 import { FOOD_PORTIONS, SAUSAGE_SLICES, type FoodKind } from '../../../../shared/food.js'
 
 const pi = Math.PI
@@ -24,9 +25,6 @@ class Model {
   oval(x: number, y: number, z: number, a: number, b: number, c: number, color: number) {
     this.add(new T.SphereGeometry(1, 12, 8).scale(a, b, c), color, x, y, z)
   }
-  ring(x: number, y: number, z: number, r: number, thickness: number, color: number) {
-    this.add(new T.TorusGeometry(r, thickness, 5, 24).rotateX(pi / 2), color, x, y, z)
-  }
   combine(body: T.BufferGeometry) {
     body.deleteAttribute('uv')
     return mergeGeometries([body,...this.parts])
@@ -45,7 +43,6 @@ function cutout(coords: number[][], thickness: number) {
   return new T.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false })
 }
 
-const silver = 0xb9c9d1
 export const knifeTip = .229
 
 // The origin bisects the walnut handle. Its positive Y points along the
@@ -71,15 +68,14 @@ function tableKnife(kind: FoodKind) {
   return knife
 }
 
-const profile = (u: number) => .046 + .007 * Math.sin(pi * u) - .025 * u ** 2
-
 // Each bite removes a chord with a scalloped edge. The original skin,
 // cross-section, bone and fat keep their dimensions on the remaining piece.
 function portion(kind: FoodKind, i: number, lite: boolean) {
   const fish = kind === 'herring'
+  const tail = fish && i === FOOD_PORTIONS.herring - 1
   const ready = !fish && i < SAUSAGE_SLICES
-  const depth = fish ? .034 : ready ? .011 : .017
-  const radius = fish ? profile((i + .5) / FOOD_PORTIONS.herring) : .036
+  const depth = fish ? sliceDepth : ready ? .011 : .017
+  const radius = fish ? section((i + .5) / FOOD_PORTIONS.herring).width : .036
   const home = fish ? new T.Vector3(-.975, .799, -.432 + depth * (i + .5))
     : ready ? new T.Vector3(-.924 - .024 * i, .782 + (SAUSAGE_SLICES - 1 - i) * .0113, .444 - i * .005)
     : new T.Vector3(-.975, .810, .37 - depth * (i - SAUSAGE_SLICES + .5))
@@ -88,7 +84,7 @@ function portion(kind: FoodKind, i: number, lite: boolean) {
   function shape(bite: number) {
     const stop = [-1, -.34, .29][bite]
     const arc = Math.acos(stop)
-    const n = lite ? 20 : 32
+    const n = (lite ? 20 : 32) * (fish ? 2 : 1)
     const polygon: number[][] = []
     for (let j = 0; j <= n; j++) {
       const t = (2 * j / n - 1) * arc
@@ -98,38 +94,44 @@ function portion(kind: FoodKind, i: number, lite: boolean) {
       const t = j / 17
       polygon.push([stop + Math.sin(pi * t) * (.094 + .035 * Math.cos(t * pi * 10)), Math.sin(arc) * (1 - 2 * t)])
     }
+    const detail = new Model()
+    if (fish) {
+      if (bite) polygon.push(polygon[0])
+      const body = herringSurface(i, polygon, n, lite)
+      for (const side of [-1, 1]) {
+        if (tail && side > 0) continue
+        const z = side * (depth / 2 + .00008)
+        const { width, height, center } = section((i + (side + 1) / 2) / FOOD_PORTIONS.herring)
+        for (let j = -4; j <= 4; j++) {
+          const x = j * .178
+          if (x < stop + .14) continue
+          for (const a of [-1, 1]) {
+            detail.add(new T.BoxGeometry(.00094, height * .44, .00012).rotateZ(a * .54),
+              0xf7d8b7, x * width, center + a * .31 * height, z)
+          }
+        }
+        if (stop < 0) detail.oval(0,center,z,.004,.003,.00024,0xffddb9)
+      }
+      return detail.combine(body)
+    }
     const body = cutout(polygon, depth)
     const pos = body.attributes.position, normal = body.attributes.normal
     const colors = new T.BufferAttribute(new Float32Array(pos.count * 3), 3)
-    const rgb = new T.Color(), back = new T.Color(0x355572), belly = new T.Color(0xd6d7c6)
+    const rgb = new T.Color()
     for (let j = 0; j < pos.count; j++) {
       const x = pos.getX(j), y = pos.getY(j), z = pos.getZ(j)
-      const r = fish ? profile((i + z / depth) / FOOD_PORTIONS.herring) : radius
       const skin = Math.abs(normal.getZ(j)) < .5 && Math.hypot(x, y) > .994
-      if (skin && fish) {
-        rgb.copy(back).lerp(belly, Math.max(0, Math.min(1, x * .91 + .45)))
-        rgb.multiplyScalar(.94 + .12 * Math.cos(x * 23 + y * 14 + i))
-      } else if (skin) rgb.setHex(0x791e1b).multiplyScalar(.92 + .16 * Math.cos(x * 15 - y * 13 + i))
-      else rgb.setHex(fish ? 0xe7b28d : 0xc85b51)
-      pos.setXYZ(j, x * r, y * (fish ? .015 + .25 * r : radius), z - depth * .5)
+      if (skin) rgb.setHex(0x791e1b).multiplyScalar(.92 + .16 * Math.cos(x * 15 - y * 13 + i))
+      else rgb.setHex(0xc85b51)
+      pos.setXYZ(j, x * radius, y * radius, z - depth * .5)
       colors.setXYZ(j, rgb.r, rgb.g, rgb.b)
     }
     body.computeVertexNormals()
     body.setAttribute('color', colors)
-    const detail = new Model()
     const rand = random(931 + 673 * i)
     for (const side of [-1, 1]) {
       const z = side * (depth / 2 + .00008)
-      if (fish) {
-        for (let j = -4; j <= 4; j++) {
-          const x = j * .182
-          if (x < stop + .14) continue
-          for (const a of [-1,1]) {
-            detail.add(new T.BoxGeometry(.00094,.013,.00012).rotateZ(a * .54),0xf7d8b7,x*radius,a*.009,z)
-          }
-        }
-        if (stop < 0) detail.oval(0,0,z,.004,.003,.00024,0xffddb9)
-      } else for (let j = 0; j < (lite ? 12 : 20); j++) {
+      for (let j = 0; j < (lite ? 12 : 20); j++) {
         const a = rand() * 2 * pi, r = Math.sqrt(rand()) * .0307
         const x = Math.sin(a) * r, y = Math.cos(a) * r, size = .0013 + rand() * .0024
         if (x < (stop + .135) * radius) continue
@@ -156,30 +158,61 @@ function portion(kind: FoodKind, i: number, lite: boolean) {
     mesh.geometry = whole
     for (const part of bites.splice(1)) part.dispose()
   }
-  return { mesh, radius, depth, home, rest, bitten, reset }
+  return { mesh, radius, depth, home, rest, bitten, reset, tail }
+}
+
+const plateX = -.938, plateZ = -.291
+const stretchX = 1.28, stretchZ = 2.14
+const knifeSlope = .02
+
+// The end of the handle projects beyond the rim for pickup. Support the
+// wood, brass collar and steel on three rings following the porcelain.
+function onion(tray: Model, home: T.Vector3, lite: boolean) {
+  function slice(x: number, z: number, radius: number, clearance = 0) {
+    for (let ring = 0; ring < 3; ring++) {
+      const outer = radius - ring * .0057
+      const inner = outer - .0052
+      const shape = [[inner, .16], [inner+.0007,0], [outer-.0007,0], [outer,.14],
+        [outer,.88], [outer-.0009,1], [inner+.001,1], [inner,.9], [inner,.16]]
+      const strip = new T.LatheGeometry(shape.map(([r,y]) => new T.Vector2(r, y)), lite ? 16 : 28)
+      const p = strip.attributes.position
+      for (let i = 0; i < p.count; i++) {
+        const X = p.getX(i) + x, Z = p.getZ(i) + z
+        const r = Math.hypot((X - plateX) / stretchX, (Z - plateZ) / stretchZ)
+        const floor = .77 + Math.min(.014, Math.max(0, r - .084) * .875)
+        const top = clearance ? home.y - Math.tan(knifeSlope) * (X - home.x) - clearance / Math.cos(knifeSlope)
+          : floor + .007
+        p.setY(i, floor + (top - floor) * p.getY(i))
+      }
+      strip.computeVertexNormals()
+      tray.add(strip, [0xbe6784,0xffd5cd,0xfff0ce][ring], x, 0, z)
+    }
+  }
+  slice(-.88,-.451,.029,.012)
+  slice(-.923,-.477,.019,.013)
+  slice(-.98,-.473,.019,.0022)
+  slice(-1.045,-.249,.02)
+  slice(-.885,-.361,.027)
+  slice(-.846,-.32,.022)
+  slice(-.91,-.211,.024)
 }
 
 function dish(scene: T.Scene, kind: FoodKind, lite: boolean) {
   const fish = kind === 'herring', side = fish ? -1 : 1
   const tray = new Model()
+  const home = fish ? new T.Vector3(-.84,.798,-.476) : new T.Vector3(-.817,.799,.373)
+  const rest = fish ? new T.Quaternion().setFromEuler(new T.Euler(0, pi / 2, pi / 2 - knifeSlope,'ZYX'))
+    : new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0), -pi/2)
   if (fish) {
     const plate = new T.LatheGeometry(
-      [[0,0],[.075,0],[.095,.012],[.107,.023],[.106,.026],[.099,.026],[.079,.014],[.063,.012],[0,.012]]
-        .map(([r,y]) => new T.Vector2(r, y)), 40
+      [[0,0],[.075,0],[.095,.01],[.107,.023],[.106,.026],[.1,.026],[.084,.012],[0,.012]]
+        .map(([r,y]) => new T.Vector2(r, y)), 56
     )
-    tray.add(plate.scale(1,1,1.94), 0xedece2, -.964,.758,-.286)
-    for (const [r,y] of [[.096,.7825],[.104,.784]]) {
-      tray.add(new T.TorusGeometry(r,.0015,5,44).rotateX(pi / 2).scale(1,1,1.94), 0x33578d, -.964,y,-.286)
+    tray.add(plate.scale(stretchX,1,stretchZ), 0xedece2, plateX,.758,plateZ)
+    for (const [r,y] of [[.096,.7805],[.104,.784]]) {
+      tray.add(new T.TorusGeometry(r,.0015,5,56).rotateX(pi / 2).scale(stretchX,1,stretchZ), 0x33578d, plateX,y,plateZ)
     }
-    // Leave the inedible fin behind after the eighth piece.
-    tray.add(cutout([[-.021,-.161],[-.012,-.139],[-.039,-.085],[-.002,-.109],[.041,-.086],[.012,-.139],[.021,-.161]], .005)
-      .rotateX(pi / 2), 0x516f80, -.975, .801)
-    for (let j = -3; j <= 3; j++) {
-      tray.add(new T.BoxGeometry(.001,.001,.043).rotateY(j * .17),silver,-.975 + j*.006,.801,-.131)
-    }
-    for (const [x,z] of [[-.912,-.235],[-.909,-.304],[-.919,-.367],[-1.035,-.253],[-.924,-.17]]) {
-      for (const r of [.014,.019]) tray.ring(x,.781,z,r,.0027,0xffefd0)
-    }
+    onion(tray, home, lite)
   } else {
     tray.add(new RoundedBoxGeometry(.316,.016,.411,3,.008),0xb9804e,-.914,.766,.301)
     for (let i = -3; i <= 3; i++) tray.box(-.914+i*.04,.7741,.301,.0017,.00025,.397,0x93603c)
@@ -187,11 +220,9 @@ function dish(scene: T.Scene, kind: FoodKind, lite: boolean) {
     tray.oval(-.975,.81,.137,.011,.011,.012,0x923c28)
     tray.add(new T.TorusGeometry(.009,.002,5,18),0xeac098,-.975,.81,.14)
   }
-  const home = new T.Vector3(-.817,.799,side * .373)
-  const rest = new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0), -side * pi/2)
-  // Two small brass rests keep the fingers clear of the board on pickup.
-  for (const offset of [-.075,.075]) {
-    const base = fish ? .758 : .774
+  // Two small brass rests on the sausage board.
+  if (!fish) for (const offset of [-.075,.075]) {
+    const base = .774
     tray.add(new RoundedBoxGeometry(.049,.787 - base,.013,2,.003),0xaf8247,home.x,(base+.787)/2,home.z+offset)
   }
   const plate = tray.mesh(fish ? 'Salted herring and onion on porcelain' : 'Sausage, slices and knife')

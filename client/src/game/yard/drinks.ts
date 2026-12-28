@@ -18,6 +18,7 @@ import {
   TOAST_LOWER_MS,
   TOAST_RAISE_MS,
   pourProgress,
+  vodkaMs,
   VODKA_SHAKE_MS,
   VODKA_SHOTS,
   VODKA_SWALLOW_MS,
@@ -72,11 +73,11 @@ export function shotFrame(event: SeatGesture | undefined, now: number, enabled: 
   const toastRise = pulse(clink, 0, 0.36, 0.71, 1.12)
   const contact = pulse(clink, 0.16, 0.49, 0.56, 0.93)
   const drink = v.drinkAt === undefined ? -Infinity : now - v.drinkAt
-  const lips = pulse(drink, 790, 1310, 2040, 2380)
-  const tilt = pulse(drink, 1295, 2090, 2110, 2280)
-  const fill = step(0.425, 0.624, pour) * (1 - step(VODKA_SWALLOW_MS - 405, VODKA_SWALLOW_MS + 405, drink))
-  const grip = cardStroke(12, 258, age) * cardStroke(0, 184, lowered - now)
-  const reach = cardStroke(0, 250, age) * cardStroke(0, SHOT_CONTACT_MS, lowered - now)
+  const lips = pulse(drink, vodkaMs(790), vodkaMs(1310), vodkaMs(2040), vodkaMs(2380))
+  const tilt = pulse(drink, vodkaMs(1295), vodkaMs(2090), vodkaMs(2110), vodkaMs(2280))
+  const fill = step(0.425, 0.624, pour) * (1 - step(VODKA_SWALLOW_MS - vodkaMs(405), VODKA_SWALLOW_MS + vodkaMs(405), drink))
+  const grip = cardStroke(vodkaMs(12), vodkaMs(258), age) * cardStroke(0, vodkaMs(184), lowered - now)
+  const reach = cardStroke(0, vodkaMs(250), age) * cardStroke(0, SHOT_CONTACT_MS, lowered - now)
   const phase = (now - (event?.started ?? now)) * 0.001
   return { pour, rise, lift, toastRise, contact, lips, tilt, fill, grip, reach, phase }
 }

@@ -65,7 +65,7 @@ export function Home({ create, join, ready, login, mode, setMode }: {
         <div className="hero-facts" aria-label="Параметры игры">
           <span><UsersRound size={16} /> {checkers?'2 игрока':blackjack?'1–6 игроков':quiz ? '3 игрока' : '2–6 игроков'}</span>
           <span><Layers3 size={16} /> {checkers?'Поле 8 × 8':blackjack?'Блэкджек 3:2':quiz ? '15 областей' : poker ? 'Блайнды 10/20' : '36 или 52 карты'}</span>
-          <span><LockKeyhole size={15} /> {login ? "Вход через Telegram" : "Закрытая комната"}</span>
+          <span><LockKeyhole size={15} /> {login ? "Вход через Telegram" : mode === 'durak' ? "Вход по коду" : "Закрытая комната"}</span>
         </div>
       </div>
       {yard ? <div className="yard-preview yard-home"><YardCanvas/><LocationTitle/></div> : checkers?<CheckersArt/>:quiz ? <div className="hero-art atlas-hero" aria-hidden="true">

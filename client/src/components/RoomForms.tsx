@@ -15,8 +15,8 @@ export function Toggle({ label, checked, onChange }: { label: string; checked: b
   </label>
 }
 
-function Password({ password, onChange, required, changing }: {
-  password: string; onChange: (value: string) => void; required: boolean; changing?: boolean
+function Password({ password, onChange, required, changing, autoComplete = 'off' }: {
+  password: string; onChange: (value: string) => void; required: boolean; changing?: boolean; autoComplete?: 'new-password' | 'off'
 }) {
   const [visible, setVisible] = useState(false)
   return <label className="field">
@@ -24,7 +24,7 @@ function Password({ password, onChange, required, changing }: {
     <span className="password-wrap">
       <input type={visible ? 'text' : 'password'} value={password} onChange={event => onChange(event.target.value)}
         placeholder={changing ? 'Оставьте пустым, чтобы сохранить' : 'Не менее 4 символов'}
-        minLength={4} maxLength={96} required={required} autoComplete="off" />
+        minLength={4} maxLength={96} required={required} autoComplete={autoComplete} />
       <button type="button" className="icon-button password-visibility" aria-label={visible ? 'Скрыть пароль' : 'Показать пароль'}
         onClick={() => setVisible(!visible)}>{visible ? <EyeOff size={18} /> : <Eye size={18} />}</button>
     </span>
@@ -90,7 +90,7 @@ export function RoomForm({ room, done, mode = 'durak' }: { room?: RoomView; done
     setSettings(current => ({ ...current, [key]: value }))
   const mustEnterPassword = requirePassword && !room?.passwordRequired
 
-  return <form className="dialog-form" onSubmit={async event => {
+  return <form className="dialog-form" autoComplete="off" onSubmit={async event => {
     event.preventDefault()
     if (busy) return
     const validated = settingsSchema.safeParse(train ? { ...settings, maxPlayers: 4 } : settings)
@@ -127,7 +127,7 @@ export function RoomForm({ room, done, mode = 'durak' }: { room?: RoomView; done
     <div className="form-grid">
       <label className="field"><span>Название комнаты</span><input value={settings.name} onChange={event => change('name', event.target.value)} required minLength={2} maxLength={40} /></label>
       {!room && <label className="field"><span>Имя создателя</span><input value={name} onChange={event => setName(event.target.value)} required minLength={2} maxLength={24} /></label>}
-      {requirePassword && <Password password={password} onChange={setPassword} required={mustEnterPassword} changing={room?.passwordRequired} />}
+      {requirePassword && <Password autoComplete="new-password" password={password} onChange={setPassword} required={mustEnterPassword} changing={room?.passwordRequired} />}
       {!room && durak && <label className="field"><span>Локация</span>
         <select value={location} onChange={event => setLocation(event.target.value as YardLocation)}>
           {YARD_LOCATIONS.map(key => <option key={key} value={key}>{YARD_NAMES[key]}</option>)}
@@ -142,7 +142,7 @@ export function RoomForm({ room, done, mode = 'durak' }: { room?: RoomView; done
         {[1000, 2000, 5000].map(n => <option value={n} key={n}>{n} фишек</option>)}
       </select></label> : <label className="field"><span>Колода</span><select value={settings.deckSize}
         onChange={event => change('deckSize', Number(event.target.value) as DeckSize)}>
-        <option value={52}>52 карты</option><option value={36}>36 карт</option>
+        <option value={36}>36 карт</option><option value={52}>52 карты</option>
       </select></label>}
       {!poker && !quiz && !checkers && !blackjack && <label className="field"><span>Правила дурака</span>
         <select value={settings.variant ?? 'throwIn'} onChange={event => change('variant', event.target.value as RoomSettings['variant'])}>
@@ -175,7 +175,10 @@ export function RoomForm({ room, done, mode = 'durak' }: { room?: RoomView; done
         <Toggle label="Наказание шулера" checked={!!settings.cheatPenalty} onChange={value => change('cheatPenalty', value)} />
         <p>Если обман раскрыли, шулер получает ещё одну карту из колоды, пока она не опустела.</p>
       </div>}
-      <Toggle label="Требовать пароль при входе" checked={requirePassword} onChange={setRequirePassword} />
+      <Toggle label="Требовать пароль при входе" checked={requirePassword} onChange={enabled => {
+        setRequirePassword(enabled)
+        if (!enabled) setPassword('')
+      }} />
       <Toggle label="Разрешить зрителей" checked={settings.spectators} onChange={value => change('spectators', value)} />
       <Toggle label="Текстовый чат" checked={settings.chat} onChange={value => change('chat', value)} />
       <Toggle label="Звуки в комнате" checked={settings.sound} onChange={value => change('sound', value)} />

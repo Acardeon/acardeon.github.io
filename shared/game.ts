@@ -137,35 +137,42 @@ export type Phase =
 export type LivePhase = 'DEALING' | 'ATTACK' | 'DEFENSE' | 'TAKING' | 'ROUND_RESOLUTION'
 // Gestures run on the room clock, regardless of each viewer's card speed.
 export const VODKA_SHOTS = 20
-export const VODKA_POUR_MS = 3000
+// Only the physical motions speed up. Keep integer millisecond timestamps
+// across the network, including when a helper has to pass the bottle.
+export const VODKA_SPEED = 1.3
+export const vodkaMs = (ms: number) => Math.round(ms / VODKA_SPEED)
+const POUR_BASE_MS = 3000
+export const VODKA_POUR_MS = vodkaMs(POUR_BASE_MS)
 // Only the outward and return legs slow down across the bench.
-const PASS_OUT_MS = VODKA_POUR_MS * 0.24
-const PASS_BACK_MS = VODKA_POUR_MS * 0.20
+const PASS_OUT = 0.24
+const PASS_BACK = 0.20
 const PASS_STRETCH = 4
+const ASSISTED = 1 + (PASS_OUT + PASS_BACK) * (PASS_STRETCH - 1)
+const ASSISTED_POUR_MS = vodkaMs(POUR_BASE_MS * ASSISTED)
 export function getPourDuration(helperId?: string) {
-  return VODKA_POUR_MS + (helperId ? (PASS_OUT_MS + PASS_BACK_MS) * (PASS_STRETCH - 1) : 0)
+  return helperId ? ASSISTED_POUR_MS : VODKA_POUR_MS
 }
 export function pourProgress(elapsedMs: number, helperId?: string) {
-  const duration = getPourDuration(helperId)
-  const time = Math.max(0, Math.min(duration, elapsedMs))
-  if (!helperId) return time / duration
-  if (time < PASS_STRETCH * PASS_OUT_MS) return time / (PASS_STRETCH * VODKA_POUR_MS)
-  if (time > duration - PASS_STRETCH * PASS_BACK_MS) return 1 - (duration - time) / (PASS_STRETCH * VODKA_POUR_MS)
-  return (time - PASS_OUT_MS * (PASS_STRETCH - 1)) / VODKA_POUR_MS
+  const fraction = Math.max(0, Math.min(1, elapsedMs / getPourDuration(helperId)))
+  if (!helperId) return fraction
+  const time = fraction * ASSISTED
+  if (time < PASS_STRETCH * PASS_OUT) return time / PASS_STRETCH
+  if (time > ASSISTED - PASS_STRETCH * PASS_BACK) return 1 - (ASSISTED - time) / PASS_STRETCH
+  return time - PASS_OUT * (PASS_STRETCH - 1)
 }
-export const VODKA_SWALLOW_MS = 1700
+export const VODKA_SWALLOW_MS = vodkaMs(1700)
 export const VODKA_SHAKE_MS = 60000
-export const TOAST_RAISE_MS = 800
+export const TOAST_RAISE_MS = vodkaMs(800)
 export const TOAST_WAIT_MS = 10000
-export const TOAST_CLINK_MS = 1000
-export const TOAST_LOWER_MS = 600
+export const TOAST_CLINK_MS = vodkaMs(1000)
+export const TOAST_LOWER_MS = vodkaMs(600)
 // Enough for the full throw, including its return, at the slowest card speed.
 export const TOAST_CARD_MS = 1300
 // Drinks and food carry an absolute schedule, including any queue or handoff.
 // These defaults describe the solo gestures without a refill or a transfer.
 export const GESTURE_MS = {
   smoke: 4600, like: 4800, beer: 5400, middle: 3600,
-  vodka: 3000, toast: TOAST_RAISE_MS + TOAST_WAIT_MS + TOAST_LOWER_MS,
+  vodka: vodkaMs(3000), toast: TOAST_RAISE_MS + TOAST_WAIT_MS + TOAST_LOWER_MS,
   herring: foodTiming({ kind: 'herring', index: 0, route: ['self'] }).endAt,
   sausage: foodTiming({ kind: 'sausage', index: 0, route: ['self'] }).endAt,
 } as const
@@ -315,6 +322,18 @@ export function yardSlots(players: Pick<RoomMember, 'chair'>[], train = false): 
   let first = 0
   for (let i = 1; i < 4; i++) if (matches(i) > matches(first)) first = i
   return [...chairs.slice(first), ...chairs.slice(0, first)]
+}
+
+// Four players sit on four sides, including in the compartment. Other
+// layouts keep all six physical places, even when a seat is unoccupied.
+export function yardOpposite<T extends Pick<RoomMember, 'id' | 'chair'>>(players: T[], id: string): T | undefined {
+  const index = players.findIndex(player => player.id === id)
+  if (index < 0) return
+  const chairs = yardChairs(players)
+  const slots = yardSlots(players)
+  const side = slots.indexOf(chairs[index])
+  const across = slots[(side + slots.length / 2) % slots.length]
+  return players[chairs.indexOf(across)]
 }
 
 export interface SeatSwap {

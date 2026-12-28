@@ -1,5 +1,5 @@
 import { Matrix4, Quaternion, Vector3, type Group, type PerspectiveCamera, type Scene } from 'three'
-import { FOOD_PORTIONS, foodTiming, type FoodKind, type FoodSchedule } from '../../../../shared/food.js'
+import { FOOD_PORTIONS, FOOD_SPEED, foodKeyframes, type FoodKind, type FoodSchedule } from '../../../../shared/food.js'
 import type { SeatGesture, TrainState } from '../../../../shared/game.js'
 import { knifeTip, supper } from './trainProps.js'
 import { cardStroke, step, type WristPose } from './throw.js'
@@ -7,7 +7,7 @@ import { cardStroke, step, type WristPose } from './throw.js'
 type Dish = ReturnType<typeof supper>[FoodKind]
 type Piece = Dish['pieces'][number]
 type Seat = { root: Group }
-type Pose = { position: Vector3; rotation: Quaternion; arc?: { from: Pose; to: Pose; u: number } }
+type Pose = { position: Vector3; rotation: Quaternion; palm?: Quaternion; arc?: { from: Pose; to: Pose; u: number } }
 type Active = { order: FoodSchedule; route: number[]; time: number }
 const dishes = ['herring', 'sausage'] as const
 const axis = new Vector3(0, 1, 0)
@@ -69,10 +69,39 @@ function roll(seat: Seat, pose: Pose, at: number): number {
   return Math.atan2(z.x, z.z) - Math.atan2(-gripCenter.x, -gripCenter.z)
 }
 
-function grasp(seat: Seat, pose: Pose, at: number, reach: number, grip: number, stand: number): WristPose {
+// A level hand approaches the near edge of the plate. Steer the point
+// around the forearm on the way to the mouth or the next pair of hands.
+function cuttingGrip(pose: Pose): Quaternion {
+  if (pose.palm) return pose.palm
+  const thumb = down.clone().applyQuaternion(pose.rotation)
+  const raised = step(0.815, 1.028, pose.position.y)
+  const forward = new Vector3(0.12 + 0.97 * step(-0.65, 0, pose.position.x), -0.21 + 0.37 * raised, 1)
+  return facing(thumb, forward.cross(thumb))
+}
+
+function swing(pose: Pose) {
+  if (!pose.arc) return pose
+  const { from, to, u } = pose.arc
+  // Interpolate the palm first. Slerping the blade alone can carry its
+  // axis through the elbow and flip the wrist when eating one's own slice.
+  const start = cuttingGrip(from), finish = cuttingGrip(to)
+  const palm = start.clone().slerp(finish, u)
+  const forward = new Vector3(0, 0, -1).applyQuaternion(start)
+    .lerp(new Vector3(0, 0, -1).applyQuaternion(finish), u)
+    .addScaledVector(new Vector3(0.36, 0.28, 0), 4 * u * (1 - u)).normalize()
+  palm.premultiply(new Quaternion().setFromUnitVectors(new Vector3(0, 0, -1).applyQuaternion(palm), forward))
+  const roll = start.invert().multiply(from.rotation).slerp(finish.invert().multiply(to.rotation), u)
+  // Clear the bottle neck before bringing the tail towards the table centre.
+  const position = pose.position.clone()
+  position.z -= 0.075 * 4 * u * (1 - u)
+  return { ...pose, position, rotation: palm.clone().multiply(roll), palm }
+}
+
+function grasp(seat: Seat, pose: Pose, at: number, reach: number, grip: number, stand: number, cutting: boolean): WristPose {
   const inv = seat.root.quaternion.clone().invert()
   const center = seat.root.worldToLocal(along(pose, at))
-  const rotation = inv.multiply(pose.rotation).multiply(new Quaternion().setFromAxisAngle(axis, roll(seat, pose, at)))
+  const rotation = cutting ? inv.multiply(cuttingGrip(pose))
+    : inv.multiply(pose.rotation).multiply(new Quaternion().setFromAxisAngle(axis, roll(seat, pose, at)))
   const position = center.sub(gripCenter.clone().applyQuaternion(rotation))
   return { position, rotation, reach, grip, stand, scale: 1, curl: 0, opening: 0, gesture: 'knife', gripRadius: 0.014 }
 }
@@ -83,7 +112,7 @@ function skewer(dish: Dish, piece: Piece, slide: number) {
   return pivot(tip, facing(stabDirection, new Vector3(0, 0, dish.side)))
 }
 
-function preparation(dish: Dish, piece: Piece, stab: Pose, times: ReturnType<typeof foodTiming>, t: number) {
+function preparation(dish: Dish, piece: Piece, stab: Pose, times: ReturnType<typeof foodKeyframes>, t: number) {
   const { knifeAt, cutAt, stabAt, liftAt, cuts } = times
   const rest = { position: dish.home, rotation: dish.rest }
   if (t <= knifeAt) return rest
@@ -93,6 +122,12 @@ function preparation(dish: Dish, piece: Piece, stab: Pose, times: ReturnType<typ
     return { position, rotation: stab.rotation }
   }
   if (!cuts) return move(rest, stab, cardStroke(knifeAt, stabAt, t), 0.129, 0.15)
+  if (piece.tail) {
+    // The last serving is already detached. Pick it up whole with the fin.
+    const above = { position: stab.position.clone().addScaledVector(axis, 0.086), rotation: stab.rotation }
+    if (t <= cutAt) return move(rest, above, cardStroke(knifeAt, cutAt, t), 0.09)
+    return move(above, stab, cardStroke(cutAt, stabAt, t), 0)
+  }
   const saw = cardStroke(cutAt - 1030, cutAt, t)
   const stroke = Math.sin(saw * Math.PI * 4) * Math.sin(saw * Math.PI)
   const z = piece.home.z - (dish.side * piece.depth) / 2
@@ -128,6 +163,8 @@ function feeding(seat: Seat, piece: Piece, stab: Pose, mouth: Vector3, bites: nu
   const x = towardHand.clone().multiplyScalar(-stabDirection.x).addScaledVector(lateral, -stabDirection.y)
   const y = towardHand.clone().multiplyScalar(-stabDirection.y).addScaledVector(lateral, stabDirection.x)
   const turn = facing(y, x).premultiply(seat.root.quaternion)
+  // Roll the long fin out from under the chin, keeping the skewer axis.
+  if (piece.tail) turn.multiply(new Quaternion().setFromAxisAngle(stabDirection, -0.85))
   const rotation = turn.clone().multiply(stab.rotation)
   const phase = (time - bites[0]) * 0.001
   const idle = new Vector3(-0.095 + 0.007 * Math.sin(phase * 3.2), 1.039 + 0.01 * Math.sin(phase * 4.4), 0.343)
@@ -157,7 +194,7 @@ export function food(scene: Scene, lite: boolean, seats: Seat[]) {
   ) {
     const dish = table[order.kind]
     const piece = dish.pieces[order.index]
-    const times = foodTiming(order)
+    const times = foodKeyframes(order)
     const { knifeAt, stabAt, liftAt, passAt, bites, returnAt, dropAt, endAt } = times
     const last = route.length - 1
     const eater = route[last]
@@ -171,6 +208,7 @@ export function food(scene: Scene, lite: boolean, seats: Seat[]) {
       feeding(seat, piece, stab, mouthPoint(seat, eater === local ? camera : undefined, lips?.(eater)), bites, t)
     const first = bites[0] - 736,
       after = bites[2] + 819
+    const carry = (pose: Pose) => order.kind === 'herring' ? swing(pose) : pose
     function motion(t: number): Pose {
       if (t < liftAt) return preparation(dish, piece, stab, times, t)
       if (t >= dropAt) return rest
@@ -178,11 +216,17 @@ export function food(scene: Scene, lite: boolean, seats: Seat[]) {
       let from = liftAt
       for (let j = 0; j < last; j++) {
         const to = passAt[j]
-        if (t < to + 120) return move(previous, passes[j], cardStroke(from, to - 115, t), 0.064)
+        if (t < to + 120) {
+          const arc = move(previous, passes[j], cardStroke(from, to - 115, t), 0.064)
+          return j === 0 ? carry(arc) : arc
+        }
         previous = passes[j]
         from = to + 120
       }
-      if (t < first) return move(previous, eat(first), cardStroke(from, first, t), 0.062)
+      if (t < first) {
+        const arc = move(previous, eat(first), cardStroke(from, first, t), 0.062)
+        return last ? arc : carry(arc)
+      }
       if (t <= after) return eat(t)
       previous = eat(after)
       from = after
@@ -194,7 +238,7 @@ export function food(scene: Scene, lite: boolean, seats: Seat[]) {
         from = to + 120
       }
       const above = { position: dish.home.clone().addScaledVector(axis, 0.173), rotation: dish.rest }
-      if (t <= dropAt - 506) return move(previous, above, cardStroke(from, dropAt - 506, t), 0.046, 0.166)
+      if (t <= dropAt - 506) return carry(move(previous, above, cardStroke(from, dropAt - 506, t), 0.046, 0.166))
       return move(above, rest, cardStroke(dropAt - 506, dropAt, t), 0)
     }
 
@@ -232,7 +276,8 @@ export function food(scene: Scene, lite: boolean, seats: Seat[]) {
       const palm = time < start ? motion(start) : time > finish ? motion(finish) : blade
       const meal = j !== last ? 0 : cardStroke(first - 736, first, time) - cardStroke(after, after + 723, time)
       const stand = (j === 0 ? 0.8 : 0.67) * reach * (1 - meal)
-      const pose = grasp(seats[i], palm, last === 0 ? 0 : j % 2 ? -0.044 : 0.044, reach, grip, stand)
+      const pose = grasp(seats[i], palm, last === 0 ? 0 : j % 2 ? -0.044 : 0.044, reach, grip, stand,
+        j === 0 && order.kind === 'herring')
       wrists.set(i, pose)
       const aim = along(palm, 0.15)
       if (meal) aim.lerp(seat.root.localToWorld(new Vector3(-0.048, 1.05, 0.387)), meal)
@@ -268,7 +313,7 @@ export function food(scene: Scene, lite: boolean, seats: Seat[]) {
           if (now >= order.endAt) continue
           const route = order.route.map((key) => players.findIndex((p) => p.id === key))
           if (route.length && route.every((i) => seats[i]) && dish.pieces[order.index]) {
-            current = { order, route, time: now - order.startAt }
+            current = { order, route, time: (now - order.startAt) * FOOD_SPEED }
             used = order.index
           }
         }

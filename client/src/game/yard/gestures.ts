@@ -1,4 +1,4 @@
-import { foodTiming } from '../../../../shared/food.js'
+import { FOOD_SPEED, foodKeyframes } from '../../../../shared/food.js'
 import {
   AdditiveBlending,
   Color,
@@ -56,8 +56,9 @@ export function actionFrame(event: SeatGesture | undefined, now: number, enabled
   const t = pending || start === undefined || !duration || event?.cancelled ? 1 : clamp((now - start) / duration, 0, 1)
   let bite = 0, chew = 0
   if (enabled && food?.startAt !== undefined && t < 1) {
-    for (const at of foodTiming(food).bites) {
-      const dt = now - food.startAt - at
+    const elapsed = (now - food.startAt) * FOOD_SPEED
+    for (const at of foodKeyframes(food).bites) {
+      const dt = elapsed - at
       bite += ease(dt, -375, -74, -12, 118)
       chew += ease(dt, 75, 235, 855, 1280) * (0.5 - 0.5 * Math.cos(dt * 0.015))
     }

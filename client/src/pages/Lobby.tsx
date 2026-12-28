@@ -59,7 +59,7 @@ export function Lobby({ room, self, settings, summary }: {
   return <main className="lobby-main">
     <div className="lobby-title">
       <div>
-        <span className="status-chip"><ShieldCheck size={15} /> Закрытая комната</span>
+        <span className="status-chip"><ShieldCheck size={15} /> {room.passwordRequired ? 'Вход с паролем' : 'Вход по коду'}</span>
         <h1>{room.settings.name}</h1>
       </div>
       <button className="button ghost" onClick={() => void request('room:leave', {})}><ArrowLeft size={17} /> Выйти из комнаты</button>

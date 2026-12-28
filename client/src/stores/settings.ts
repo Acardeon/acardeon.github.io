@@ -40,17 +40,22 @@ export const useSettings = create<SettingsStore>()(persist(
     profile: { name: 'Игрок ' + (100 + Math.floor(Math.random() * 900)), avatar: 'crown' },
     location: 'summer', yard: false, yardControls: 'classic', cameraSensitivity: 100, yardHints: true, ambience: 42,
     sound: true, volume: 65, effects: 55, animated: true, animationSpeed: .75,
-    oled: false, russianRanks: false, hints: true, mobileTextHints: false, sort: 'suit', back: 'classic', table: 'pine', scale: 120, showPing: false,
+    oled: false, russianRanks: false, hints: true, mobileTextHints: false, sort: 'rank', back: 'classic', table: 'pine', scale: 120, showPing: false,
     patch: change => set(change),
   }),
   {
     name: 'durak.preferences.v1',
-    version: 3,
+    version: 4,
     migrate: (raw, version) => {
       const old = raw as SettingsStore
-      return { ...old, sort: old.sort === 'free' ? 'suit' : old.sort,
-        scale: version < 2 && old.scale === 100 ? 120 : old.scale,
-        animationSpeed: version < 2 && old.animationSpeed === 1 ? .75 : old.animationSpeed }
+      // Earlier defaults were manual (before v3) and suit (v3). Keep a
+      // deliberate switch to manual mode and migrate the old defaults once.
+      return {
+        ...old,
+        sort: version >= 3 && old.sort === 'free' ? 'free' : 'rank',
+        ...(version < 2 && old.scale === 100 && { scale: 120 }),
+        ...(version < 2 && old.animationSpeed === 1 && { animationSpeed: .75 }),
+      }
     },
   },
 ))
