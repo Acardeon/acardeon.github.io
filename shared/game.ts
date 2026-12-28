@@ -25,11 +25,11 @@ export type AvatarIcon = (typeof AVATARS)[number]
 export type Photo = `photo-${string}`
 export type Avatar = AvatarIcon | Photo
 
-export const MODELS = ['M01', 'M02', 'M03', 'M04', 'M05', 'M06'] as const
+export const MODELS = ['M01', 'M02', 'M03', 'M04', 'M05', 'M06', 'M07'] as const
 export type ModelId = typeof MODELS[number]
 export const MODEL_NAMES: Record<ModelId, string> = {
   M01: 'Вова Адидас', M02: 'Вован', M03: 'Кащей',
-  M04: 'Беляков', M05: 'Свидетель', M06: 'Скуфьин',
+  M04: 'Беляков', M05: 'Свидетель', M06: 'Скуфьин', M07: 'Мио',
 }
 
 export function assignModels(players: Pick<Profile, 'model'>[]): ModelId[] {

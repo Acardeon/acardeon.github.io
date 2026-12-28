@@ -13,7 +13,7 @@ import { drawFinale, finale } from './finale.js'
 import { reactions } from './reactions.js'
 import { botGaze, follow, followBot, watchPlay } from './interpolate.js'
 import { controls } from './look.js'
-import { eyeHeight, forearm, restingRightArm, seatedBody, man, neutral, segment } from './men.js'
+import { eyeHeight, forearm, restingRightArm, seatedBody, man, segment } from './men.js'
 import { clamp, rad } from './mesh.js'
 import { step } from './throw.js'
 import { compartmentSeats, seatPlan } from './seats.js'
@@ -146,7 +146,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       const entry = preview.get(id)
       if (!entry) {
         const actor = man(next.models[i], lite)
-        actor.pose(neutral, neutral, 0, 0, 0, true)
+        actor.lobby(0)
         placeActor(actor, point)
         scene.add(actor.root)
         preview.set(id, { actor, point })
@@ -183,7 +183,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
       const actor = man(id, lite)
       actor.root.position.set(i === 0 ? 0 : -0.9, 0, i === 0 ? -0.9 : 0)
       actor.root.rotation.y = i === 0 ? 0 : Math.PI / 2
-      actor.pose(neutral, neutral, 0, 0, 0, true)
+      actor.lobby(0)
       scene.add(actor.root)
     }
   }
@@ -401,7 +401,7 @@ export function stage(canvas: HTMLCanvasElement, state: StageState, failed: () =
     const game = state.game
     if (state.lobby) {
       changeBenches(now)
-      for (const {actor} of preview.values()) actor.pose(neutral,neutral,0,state.animate ? now/1000 : 0,0,true)
+      for (const {actor} of preview.values()) actor.lobby(state.animate ? now/1000 : 0)
     }
     const t = state.animate ? now / 1000 : 0
     if (state.animate && (!lite || winter || train)) wind(t)

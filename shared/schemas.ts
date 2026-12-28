@@ -80,7 +80,7 @@ export const schemas = {
   'room:settings': z.strictObject({ settings: settingsSchema, password: passwordSchema.nullable().optional() }),
   'room:lobby': empty,
   'room:addBot': z.strictObject({ config: bot.optional() }),
-  'room:bot': z.strictObject({ playerId, config: bot, name: safeLabel(2, 24).optional() }),
+  'room:bot': z.strictObject({ playerId, config: bot, name: safeLabel(2, 24).optional(), model: profileSchema.shape.model }),
   'club:move': z.strictObject({...action,move:z.union([
     z.strictObject({kind:z.literal('step'),from:z.number().int().min(0).max(63),to:z.number().int().min(0).max(63)}),
     z.strictObject({kind:z.literal('bet'),amount:z.number().int().positive().max(1000000)}),

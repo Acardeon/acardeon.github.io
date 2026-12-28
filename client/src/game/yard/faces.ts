@@ -3,6 +3,7 @@ import { Float32BufferAttribute, CatmullRomCurve3, Group, MathUtils, Vector3 } f
 import { clamp, random } from './mesh.js'
 import { neckline } from './skin.js'
 import { Shape, type XYZ } from './shape.js'
+import { mioFace } from './mioFace.js'
 
 const pi = Math.PI
 const tau = 2 * pi
@@ -839,6 +840,7 @@ function gaze(m: number, a: Anatomy, lite: boolean) {
 }
 
 export function face(m: number, lite: boolean) {
+  if (m === 7) return mioFace(lite, muscles)
   const a = anatomy(m)
   const head = new Group(),
     sculpture = new Group()

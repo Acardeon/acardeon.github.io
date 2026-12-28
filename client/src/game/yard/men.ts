@@ -1,3 +1,5 @@
+import { mioHair } from './mioHair.js'
+import { mioGreeting, mioMotion } from './mioMotion.js'
 import { bendLimb } from './bend.js'
 import { suit, armhole } from './skin.js'
 import { neutralFace, type Expression } from './reactions.js'
@@ -5,11 +7,11 @@ import { face } from './faces.js'
 import { contactShadow, firstGrip, openHand, opponentGrip, playingHand } from './hands.js'
 import { lower, raisedWaist, sleeveMesh, torso } from './wardrobe.js'
 import { step, type WristPose } from './throw.js'
-import { Euler, Group, Matrix4, Object3D, Quaternion, Vector3 } from 'three'
+import { Euler, Group, Matrix4, Mesh, Object3D, Quaternion, Vector3 } from 'three'
 import { MODELS, type ModelId } from '../../../../shared/game.js'
 import { clamp, rad } from './mesh.js'
 
-// Swatches and proportions sculpted from the six references, in attachment order.
+// Swatches and proportions sculpted from the player references, in attachment order.
 // Shoulder offsets and eye heights are in metres.
 const people = [
   {
@@ -78,7 +80,20 @@ const people = [
     shoulder: 0.22,
     height: 1.168,
   },
+  {
+    skin: 0xffe6db,
+    tan: 0xe9a4a3,
+    flush: 0xf6a0ad,
+    coat: 0x302534,
+    trim: 0x958692,
+    cuff: 0x3c3141,
+    pants: 0x2a2330,
+    shoulder: 0.162,
+    height: 1.156,
+  },
 ]
+// Rig 6 belongs to the train attendant, outside the playable roster.
+export const rigIndex = (id: ModelId) => id === 'M07' ? 7 : MODELS.indexOf(id)
 const leftRight = [-1, 1]
 export const eyeHeight = (model: ModelId) => people[MODELS.indexOf(model)].height
 function group(name: string, parent?: Object3D) {
@@ -88,8 +103,7 @@ function group(name: string, parent?: Object3D) {
   return part
 }
 function sleeve(id: ModelId, side: number, upper: boolean, lite: boolean) {
-  const m = MODELS.indexOf(id)
-  return sleeveMesh(m, people[m], side, upper, lite)
+  return sleeveMesh(rigIndex(id), people[MODELS.indexOf(id)], side, upper, lite)
 }
 export function forearm(id: ModelId, side: number, lite: boolean) {
   return sleeve(id, side, false, lite)
@@ -122,7 +136,8 @@ function armElbow(
   fingers?: Vector3,
   lift = 0,
   raise = 0,
-  atTable = false
+  atTable = false,
+  fold = 0
 ) {
   // Intersect the two joint spheres in jacket space. The upper arm is a
   // little longer than the forearm. Keep the elbow out from the ribs as
@@ -137,6 +152,7 @@ function armElbow(
   const pole = new Vector3(side * (0.36 + 0.68 * forward), -0.85, -0.95 + 0.84 * forward + 0.84 * across)
   // A raised, vertical finger leads the forearm upwards. Let the elbow
   // tuck under it rather than cranking the wrist to point at the ceiling.
+  if (fold) pole.lerp(new Vector3(side * 0.29, -0.61, -1.02), fold)
   if (lift) pole.lerp(new Vector3(side * 0.18, -1, 0.14), lift)
   const along = (distance * distance + upper * upper - lower * lower) / (2 * distance)
   delta.divideScalar(distance)
@@ -225,7 +241,8 @@ function guideHand(
   motion: WristPose,
   target: Vector3,
   facing: Quaternion,
-  local: boolean
+  local: boolean,
+  mio: boolean
 ) {
   const a = motion.reach
   if (a === 0) return
@@ -242,8 +259,10 @@ function guideHand(
   // ribs as the hand sweeps across the chest towards the opposite side.
   const sweep = Math.sin(Math.PI * a)
   const side = local ? -1 : 1
-  cuff.y += 0.081 * sweep
-  cuff.x -= side * 0.058 * sweep
+  // Mio leads with the wrist in a tighter, higher arc followed by a
+  // small outward flourish. Both views use the same path.
+  cuff.y += (mio ? 0.113 - 0.035 * a : 0.081) * sweep
+  cuff.x -= side * (mio ? 0.026 + 0.025 * Math.sin(a * 2 * Math.PI) : 0.058) * sweep
   cuff.z += side * 0.079 * sweep
   const offset = cuff.clone().sub(shoulder)
   const active = step(0, 0.4, a)
@@ -310,8 +329,8 @@ export interface Angles {
 }
 export const neutral: Angles = { yaw: 0, pitch: -17, roll: 0 }
 export function man(id: ModelId, lite = false, restDepth?: number) {
-  const m = MODELS.indexOf(id),
-    p = people[m]
+  const m = rigIndex(id),
+    p = people[MODELS.indexOf(id)]
   const root = group(id),
     pelvis = group('Pelvis', root),
     spine = group('Spine', root)
@@ -321,9 +340,10 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
   neck.add(head)
   neck.position.set(0, p.height - 0.096, 0.019)
   head.position.set(0, 0.096, 0.006)
-  const legs = lower(m, p, lite)
+  const hair = id === 'M07' ? mioHair(chest, neck, head, lite) : undefined
+  const legs = lower(m, p, lite, restDepth)
   root.add(legs.mesh)
-  const waistcoat = raisedWaist(p, lite)
+  const waistcoat = raisedWaist(p, lite, m)
   pelvis.add(waistcoat)
   const clothes = torso(m, p, lite)
   chest.add(clothes)
@@ -371,7 +391,10 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
     aim?: Vector3,
     guided?: Vector3
   ) {
-    const elbow = guided ?? armElbow(shoulder, hand, side, chest.quaternion, aim)
+    // When the hands rest over the lap the elbows settle beside the waist.
+    // Fade back into the regular pole before the palm reaches the tabletop.
+    const fold = hair ? step(0.754, 0.682, hand.y) * step(0.188, 0.14, Math.abs(hand.x)) : 0
+    const elbow = guided ?? armElbow(shoulder, hand, side, chest.quaternion, aim, 0, 0, false, fold)
     segment(arm.upper, shoulder, elbow)
     segment(arm.lower, elbow, hand)
     bendLimb(arm.upper, arm.lower)
@@ -392,7 +415,7 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
     const shoulder = new Vector3(-p.shoulder, 0.94, 0).applyQuaternion(chest.quaternion).add(chest.position)
     const free = motion.gesture === 'like' || motion.gesture === 'middle'
     let guided: Vector3 | undefined
-    if (free) guided = guideHand(wrist, shoulder, chest.quaternion, motion, motion.position, motion.rotation, false)
+    if (free) guided = guideHand(wrist, shoulder, chest.quaternion, motion, motion.position, motion.rotation, false, id === 'M07')
     else {
       wrist.position.lerp(motion.position, a)
       wrist.position.y += 0.072 * Math.sin(a * Math.PI)
@@ -429,24 +452,25 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
     // wrapped around the glass on the table.
     const y = turning * (1 - 0.8 * lean - 0.6 * drink) * (1 - (toast?.reach ?? toast?.lift ?? 0))
     const phase = t * (1.4 + 0.061 * m) + m * 1.17 + 0.185 * Math.sin(t * 0.565 + m)
-    const air = 0.0041 * Math.sin(phase) + 0.0013 * Math.sin(phase * 2 - 0.7)
-    const breath = air * (1 - 0.61 * drink - 0.33 * smoking) + 0.0048 * smoking + 0.005 * feeling.inhale
     const relax = (1 - drink) * (1 - smoking) * (1 - (toast?.toastRise ?? 0)) * (1 - stand) * (1 - lean)
-    const accent = relax * (feeling.nod * 0.063 + 0.016 * feeling.dismay - 0.009 * feeling.smile)
-    const weightShift =
+    const style = hair && mioMotion(t, feeling, rest, relax, reach, aside, anger)
+    const air = style?.breath ?? (0.0041 * Math.sin(phase) + 0.0013 * Math.sin(phase * 2 - 0.7))
+    const breath = air * (1 - 0.61 * drink - 0.33 * smoking) + 0.0048 * smoking + 0.005 * feeling.inhale
+    const accent = style?.nod ?? relax * (feeling.nod * 0.063 + 0.016 * feeling.dismay - 0.009 * feeling.smile)
+    const weightShift = style?.shift ??
       relax * (0.0032 * Math.sin(0.615 * phase) + 0.0016 * Math.sin(0.935 * phase - 0.91) + 0.004 * feeling.tilt)
     // Allow the near shoulder to follow the arm. Shift the rib cage about
     // the lumbar spine, keeping the hips and the contact points stationary.
     const free = (1 - lean) * (1 - stand) * (1 - (toast?.toastRise ?? 0)) * (1 - drink)
     const intent = free * Math.max(reach, aside * 0.61, anger)
     const sink = free * (m === 3 ? 0.015 : m === 1 ? 0.009 : 0)
-    const nod =
+    const nod = style?.lean ??
       free *
       (0.009 * Math.sin(phase - 0.48) +
         0.003 * Math.sin(phase * 1.72) +
         0.009 * feeling.focus -
         0.008 * feeling.surprise)
-    const roll = free * ([-0.019, 0.087, -0.031, 0.057, -0.009, -0.047][m] + 0.012 * Math.sin(0.71 * phase))
+    const roll = style?.tilt ?? free * ([-0.019, 0.087, -0.031, 0.057, -0.009, -0.047][m] + 0.012 * Math.sin(0.71 * phase))
     // Pivot around the seated waist. Neck and shoulders share the same transform.
     chest.rotation.set(0.1 * lean, -y * rad, 0.245 * lean, 'YXZ')
     chest.position.set(0.106 * lean, breath - 0.124 * lean, -0.052 * lean)
@@ -527,11 +551,12 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
     neck.rotation.set(-pitch * rad * 0.28 + 0.36 * accent, -turn * rad * 0.31, 0.018 * feeling.tilt * relax, 'YXZ')
     head.rotation.set(
       -pitch * rad * 0.72 + 0.64 * accent + 0.009 * relax * Math.sin(phase - 0.85),
-      -turn * rad * 0.69 + 0.013 * relax * Math.sin(0.73 * phase - 1.11),
+      -turn * rad * 0.69 + (style?.turn ?? 0) + 0.013 * relax * Math.sin(0.73 * phase - 1.11),
       a.roll * rad * (1 - 0.6 * drink) + roll * (1 - contact) + 0.057 * feeling.tilt * relax,
       'YXZ'
     )
     throat(0.984, neck)
+    hair?.pose(t, Math.max(reach, aside, drink, smoking, rise))
     expression(
       t,
       clamp((look.yaw - a.yaw) * -0.00051, -0.008, 0.008),
@@ -552,13 +577,19 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
         (j ? 0.889 : 0.805) + move * 0.095 + (rest ? -0.093 : breath),
         (rest ? 0.173 : j ? 0.251 : 0.218) + move * 0.258
       )
+      if (rest && style) {
+        // Fold the hands inwards over the lap, lifting them slightly on a bow.
+        hand.x = side * (0.111 - style.lap * 0.30)
+        hand.y = 0.602 + style.lap + 0.017 * j
+        hand.z = 0.161 + 0.33 * style.lap
+      }
       if (j) {
         // Move the entire packet (including the curled fingers) in the same
         // frame as the head. Limit the reach to an arc the elbow can follow.
         const yaw = rest ? 0 : clamp(-a.yaw * 0.68, -42, 44) * rad
         const pitch = rest ? 0 : clamp(a.pitch - neutral.pitch, -32, 45) * rad
         const settle = (rest ? 0 : 1 - move) * (1 - 0.7 * aside)
-        const roll = rest ? 0 : a.roll * rad * 0.72 + settle * 0.014 * Math.sin(phase * 1.21 - 0.8)
+        const roll = rest ? 0 : a.roll * rad * 0.72 + (style?.fanRoll ?? 0) + settle * 0.014 * Math.sin(phase * 1.21 - 0.8)
         swing.set(-pitch * 0.47, yaw, roll, 'YXZ')
         fan.quaternion.setFromEuler(swing)
         fan.position.copy(fanOffset).applyQuaternion(fan.quaternion)
@@ -566,6 +597,11 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
         hand.x += 0.2 * Math.sin(yaw) + 0.094 * aside + 0.0032 * settle * Math.sin(phase * 0.79)
         hand.z += 0.0035 * settle * Math.cos(phase - 0.43)
         hand.y += Math.max(-0.027, 0.113 * Math.sin(pitch)) - 0.032 * aside + 0.042 * lean
+        if (style && !rest) {
+          hand.y += style.fanLift
+          hand.x -= style.fanIn
+          hand.z += 0.18 * style.fanLift
+        }
         hand.y += 0.22 * lift
         hand.z += 0.266 * forward - 0.051 * (1 - Math.cos(yaw)) + 0.09 * lift
         if (stretch && !rest) {
@@ -575,7 +611,7 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
           hand.y += (shoulder.y - 0.94) * 0.74 * a
           hand.z += (shoulder.z + back) * 0.76 * a
         }
-        arm.wrist.rotation.set(-0.53, -side * 0.56, -0.72)
+        arm.wrist.rotation.set(rest && hair ? -0.17 : -0.53, -side * 0.56, -0.72)
         arm.fingers.rotation.x = 0.48 + Math.sin(t * 2.35 + j) * 0.023
         // Keep the fan elbow in the bench frame while the torso hinges
         // over it. A rotating chest pole can flip past the raised wrist.
@@ -613,7 +649,7 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
           hand.x = -0.335 + (sweep * 0.18 + 0.026) * move
           hand.z += (restDepth - 0.218) * (1 - move)
         }
-        arm.wrist.rotation.set(move * 0.18, Math.PI + (restDepth ? 0.23 - 0.04 * move : 0.19), 0)
+        arm.wrist.rotation.set(move * 0.18, Math.PI + (rest && hair ? 0.41 : restDepth ? 0.23 - 0.04 * move : 0.19), 0)
         arm.wrist.scale.setScalar(1)
         if (!rest) hand.y = 0.758 + move * 0.12
         if (articulated) right.bend()
@@ -648,7 +684,10 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
     const facing = aim(target.sub(pivot), 1)
     head.quaternion.slerp(neck.quaternion.clone().invert().multiply(facing), weight)
     throat(0.984, neck)
-    eyes.getObjectByName('Gaze')?.position.multiplyScalar(1 - weight)
+    hair?.follow()
+    const gaze = eyes.getObjectByName('Gaze')
+    gaze?.position.multiplyScalar(1 - weight)
+    if (hair && gaze instanceof Mesh && gaze.morphTargetInfluences) gaze.morphTargetInfluences[0] = gaze.position.x
   }
   // Both palm pads meet in the same vertical plane. The open left hand
   // points along +Z, while the articulated right hand points along -Z.
@@ -661,12 +700,12 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
       roll: 2 * Math.cos(phase * 0.59) * amount,
     }
     pose(glance, glance, 0, time, 0, true)
-    const height = p.height - 0.236 + 0.017 * nod
-    const sideways = 0.023 * Math.sin(phase * 0.57)
+    const height = p.height - (hair ? 0.16 : 0.236) + (hair ? 0.024 : 0.017) * nod
+    const sideways = hair ? -0.051 + 0.03 * Math.cos(phase * 0.43) : 0.023 * Math.sin(phase * 0.57)
     for (const [j, arm] of arms.entries()) {
       const side = leftRight[j]
       const hand = arm.wrist
-      const gap = spread * 0.163
+      const gap = spread * (hair ? 0.152 : 0.163)
       const target = new Vector3(
         sideways + side * (gap + (j ? 0.027 : 0.001)),
         height - 0.028 * spread * spread + 0.009 * side * spread,
@@ -682,8 +721,15 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
     }
     drape()
   }
+  function lobby(t: number) {
+    if (!hair) return pose(neutral, neutral, 0, t, 0, true)
+    const { head, gaze, smile } = mioGreeting(t)
+    react({ ...neutralFace, smile })
+    pose(head, gaze, head.yaw, t, 0, true)
+  }
   pose(neutral, neutral, 0, 0)
   return {
+    lobby,
     root,
     chest,
     head,
@@ -734,7 +780,7 @@ export function restingRightArm(id: ModelId, lite: boolean, distance = 0.9, rest
       const inv = root.quaternion.clone().invert()
       const target = motion.position.clone().applyQuaternion(inv)
       const facing = inv.multiply(motion.rotation)
-      if (free) guided = guideHand(wrist, shoulder, initial, motion, target, facing, true)
+      if (free) guided = guideHand(wrist, shoulder, initial, motion, target, facing, true, id === 'M07')
       else {
         wrist.position.lerp(target, a)
         wrist.position.y += Math.sin(a * Math.PI) * 0.084
@@ -775,15 +821,15 @@ export function restingRightArm(id: ModelId, lite: boolean, distance = 0.9, rest
 // The local body uses the same outfit and seated legs as the full actor.
 // In bench coordinates +Z points towards the back of the bench.
 export function seatedBody(id: ModelId, lite: boolean, distance: number, restDepth = 0) {
-  const m = MODELS.indexOf(id),
-    p = people[m]
+  const m = rigIndex(id),
+    p = people[MODELS.indexOf(id)]
   const root = group('First person')
   const body = group('Seated body', root)
   const chest = torso(m, p, lite)
   const tailor = suit(chest, p.shoulder)
-  const legs = lower(m, p, lite)
+  const legs = lower(m, p, lite, restDepth)
   const pelvis = group('Pelvis', body)
-  const waistcoat = raisedWaist(p, lite)
+  const waistcoat = raisedWaist(p, lite, m)
   pelvis.add(waistcoat)
   waistcoat.visible = false
   body.rotation.y = Math.PI

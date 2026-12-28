@@ -1,4 +1,4 @@
-import { YardLobby } from '../game/yard/Yard.js'
+import { Portraits, YardLobby } from '../game/yard/Yard.js'
 import { SeatPicker } from '../game/yard/SeatPicker.js'
 import { SeatArea } from '../game/yard/SeatArea.js'
 import { useState } from 'react'
@@ -9,8 +9,8 @@ import {
 } from 'lucide-react'
 import { TopicPicker } from '../components/RoomForms.js'
 import { Modal } from '../components/Modal.js'
-import { QUIZ_TURN_OPTIONS, DEFAULT_BOT_DELAY, BOT_LEVELS, DEFAULT_BOT, LEVEL_LABEL, STYLE_LABEL, DURAK_LABEL, cheaters, yardChairs, yardSlots } from '../../../shared/game.js'
-import type { BotConfig, RoomMember, RoomView } from '../../../shared/game.js'
+import { QUIZ_TURN_OPTIONS, DEFAULT_BOT_DELAY, BOT_LEVELS, DEFAULT_BOT, LEVEL_LABEL, STYLE_LABEL, DURAK_LABEL, MODEL_NAMES, assignModels, cheaters, yardChairs, yardSlots } from '../../../shared/game.js'
+import type { BotConfig, ModelId, RoomMember, RoomView } from '../../../shared/game.js'
 import { Avatar } from '../components/Avatar.js'
 import { Chat } from '../components/Chat.js'
 import { site, split } from '../services/backend.js'
@@ -23,8 +23,10 @@ export function Lobby({ room, self, settings, summary }: {
   const report = useLive(state => state.report)
   const publicOrigin = useLive(state => state.session?.publicOrigin)
   const [showCopy, setShowCopy] = useState(false)
-  const [editing, edit] = useState<RoomMember | null>(null)
-  const [botName, setBotName] = useState('')
+  const [editingId, edit] = useState<string | null>(null)
+  const editing = room.members.find(member => member.id === editingId)
+  const [botName, setBotName] = useState<string>()
+  const [botModel, setBotModel] = useState<ModelId>()
   const [config, configure] = useState<BotConfig>(DEFAULT_BOT)
   const quiz = room.settings.mode === 'frontier'
   const poker = room.settings.mode === 'holdem'
@@ -97,7 +99,7 @@ export function Lobby({ room, self, settings, summary }: {
                 </div>
                 {host && member.id !== self && !finished && <div className="seat-commands">
                   {member.bot && <button className="icon-button" title="Настроить бота" aria-label={`Настроить ${member.name}`}
-                    onClick={() => { configure(currentConfig(member)); setBotName(member.name); edit(member) }}><Settings2 size={17} /></button>}
+                    onClick={() => { configure(currentConfig(member)); setBotName(undefined); setBotModel(undefined); edit(member.id) }}><Settings2 size={17} /></button>}
                   {!member.bot && <button className="icon-button" title="Передать права" aria-label={`Передать права игроку ${member.name}`}
                     disabled={!member.online} onClick={() => {
                       if (window.confirm(`Передать права игроку «${member.name}»?`)) void request('player:transfer', { playerId: member.id })
@@ -184,13 +186,20 @@ export function Lobby({ room, self, settings, summary }: {
       <form className="dialog-form" onSubmit={async event => {
         event.preventDefault()
         setBusy(true)
-        const reply = await request('room:bot', { playerId: editing.id, config, name: botName.trim() })
+        const reply = await request('room:bot', { playerId: editing.id, config, name: botName?.trim(), model: botModel })
         setBusy(false)
         if (reply.ok) edit(null)
       }}>
         <label className="field"><span>Имя бота</span>
-          <input required minLength={2} maxLength={24} value={botName} onChange={event => setBotName(event.target.value)} />
+          <input required minLength={2} maxLength={24}
+            value={botName ?? (botModel && botModel !== editing.model && !editing.customBotName ? MODEL_NAMES[botModel] : editing.name)}
+            onChange={event => setBotName(event.target.value)} />
         </label>
+        {seating && <div className="field">
+          <span>Персонаж бота в 3D</span>
+          <Portraits id={botModel ?? editing.model} select={setBotModel} disabled={busy}
+            occupied={assignModels(players).filter((_, i) => players[i].id !== editing.id)} />
+        </div>}
         <label className="field"><span>Сложность</span><select value={config.level}
           onChange={event => configure({ ...config, level: event.target.value as BotConfig['level'] })}>
           {BOT_LEVELS.map(level => <option value={level} key={level}>{LEVEL_LABEL[level]}</option>)}

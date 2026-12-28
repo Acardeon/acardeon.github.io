@@ -92,10 +92,12 @@ export function Portraits({
   id,
   select,
   disabled,
+  occupied = [],
 }: {
   id?: ModelId
   select: (id: ModelId) => void
   disabled?: boolean
+  occupied?: ModelId[]
 }) {
   return (
     <div className="yard-portraits" role="group" aria-label="Внешность за столом">
@@ -104,9 +106,9 @@ export function Portraits({
           type="button"
           key={k}
           aria-label={MODEL_NAMES[k]}
-          title={MODEL_NAMES[k]}
+          title={MODEL_NAMES[k] + (occupied.includes(k) ? ' уже за столом' : '')}
           aria-pressed={id === k}
-          disabled={disabled}
+          disabled={disabled || occupied.includes(k)}
           onClick={() => select(k)}
         >
           <img width="74" height="74" src={import.meta.env.BASE_URL + 'yard/' + k + '.webp'} alt="" />

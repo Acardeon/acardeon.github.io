@@ -179,9 +179,13 @@ export function SettingsPanel({ done, phoneLayout }: { done: () => void; phoneLa
         onChange={event => put('effects', Number(event.target.value))} /><output>{draft.effects}%</output></label>
     </div>
     <div className="settings-group">
-      {(!room || room.settings.mode==='durak') && <>
+      {(room?.settings.mode ?? 'durak') === 'durak' && <>
         <h3>Дурак</h3>
         <Toggle label="3D-двор" checked={draft.yard} onChange={yard=>setDraft(d=>({...d,yard,oled:yard?false:d.oled}))}/>
+        <div className="field">
+          <span>Ваш персонаж в 3D</span>
+          <Portraits id={draft.profile.model} select={model=>put('profile',{...draft.profile,model})}/>
+        </div>
         {draft.yard && <>
           <div className="yard-input-choice">
             <strong>Управление в 3D</strong>
@@ -198,7 +202,6 @@ export function SettingsPanel({ done, phoneLayout }: { done: () => void; phoneLa
               value={draft.cameraSensitivity} onChange={e=>put('cameraSensitivity',Number(e.target.value))}/>
             <output>{draft.cameraSensitivity}%</output>
           </label>
-          <Portraits id={draft.profile.model} select={model=>put('profile',{...draft.profile,model})}/>
           {!phoneLayout&&<Toggle label="Текстовые подсказки во дворе" checked={draft.yardHints} onChange={value=>put('yardHints',value)}/>}
           <label className="range"><span>Звуки локации</span><input type="range" min="0" max="100" value={draft.ambience}
             onChange={e=>put('ambience',Number(e.target.value))}/><output>{draft.ambience}%</output></label>
