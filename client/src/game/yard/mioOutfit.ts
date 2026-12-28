@@ -1,3 +1,5 @@
+import { unzlibSync } from 'three/addons/libs/fflate.module.js'
+import { contours, waistPanel } from './mioBodyData.js'
 import { Shape, type Band, type XYZ } from './shape.js'
 
 const tau = Math.PI * 2
@@ -5,6 +7,31 @@ const sides = [-1, 1]
 const rib = 0x453747
 const facing = 0x211c28
 const jersey = 0xfffaff
+
+// Keep the triangle layout of the imported waist, including the seam
+// joining it to the unchanged upper half of the white top.
+function decodePanel() {
+  const bytes = unzlibSync(Uint8Array.from(atob(waistPanel), c => c.charCodeAt(0)))
+  const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  let offset = 2
+  const vertices: XYZ[] = []
+  for (let i = 0; i < data.getUint16(0, true); i++, offset += 6) {
+    vertices.push([data.getInt16(offset, true) / 20000, data.getInt16(offset + 2, true) / 20000,
+      data.getInt16(offset + 4, true) / 20000])
+  }
+  const triangles = new Uint16Array((data.byteLength - offset) / 2)
+  for (let i = 0; i < triangles.length; i++) triangles[i] = data.getUint16(offset + 2 * i, true)
+  return { vertices, triangles }
+}
+let panel: ReturnType<typeof decodePanel> | undefined
+
+// Mirror the sampled half sections about the spine. Sample the garment
+// and its piping at the same angle, even on the coarser mobile topology.
+export function contourRadius(section: number[], a: number) {
+  const u = Math.acos(Math.cos(a)) * (section.length - 1) / Math.PI
+  const i = Math.min(section.length - 2, Math.floor(u))
+  return (section[i] + (section[i + 1] - section[i]) * (u - i)) * 0.1
+}
 
 // All the seams are bound to the same chest space as the cloth. The
 // shoulder solver and breathing weights can move the jacket as one mesh.
@@ -42,10 +69,12 @@ export function mioJacket(coat: number, trim: number, lite: boolean) {
     [.988, .147, .084, .003, .55],
     [1.006, .125, .078, .006, .54],
     [1.018, .096, .074, .008, .49],
-    [1.026, .078, .070, .010, .44],
+    [1.026, .078, .070, .010, .592],
   ]
-  const shirt: Band[] = rows.slice(10).map(([y, w, d, z]) => [y, w - .017, d - .012, 0, z])
-  b.loft([[.529, .100, .071], ...shirt], jersey, n)
+  const shirt: Band[] = rows.slice(16).map(([y, w, d, z]) => [y, w - .017, d - .012, 0, z])
+  panel ??= decodePanel()
+  b.loft(shirt, jersey, 40, 1, 'bottom')
+  b.panel(panel.vertices, panel.triangles, jersey, Array.from({ length: 40 }, (_, i) => i))
   const shirtVertices = b.vertexCount
   // Narrow binding on the neckline of the white top.
   b.loft([
@@ -64,7 +93,33 @@ export function mioJacket(coat: number, trim: number, lite: boolean) {
     const tension = Math.exp(-(((y - .775) / .064) ** 2))
     const fold = .004 * tuck * Math.cos(10 * a + y * 30) + .003 * underarm * Math.sin(61 * y + 4 * a)
       + .0022 * tension * Math.sin(102 * y - 5 * Math.abs(Math.sin(a)))
-    return [Math.sin(a) * (w + lift + fold), y, z + Math.cos(a) * (d + lift + fold)]
+    const sn = Math.sin(a), cs = Math.cos(a)
+    const section = contours[Math.max(0, i - 9)]
+    let width = w, depth = d
+    if (y <= .748) {
+      // The knit band holds the hip line. Let the fabric relax into
+      // the original waist and gradually return to the existing chest.
+      const r = contourRadius(section, a)
+      const hip = i < 10
+      const side = hip ? .67 : .665 + .042 * Math.min(1, Math.max(0, (y - .64) / .064))
+      const wrap = hip ? .45 : y === .748 ? .64 : 1
+      const wx = side * r * .001 + .017
+      const dz = .000717 * r + .012
+      width = hip ? w + .014 + wrap * (wx - .146) : w + wrap * (wx - w)
+      depth = hip ? d + .004 + wrap * (dz - .097) : d + wrap * (dz - d)
+    } else if (section) {
+      // Preserve the front and fit the back, shoulder blades and armholes
+      // to the source sections. Stop at the existing collar.
+      const back = Math.min(1, Math.max(0, -cs * 2.4))
+      const fit = Math.max(back, Math.min(1, Math.max(0, (y - .935) / .032))) *
+        Math.min(1, (1.018 - y) / .04)
+      const sx = section[16], sz = cs > 0 ? section[0] : section[32]
+      const ratio = 10 * contourRadius(section, Math.atan2(sn * sx, cs * sz)) / Math.hypot(sn * sx, cs * sz)
+      const factor = 1 + .68 * fit * Math.max(-.14, Math.min(.09, ratio - 1))
+      width *= factor
+      depth *= factor
+    }
+    return [sn * (width + lift + fold), y, z + cs * (depth + lift + fold)]
   }
   b.surface(n + 1, rows.length, (u, v) => {
     const i = Math.round(v * (rows.length - 1))
@@ -88,7 +143,9 @@ export function mioJacket(coat: number, trim: number, lite: boolean) {
   ]
   b.surface(n + 1, collar.length, (u, v) => {
     const [y, w, d, color] = collar[Math.round(v * (collar.length - 1))]
-    const opening = .365 + .395 * (1 - v) ** 1.4
+    // Both ends of the folded rib turn back into the zip facing.
+    // Keep the inside layer behind the seam as its radius decreases.
+    const opening = .472 + .288 * (1 - v) ** 1.4 + .108 * Math.max(0, 7 * v - 5)
     const a = opening + (tau - opening * 2) * u
     return [w * Math.sin(a), y - .032 * Math.max(0, Math.cos(a)) ** 3, .010 + d * Math.cos(a), color]
   }, false)
@@ -101,7 +158,8 @@ export function mioJacket(coat: number, trim: number, lite: boolean) {
         [-.015, .001, 0x756473], [.012, .002, 0x706171],
         [.036, .003, rib], [.075, .001, facing],
       ][Math.round(u * 5)]
-      return [...drape(i, side * (rows[i][4] + inset), radius), dye]
+      const end = i === rows.length - 1
+      return [...drape(i, side * (rows[i][4] + inset), radius - (end ? .006 : 0)), dye]
     }, false, side < 0)
     const welt = rows.slice(12, 17).map((_, i) => drape(i + 12, side * (.65 + i * .126), .0015))
     b.tube(welt, [.002, .006, .006, .006, .002], facing, 6, 9)

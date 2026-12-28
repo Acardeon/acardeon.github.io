@@ -683,7 +683,7 @@ export function sleeveMesh(m: number, p: Outfit, side: number, upper: boolean, l
   const factor = bomber ? 0.754 : bare ? 0.86 : m === 0 || m === 4 ? 1.01 : 0.965
   // The exposed forearm and the heel of each palm share a contour.
   const n = bare ? (lite ? 20 : 40) : lite ? 14 : 24
-  const section: [number, number][] = upper
+  const rings: [number, number][] = upper
     ? [
         [-0.244, 0.011],
         [-0.227, 0.031],
@@ -725,15 +725,27 @@ export function sleeveMesh(m: number, p: Outfit, side: number, upper: boolean, l
         [0.989, 0.032],
         [1.022, 0.025],
       ]
-  const bands = section.map(([y, r]): Band => {
-    if (bomber) {
-      // Take in the upper sleeve between the armhole and elbow, easing
-      // back to the shared contour before the bend. The lower sleeve
-      // gathers on the part that compresses with the wrist at the table.
-      const taper = upper ? MathUtils.smoothstep(y, -0.215, 0.065) * (1 - MathUtils.smoothstep(y, 0.443, 0.925)) : 0
-      const gather = upper ? (y - 0.28) / 0.214 : (y - 0.718) / 0.145
-      const radius = (r * factor + (upper ? 0.005 : 0.016) * Math.exp(-gather * gather)) * (1 - 0.2 * taper)
-      return [y, radius, radius * 0.985]
+  // Milltina_Costume_Black, in mm: distance from the midline in the
+  // T-pose, vertical and depth radii. The hidden arm mesh is collapsed.
+  const mio = bomber ? [
+    [130, 58, 64], [150, 60, 67.5], [162, 62.5, 67], [180, 65, 66],
+    [200, 66.5, 66], [240, 53, 57.5], [260, 41, 44.5], [300, 41, 44.5],
+    [350, 39.5, 41.5], [395, 38.5, 41.5], [416, 38, 42.5], [440, 40.5, 44.5],
+    [470, 42, 47], [520, 41, 45.5], [550, 37.5, 41], [580, 33, 37],
+    [600, 30, 34], [630, 26, 31], [645, 25.5, 31.5],
+  ] : undefined
+  const bands = rings.map(([y, r]): Band => {
+    if (mio) {
+      // Map the two bones independently, preserving the rounded cap
+      // and the shared elbow ring. Gather the bomber above its knit cuff.
+      const x = upper ? 162 + 254 * y : 416 + 248 * y
+      const fit = MathUtils.smoothstep(x, 100, 130) * MathUtils.smoothstep(Math.abs(x - 416), 0, 26)
+      const t = upper ? (x - 293) / 68 : (x - 599) / 42
+      const ease = (upper ? 4 : 18) * Math.exp(-t * t)
+      const radius = (axis: number) => mix(r * factor, (section(mio, x, axis) + ease) * 0.001, fit)
+      const width = radius(1)
+      const cuffFit = upper ? 0 : MathUtils.smoothstep(y, 0.54, 0.844)
+      return [y, width, mix(radius(2), width, cuffFit)]
     }
     if (bare) {
       // Round the deltoid and taper the biceps into the inner elbow.
@@ -889,7 +901,7 @@ export function raisedWaist(p: Outfit, lite: boolean, m = -1) {
     0.88
   )
   const mesh = b.mesh('Waist')
-  if (m === 7) mesh.geometry.scale(0.78, 1, 0.81)
+  if (m === 7) mesh.geometry.scale(0.88, 1, 0.89)
   return mesh
 }
 
@@ -972,19 +984,21 @@ export function lower(m: number, p: Outfit, lite: boolean, restDepth = 0) {
   const n = lite ? 12 : 18
   const slim = m === 7
   const kneeX = slim ? 0.073 : 0.137
-  const hipX = slim ? 0.067 : 0.083
+  const hipX = slim ? 0.076 : 0.083
   // The train passenger sits farther back. Follow the offset of the
   // bomber jacket at the hips without displacing either foot.
   const back = slim && restDepth ? 0.046 : 0
   const hipZ = -0.033 - back
   b.loft(
     slim ? [
-      [0.446, 0.101, 0.073, 0, -back],
-      [0.452, 0.118, 0.085, 0, -back],
-      [0.465, 0.129, 0.094, 0, -back],
-      [0.483, 0.132, 0.098, 0, -back],
-      [0.514, 0.132, 0.098, 0, -back],
-      [0.565, 0.120, 0.087, 0, -back],
+      // Milltina_Body, seated. Fit the 440 mm hip section to the bench
+      // and taper into the existing bomber hem at the same belt height.
+      [0.446, 0.112, 0.073, 0, -back],
+      [0.452, 0.132, 0.085, 0, -back],
+      [0.465, 0.144, 0.092, 0, -back],
+      [0.483, 0.148, 0.095, 0, -back],
+      [0.514, 0.146, 0.097, 0, -back],
+      [0.565, 0.139, 0.089, 0, -back],
     ] : [
       [0.442, 0.131, 0.1],
       [0.461, 0.169, 0.126],
@@ -996,6 +1010,17 @@ export function lower(m: number, p: Outfit, lite: boolean, restDepth = 0) {
     0.87
   )
   const belt = b.vertexCount
+  // The body mesh collapses below the upper thigh. Recover the silhouette
+  // from the matching leg in mesh 1, then blend back into the body above
+  // 840 mm. Each row gives the four diagonal radii as deviations (%) from
+  // an ellipse: front inside/outside, back inside/outside. The woven cloth
+  // softens these contours, especially over the tibia and the kneecap.
+  const diagonals = slim ? [
+    [-1, -3, -5, -11], [-3, -4, -3, -5], [-4, -7, 0, -2],
+    [-2, -9, 5, -6], [2, -13, 8, -3], [-4, -15, 3, 4],
+    [-10, -6, -7, 6], [-9, -3, -6, 6], [4, -6, 0, 5],
+    [6, -11, 3, 4], [4, -8, 4, 4], [1, -5, 4, 3], [6, -5, 8, -5],
+  ] : []
   const legs: { side: number; rings: { start: number; count: number; row: number }[] }[] = []
   for (const s of both) {
     const knee = kneeX * s
@@ -1003,15 +1028,17 @@ export function lower(m: number, p: Outfit, lite: boolean, restDepth = 0) {
     // The first rows use the trouser profile, the last follow the thigh.
     const leg: Band[] = slim ? [
       [0.103, 0.038, 0.042, knee, 0.353],
-      [0.122, 0.039, 0.044, knee, 0.353],
-      [0.137, 0.045, 0.049, knee, 0.352],
-      [0.15, 0.043, 0.048, knee, 0.351],
-      [0.179, 0.041, 0.046, knee, 0.35],
-      [0.23, 0.043, 0.048, knee, 0.349],
-      [0.307, 0.048, 0.053, knee, 0.343],
-      [0.367, 0.050, 0.056, knee, 0.345],
-      [0.427, 0.048, 0.054, knee, 0.355],
-      [0.455, 0.051, 0.057, knee, 0.352],
+      [0.122, 0.038, 0.043, knee, 0.353],
+      [0.137, 0.042, 0.046, knee, 0.352],
+      [0.150, 0.039, 0.044, knee, 0.351],
+      // Sections at 240, 300, 400, 480, 540 and 580 mm. Keep a little
+      // ease below the calf so the trouser cuff covers the shoe collar.
+      [0.179, 0.035, 0.041, knee, 0.350],
+      [0.230, 0.037, 0.045, 0.077 * s, 0.349],
+      [0.307, 0.047, 0.054, 0.084 * s, 0.340],
+      [0.367, 0.054, 0.056, 0.088 * s, 0.338],
+      [0.413, 0.051, 0.054, 0.086 * s, 0.341],
+      [0.448, 0.047, 0.055, 0.081 * s, 0.345],
     ] : [
       [0.103, 0.058, 0.06, knee, 0.353],
       [0.122, 0.062, 0.069, knee, 0.353],
@@ -1024,7 +1051,19 @@ export function lower(m: number, p: Outfit, lite: boolean, restDepth = 0) {
       [0.427, 0.065, 0.071, knee, 0.359],
       [0.455, 0.073, 0.079, knee, 0.352],
     ]
-    const thigh = [
+    // At the knee the depth axis turns up over the thigh. Retain the
+    // distinct width and depth of each section through the bend.
+    const thigh = slim ? [
+      [0.482, 0.342, kneeX, 0.048, 0.25, 0.056],
+      [0.497, 0.317 - back * 0.07, 0.073, 0.049, 0.52, 0.056],
+      [0.513, 0.275 - back * 0.18, 0.076, 0.050, 0.87, 0.060],
+      [0.527, 0.214 - back * 0.34, 0.079, 0.057, 1.31, 0.068],
+      [0.532, 0.153 - back * 0.50, 0.080, 0.064, 1.53, 0.073],
+      [0.528, 0.068 - back * 0.73, 0.078, 0.068, 1.60, 0.071],
+      [0.519, hipZ, hipX, 0.068, 1.66, 0.064],
+      // Keep the open edge inside the waistband even during a half-rise.
+      [0.510, hipZ - 0.014, hipX, 0.036, 1.74, 0.036],
+    ] : [
       [0.482, 0.342, kneeX, 0.075, 0.25],
       [0.497, 0.317, 0.135, 0.079, 0.52],
       [0.513, 0.275, 0.132, 0.081, 0.87],
@@ -1048,15 +1087,17 @@ export function lower(m: number, p: Outfit, lite: boolean, restDepth = 0) {
       const sn = Math.sin(t),
         cs = Math.cos(t)
       const stripe = thread?.stripe && i > 1 && i < 16 ? 0x716478 : p.pants
+      const section = diagonals[i - 4]
+      const quadrant = (cs < 0 ? 2 : 0) + (sn * s > 0 ? 1 : 0)
+      const drape = section ? 1 + 0.006 * section[quadrant] * (2 * sn * cs) ** 2 : 1
       if (i < leg.length) {
         const [y, rx, rz, x, z] = leg[i]
-        return [x! + sn * rx, y, z! + cs * rz, stripe]
+        return [x! + sn * rx * drape, y, z! + cs * rz * drape, stripe]
       }
-      const [y, z, x, r, bend] = thigh[i - leg.length]
+      const [y, z, x, rx, bend, rz = rx] = thigh[i - leg.length]
       const inner = cs < 0 ? 1 + 0.51 * cs * Math.sin(2 * bend) : 1
-      const width = slim ? mix(kneeX, hipX, (i - leg.length) / (thigh.length - 1)) : x
-      const radius = slim ? r * 0.71 : r
-      return [s * width + sn * radius, y + cs * radius * inner * Math.sin(bend), z + cs * radius * inner * Math.cos(bend), stripe]
+      const depth = cs * rz * inner * drape
+      return [s * x + sn * rx * drape, y + depth * Math.sin(bend), z + depth * Math.cos(bend), stripe]
     })
     if (slim) {
       mioShoes(b, knee, n)

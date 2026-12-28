@@ -7,6 +7,8 @@ import { neutralFace, type Expression } from './reactions.js'
 import { Shape } from './shape.js'
 import { neckline } from './skin.js'
 import { mioCrown } from './mioLocks.js'
+import { neckContour } from './mioBodyData.js'
+import { contourRadius } from './mioOutfit.js'
 import { milltina } from './mioHeadData.js'
 
 const { clamp, lerp, smoothstep } = MathUtils
@@ -48,7 +50,8 @@ function portrait(lite: boolean) {
   neck.surface(sides, neckRows + 2, (u, v) => {
     const a = 2 * pi * u - 0.57 * Math.sin(2 * pi * u)
     const s = Math.sin(a), c = Math.cos(a)
-    return [s * 29, lerp(-148, -40 - 7 * c, v), 29 * c - 7, tint(0xffe6db, 0xdb9d95, 0.55 * v)]
+    const radius = contourRadius(neckContour, a) * .746
+    return [s * radius, lerp(-148, -40 - 7 * c, v), radius * c - 7, tint(0xffe6db, 0xdb9d95, 0.55 * v)]
   })
 
   function part(key: Exclude<keyof typeof milltina, 'atlas'>, name: string, originX = 0, originY = 0) {

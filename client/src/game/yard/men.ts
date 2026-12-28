@@ -618,8 +618,8 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
       )
       if (rest && style) {
         // Fold the hands inwards over the lap, lifting them slightly on a bow.
-        hand.x = side * (0.111 - style.lap * 0.30)
-        hand.y = 0.602 + style.lap + 0.017 * j
+        hand.x = side * (0.103 - style.lap * 0.24)
+        hand.y = 0.610 + Math.max(0, style.lap) ** 2 * 21 + 0.026 * j - (restDepth ? 0.003 : 0)
         hand.z = 0.161 + 0.33 * style.lap
       }
       if (j) {
@@ -651,8 +651,13 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
           hand.y += (shoulder.y - 0.94) * 0.74 * a
           hand.z += (shoulder.z + back) * 0.76 * a
         }
-        arm.wrist.rotation.set(rest && hair ? -0.17 : -0.53, -side * 0.56, -0.72)
-        arm.fingers.rotation.x = 0.48 + Math.sin(t * 2.35 + j) * 0.023
+        if (rest && style) {
+          arm.wrist.rotation.set(0.264, -0.26, -0.05)
+          arm.fingers.rotation.x = 0.024 + 0.012 * Math.sin(t * 2.35 + j)
+        } else {
+          arm.wrist.rotation.set(-0.53, -side * 0.56, -0.72)
+          arm.fingers.rotation.x = 0.48 + Math.sin(t * 2.35 + j) * 0.023
+        }
         // Keep the fan elbow in the bench frame while the torso hinges
         // over it. A rotating chest pole can flip past the raised wrist.
         const trainHand = restDepth !== undefined && !rest
@@ -708,7 +713,8 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
           hand.x += ((restDepth ? 0.335 : 0.302) - 0.246) * (1 - move)
           hand.z += (mioPalmDepth(restDepth) - (restDepth ?? 0.218)) * (1 - move)
         }
-        arm.wrist.rotation.set(move * 0.18, Math.PI + (rest && hair ? 0.41 : restDepth ? 0.23 - 0.04 * move : 0.19), 0)
+        if (rest && style) arm.wrist.rotation.set(0.325, Math.PI + 0.26, 0.05)
+        else arm.wrist.rotation.set(move * 0.18, Math.PI + (restDepth ? 0.23 - 0.04 * move : 0.19), 0)
         arm.wrist.scale.setScalar(1)
         if (!rest) hand.y = 0.758 + move * 0.12
         if (articulated) right.bend()

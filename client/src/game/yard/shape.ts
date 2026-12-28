@@ -31,6 +31,14 @@ export class Shape {
     this.colors.push(this.pigment.r, this.pigment.g, this.pigment.b)
     return this.positions.push(x, y, z) / 3 - 1
   }
+  // The leading indices of a fitted panel can refer to an existing edge
+  // of the garment. Share these vertices for continuous normals and skinning.
+  panel(vertices: XYZ[], triangles: Uint16Array, paint: number, edge: number[]) {
+    const indices = edge.slice()
+    for (const [x, y, z] of vertices) indices.push(this.point(x, y, z, paint))
+    for (const i of triangles) this.indices.push(indices[i])
+    return this
+  }
   private connect(start: number, n: number, rows: number, close = true, flip = false) {
     for (let i = 0; i < rows - 1; i++)
       for (let j = 0; j < (close ? n : n - 1); j++) {
