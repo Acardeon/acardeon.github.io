@@ -149,7 +149,9 @@ function readHand() {
         : smoothstep(-rest.x, 0.011, 0.026) *
           smoothstep(-rest.z, 0.003, 0.016) *
           (id === 0 ? 1 - smoothstep(at, 1.28, 1.91) : 1 - smoothstep(at, -0.16, 0.32))
-    return strength > 0 && neighbours[i].size ? [{ i, strength, ring: [...neighbours[i]] }] : []
+    const root = id > 0 ? smoothstep(at, -0.47, 0.07) * (1 - smoothstep(at, 0.35, 0.76)) : 0
+    const moving = Math.max(strength, 0.73 * root)
+    return moving > 0 && neighbours[i].size ? [{ i, strength, moving, ring: [...neighbours[i]] }] : []
   })
   return { points, indices, neighbours, saddle }
 }
@@ -195,7 +197,7 @@ function handMesh(p: Colour, name: string, parent?: Group) {
   const patch = new Float32Array(3 * saddle.length)
   // Rotate each cross section around the bisector near a joint. This
   // keeps fingers round even when the last two links fold into the palm.
-  function skinPose() {
+  function skinPose(movingHand = false) {
     for (let i = 0; i < points.length; i++) {
       const pt = points[i]
       v.copy(pt.rest).applyQuaternion(palm.quaternion).add(palm.position)
@@ -207,11 +209,24 @@ function handMesh(p: Colour, name: string, parent?: Group) {
         q.copy(bone.quaternion)
         const sign = t < 0.5 ? -1 : 1
         const adjacent = chain[j + sign]
+        let inset = 0
         if (adjacent) {
           const d = Math.min(t, 1 - t) * bone.scale.z
-          q.slerp(adjacent.quaternion, 0.5 * (1 - smoothstep(d, 0, 0.008)))
+          if (movingHand) {
+            // Round the centreline at the hinge with a quadratic fillet.
+            // Skin and nail then follow the tangent instead of folding
+            // the inside faces back across a sharp corner.
+            const radius = Math.min(0.0105, 0.48 * bone.scale.z, 0.48 * adjacent.scale.z)
+            const u = 0.5 * Math.max(0, 1 - d / radius)
+            q.slerp(adjacent.quaternion, u)
+            inset = sign * radius * u * u
+          } else q.slerp(adjacent.quaternion, 0.5 * (1 - smoothstep(d, 0, 0.008)))
         }
         target.set(pt.u, pt.v, 0).applyQuaternion(q).add(bone.position)
+        if (inset)
+          target
+            .addScaledVector(forwardVector(adjacent.quaternion), inset)
+            .addScaledVector(forwardVector(bone.quaternion), -inset)
         target.addScaledVector(forwardVector(bone.quaternion), t * bone.scale.z)
         v.lerp(target, pt.weight)
       }
@@ -219,7 +234,8 @@ function handMesh(p: Colour, name: string, parent?: Group) {
     }
     for (let pass = 0; pass < 5; pass++) {
       for (let k = 0; k < saddle.length; k++) {
-        const { i, ring, strength } = saddle[k]
+        const { i, ring } = saddle[k]
+        const strength = movingHand ? saddle[k].moving : saddle[k].strength
         target.set(0, 0, 0)
         for (const j of ring) target.add(v.fromBufferAttribute(pos, j))
         v.fromBufferAttribute(pos, i).lerp(target.multiplyScalar(1 / ring.length), 0.54 * strength)
@@ -251,19 +267,19 @@ const thumb = {
     [-52, 10, -70],
   ],
   like: [
-    [-12, 65, -20],
-    [-13, 85, -24],
-    [-14, 104, -25],
+    [-14, 70, -21],
+    [-14, 92, -22],
+    [-12, 109, -21],
   ],
   middle: [
-    [-36, -6, -29],
-    [-27, -27, -37],
-    [-8, -37, -39],
+    [-40, -1, -28],
+    [-33, -22, -39],
+    [-16, -25, -44],
   ],
   smoke: [
-    [-26, 54, -38],
-    [-46, 44, -49],
-    [-55, 28, -61],
+    [-33, 54, -34],
+    [-54, 43, -41],
+    [-60, 28, -50],
   ],
   tea: [
     [-31, 61, -37],
@@ -277,7 +293,13 @@ const relax = [
   [2, 9, 18],
   [1, 8, 17],
 ]
-const fold = [79, 167, 229]
+// Cumulative flexion in degrees for the three joints of each closed finger.
+const fold = [
+  [82, 179, 241],
+  [86, 184, 246],
+  [88, 185, 249],
+  [86, 181, 245],
+]
 // Pass the first two fingers through the metal loop. The other
 // two support its lower return instead of passing through the wire.
 const tea: Point[][] = [
@@ -325,6 +347,43 @@ function wrapAngles(i: number, x: number, z: number, radius: number) {
   })
 }
 
+function cylinderThumb(radius: number, taper: number): Point[] {
+  if (radius <= 16)
+    return [
+      [-32, 59, -27],
+      [-45, 48, -37],
+      [-50, 31, -46],
+    ]
+  if (radius === 29)
+    return [
+      [-35, 57, -21],
+      [-56, 46, -23 - taper],
+      [-68, 33, -28 - taper],
+    ]
+  if (radius === 33)
+    return [
+      [-35, 56, -14],
+      [-57, 46, -12],
+      [-72, 35, -18],
+    ]
+  return [
+    [-39, 54, -9],
+    [-61, 43, -6],
+    [-76, 32, -7],
+  ]
+}
+
+// Free fingers curve underneath the card, in separate lanes.
+const pinchFlex = [
+  [76, 151, 204],
+  [74, 154, 207],
+  [72, 152, 209],
+]
+
+// Grips are specified by joint landmarks in millimetres. Rotate each link
+// towards its target in the rolling palm frame, then chain its endpoint to
+// the next joint. Interpolating world positions would collapse a link when
+// the thumb passes under the index finger.
 export function mioPlayingHand(p: Colour) {
   const wrist = group('RightWrist')
   const fingers = group('Fingers', wrist)
@@ -334,6 +393,11 @@ export function mioPlayingHand(p: Colour) {
     delta = new Vector3()
   const twist = new Quaternion(),
     turn = new Quaternion()
+  const axis = new Vector3(),
+    anchor = new Vector3(),
+    target = new Vector3()
+  const rolled = new Quaternion(),
+    basis = new Quaternion()
   let restY = 0
 
   function bend(motion?: WristPose) {
@@ -344,85 +408,144 @@ export function mioPlayingHand(p: Colour) {
     const smoke = kind === 'smoke',
       mug = kind === 'tea'
     const cylinder = kind === 'beer' || kind === 'knife'
+    const middle = kind === 'middle'
+    const fist = middle || kind === 'like'
     const radius = (motion?.gripRadius ?? 0.033) * 1000
     const taper = (motion?.rimDrop ?? 0) * 66
     const cx = motion?.gripRadius ? -radius - 22 : -54
     const cz = motion?.gripRadius ? -59 : -53
-    const angle = kind === 'middle' ? 0 : (-Math.PI / 2) * g
-    palm.rotation.z = angle + 0.78 * c
     const advance = smoke ? 15 : mug ? 10 : cylinder ? 6 : 0
     const side = cylinder ? -7 : mug ? -8 : smoke ? -4 : 0
+    const roll = c ? -1.08 : middle ? 0 : -Math.PI / 2
+    const amount = c || g
+    palm.rotation.z = roll * amount
+    const dx = c ? 19 : side,
+      dy = c ? 1 : 5,
+      dz = c ? 29.5 : advance
     palm.position.set(
-      0.02 * Math.sin(palm.rotation.z) + side * 0.001 * g + 0.011 * c,
-      0.02 * (1 - Math.cos(palm.rotation.z)) + 0.005 * g,
-      -0.001 * advance * g - 0.02 * c
+      0.02 * Math.sin(palm.rotation.z) + dx * 0.001 * amount,
+      0.02 * (1 - Math.cos(palm.rotation.z)) + dy * 0.001 * amount,
+      -dz * 0.001 * amount
     )
-    fingers.position.y = restY * (1 - g - c)
+    fingers.position.y = restY * (1 - amount)
+    const closed = rolled.setFromAxisAngle(Z, roll)
+    const seat = cylinder ? 0.007 * smoothstep(radius, 20, 45) : 0
+    const thumbPose = cylinder
+      ? cylinderThumb(radius, taper)
+      : c
+        ? [
+            [-21 - opening * 0.5, 43, -73],
+            [-24 - opening * 0.9, 35, -96],
+            [-21.9 - opening, 24, -114],
+          ]
+        : thumb[kind === 'like' || middle || mug || smoke ? kind : 'rest']
     for (let i = 0; i < 5; i++) {
-      previous.copy(roots[i]).applyQuaternion(palm.quaternion).add(palm.position)
+      const lifted = middle && i === 2
+      const curl = fist && !lifted ? g : 0
+      previous.copy(roots[i])
+      if (i) previous.x *= 1 - 0.06 * curl
+      previous.applyQuaternion(palm.quaternion).add(palm.position)
+      if (!i) previous.z += seat * g
+      if (!i && c) previous.addScaledVector(delta.set(-0.011, 0.002, -0.006), c)
       const flexion = !i
         ? undefined
         : cylinder
           ? wrapAngles(i, roots[i].y * 1000 - 20 + side - cx, -roots[i].z * 1000 + advance + cz, radius - taper)
-          : kind === 'middle' && i === 2
+          : lifted
             ? [-2, 1, 4]
             : smoke
               ? filter[i - 1]
-              : fold
-      for (let j = 0; j < 3; j++) {
-        const bone = digits[i][j]
-        bone.position.copy(previous)
-        const q = bone.quaternion
-        if (!i) {
-          const rest = thumb.rest[j]
-          const goal = cylinder
+              : c && i > 1
+                ? pinchFlex[i - 2]
+                : fold[i - 1]
+      const path = !i
+        ? thumbPose
+        : mug
+          ? tea[i - 1]
+          : c && i === 1
             ? [
-                [-28, 51, -24],
-                [cx * 0.68, 48, cz + radius + 7],
-                [cx - 10, 37, cz + radius + 5],
-              ][j]
-            : thumb[kind === 'like' || kind === 'middle' || kind === 'tea' || kind === 'smoke' ? kind : 'rest'][j]
-          next.fromArray(rest).lerp(delta.fromArray(goal), g).multiplyScalar(0.001)
+                [-5 + opening * 0.58, 39, -106],
+                [-13.4 + opening, 32, -123],
+                [-14.5 + opening, 22, -136],
+              ]
+            : undefined
+      if (path) {
+        anchor.copy(roots[i]).applyQuaternion(closed)
+        anchor.add(delta.set(0.02 * Math.sin(roll) + dx * 0.001, 0.02 * (1 - Math.cos(roll)) + dy * 0.001, -dz * 0.001))
+        if (!i) anchor.z += seat
+        if (!i && c) anchor.add(delta.set(-0.011, 0.002, -0.006))
+      }
+      for (let j = 0; j < 3; j++) {
+        const bone = digits[i][j],
+          q = bone.quaternion
+        bone.position.copy(previous)
+        if (path) {
+          target.fromArray(path[j]).multiplyScalar(0.001)
+          delta.subVectors(target, anchor).applyAxisAngle(Z, palm.rotation.z - roll)
+          anchor.copy(target)
+          const length = delta.length()
+          if (!i) {
+            axis.fromArray(thumb.rest[j]).multiplyScalar(0.001)
+            axis.sub(j ? next.fromArray(thumb.rest[j - 1]).multiplyScalar(0.001) : roots[i])
+          } else {
+            axis
+              .copy(forward)
+              .multiplyScalar(lengths[i][j])
+              .applyAxisAngle(Y, [5, 1, -3, -7][i - 1] * radians)
+              .applyAxisAngle(X, -relax[i - 1][j] * radians)
+          }
+          axis.applyQuaternion(palm.quaternion)
+          // Let the index curl before crossing it with the thumb. On a glass
+          // the thumb moves first to make space for the rim.
+          const travel = !i && middle ? Math.pow(g, 3.8) : !i && cylinder ? 1 - (1 - g) ** 2 : amount
+          bone.scale.z = lerp(axis.length(), length, travel)
+          turn.setFromUnitVectors(axis.normalize(), delta.normalize())
+          axis.applyQuaternion(twist.identity().slerp(turn, travel))
+          // Transport the nail normal along the chain instead of solving a
+          // separate roll for every link (singular at a fully curled tip).
+          if (!j) basis.copy(palm.quaternion)
+          turn.setFromUnitVectors(delta.copy(forward).applyQuaternion(basis), axis)
+          q.copy(basis.premultiply(turn))
+          if (!i) {
+            const roll = c ? 1.06 : middle ? 1.79 : cylinder ? 1.2 : 1.36
+            q.multiply(twist.setFromAxisAngle(Z, 0.06 + roll * amount * [0.46, 0.86, 1][j]))
+          }
         } else {
-          const splay = lerp([-5, -1, 3, 7][i - 1], smoke ? [-3, -3, 2, 6][i - 1] : 0, g)
-          const flex = lerp(relax[i - 1][j], flexion![j], g)
+          const splay = lerp(
+            [-5, -1, 3, 7][i - 1],
+            smoke ? [-3, -3, 2, 6][i - 1] : fist ? [3.2, 1, -1.4, -3.6][i - 1] : 0,
+            amount
+          )
+          const flex = lerp(relax[i - 1][j], flexion![j], amount)
           q.setFromAxisAngle(X, -flex * radians).multiply(twist.setFromAxisAngle(Y, -splay * radians))
           q.premultiply(palm.quaternion)
-          next.copy(forward).multiplyScalar(lengths[i][j]).applyQuaternion(q).add(previous)
-          if (mug) next.lerp(delta.fromArray(tea[i - 1][j]).multiplyScalar(0.001), g)
+          bone.scale.z = lengths[i][j]
           if (smoke && i < 3) {
-            next.y = lerp(next.y, (i === 1 ? [52.6, 51.9, 47.5] : [32, 32.9, 35.6])[j] * 0.001, g)
+            // Centre the pads on opposite sides of the filter. Rotate the
+            // phalanx with the offset and preserve its length.
+            // Open the gap just before releasing and just after picking up.
+            const spread =
+              (i === 1 ? 0.009 : -0.009) * smoothstep(1 - g, 0, 0.05) * Math.min(1, g / 0.56) * [0.34, 0.74, 1][j]
+            const y = spread + (i === 1 ? [53, 54, 49.8] : [32, 32.9, 35.6])[j] * 0.001
+            axis.copy(forward).applyQuaternion(q)
+            delta.copy(axis)
+            const v = lerp(axis.y, clamp((y - previous.y) / bone.scale.z, -0.96, 0.96), g)
+            delta.y = 0
+            delta.setLength(Math.sqrt(1 - v * v)).y = v
+            q.premultiply(turn.setFromUnitVectors(axis, delta))
           }
         }
-        if (c) {
-          // The selected packet has a fixed plane at x = -18. Follow its
-          // thickness on both sides, including the opening before release.
-          if (i < 2) {
-            const edge = -18 + (i ? 1 : -1) * (opening + (i ? 6.5 : 6.9))
-            delta.set(!i && !j ? edge - 5 : edge, 22, (i ? [-98, -117, -132] : [-69, -98, -126])[j])
-          } else {
-            delta.set([12, 20, 20][j] + (i - 2) * 10, [22, 6, -6][j] - (i - 2) * 3, [-91, -96, -85][j] + (i - 2) * 6)
-          }
-          next.lerp(delta.multiplyScalar(0.001), c)
-        }
-        bone.scale.z = next.distanceTo(previous)
-        if (mug && i && g) {
-          turn.setFromUnitVectors(forward, delta.subVectors(next, previous).normalize())
-          q.copy(turn).multiply(twist.setFromAxisAngle(Z, angle))
-        } else if (!i || c) {
-          q.setFromUnitVectors(forward, delta.subVectors(next, previous).normalize())
-          q.multiply(turn.setFromAxisAngle(Z, i ? 1.45 * c : 0.06 + 0.98 * g + 1.43 * c + angle * 0.66))
-        }
-        previous.copy(next)
+        previous.addScaledVector(axis.copy(forward).applyQuaternion(q), bone.scale.z)
       }
     }
-    skinPose()
+    skinPose(true)
     for (let k = 5 * span; k < points.length; k++) {
       const { id } = points[k]
       const x = pos.getX(k) * 1000,
         y = pos.getY(k) * 1000,
         z = pos.getZ(k) * 1000
-      if (c && z < -88) {
+      // Only the two pads holding the packet should conform to its faces.
+      if (c && id < 2 && z < -88) {
         const front = id === 0
         const edge = -18 + (front ? -1 : 1) * opening
         const contact = smoothstep(-z, 88, 102) * smoothstep(c, 0.68, 1)
@@ -518,8 +641,8 @@ export function mioOpponentGrip(p: Colour) {
     [
       [-35, -48, -54],
       [-34, -31, -32],
-      [-22, -15, -19],
-      [-11, 1, -11],
+      [-19, -13, -19],
+      [-3, 5, -10],
     ],
     1.12
   )
@@ -534,7 +657,7 @@ export function mioOpponentGrip(p: Colour) {
       [x + 13, last, 10],
     ])
   }
-  skinPose()
+  skinPose(true)
   // Follow the outer faces of the fan as cards leave it. Move only
   // the pads, leaving the sleeve seam and the web under the fan intact.
   const base = new Float32Array(pos.count),
@@ -542,8 +665,10 @@ export function mioOpponentGrip(p: Colour) {
   for (let i = 5 * span; i < points.length; i++) {
     const z = pos.getZ(i),
       sign = points[i].id === 0 ? -1 : 1
-    const contact = smoothstep(pos.getY(i), -0.053, -0.033)
-    const pad = Math.max(0, sign * z - 0.0072) * 0.86
+    // Both sides of the thumb web share a continuous palm. Only the
+    // two distal links should follow the changing thickness of the cards.
+    const contact = smoothstep(points[i].at, 0.64, 1.97) * smoothstep(pos.getY(i), -0.048, -0.026)
+    const pad = Math.max(0, sign * z - 0.0097) * 0.98
     weights[i] = sign * contact
     base[i] = lerp(z, sign * pad, contact)
   }
@@ -551,7 +676,7 @@ export function mioOpponentGrip(p: Colour) {
   function pinchFan(depth: number) {
     if (depth === previous) return
     previous = depth
-    for (let i = 5 * span; i < points.length; i++) pos.setZ(i, base[i] + weights[i] * (depth + 0.00028))
+    for (let i = 5 * span; i < points.length; i++) pos.setZ(i, base[i] + weights[i] * (depth + 0.00009))
     finish()
   }
   pinchFan(0.0056)
@@ -570,9 +695,9 @@ export function mioFirstGrip(p: Colour) {
     digits[0],
     palm.quaternion,
     [
-      [-48, -59, 0.5],
-      [-31, -44, -13],
-      [-9, -12, -12],
+      [-45, -71, -6],
+      [-26, -39, -17],
+      [-7, -11, -13],
       [17, 2, -7],
     ],
     1.2
@@ -593,20 +718,32 @@ export function mioFirstGrip(p: Colour) {
   const room = new Float32Array(pos.count)
   for (let i = 0; i < pos.count; i++) {
     const pt = points[i]
-    const x = pos.getX(i) * 10,
-      y = pos.getY(i) * 10,
-      z = -pos.getZ(i) * 10
-    const opposition = smoothstep(-pt.rest.x, 0.012, 0.034) * (1 - smoothstep(pt.rest.y, 0.014, 0.028))
-    const fold = pt.id === 0 ? Math.max(pt.weight, opposition) : opposition
-    const contact = smoothstep(y, -0.7, -0.34)
-    const depth = z + 0.37 * fold * (1 - pt.weight)
-    const side = depth > 0 ? 1 : -1
-    pos.setXYZ(i, x, y, side * Math.max(0.01, Math.abs(depth) - 0.042 * contact))
-    room[i] = side * smoothstep(y, -0.74, -0.55)
+    // Roll the actual palm section from the GLB about its long axis.
+    // The radial side turns toward the player below the fan, while the
+    // metacarpals on the far side continue to the four hooked fingers.
+    const t = pt.rest.x * 10,
+      d = pt.rest.y * 10 - 0.2,
+      a = -pt.rest.z * 10
+    const opposition = smoothstep(-t, 0, 0.4)
+    const roll = 0.16 + 0.76 * opposition
+    const side = Math.cos(roll) * t - Math.sin(roll) * d
+    const x0 = -0.38 + 0.852 * side + 0.523 * a - 0.067 * opposition
+    const y0 = -0.755 - 0.523 * side + 0.852 * a - 0.07 * opposition
+    const z0 = -0.17 - 0.89 * Math.sin(roll) * t - Math.cos(roll) * d
+    const w = pt.id === 0 ? smoothstep(pt.at, 0.88, 1.98) : smoothstep(a, 0.29, 0.61)
+    const x = lerp(x0, pos.getX(i) * 10, w)
+    let y = lerp(y0, pos.getY(i) * 10, w)
+    const z = lerp(z0, -pos.getZ(i) * 10, w)
+    const web = 1 - smoothstep(Math.abs(z), 0.016, 0.205)
+    y -= 0.205 * web * smoothstep(a, 0.09, 0.38) * (1 - smoothstep(a, 0.4, 0.65))
+    const contact = smoothstep(y, -0.55, -0.24)
+    const sideZ = z > 0 ? 1 : -1
+    pos.setXYZ(i, x, y, sideZ * Math.max(0.01, Math.abs(z) - 0.042 * contact))
+    room[i] = Math.tanh(14 * z) * smoothstep(a, -0.07, 0.26)
     if (pt.id === 0 && pt.at > 1) front.push(i)
   }
-  // Draw the thumb web under the bottom of the cards. Work on the actual
-  // triangles spanning the pinch and ease their neighbours into the fold.
+  // Split once, along triangle edges. The web bridging the two faces
+  // stays below the lowest card even for a fully opened packet.
   const indices = skin.geometry.index!.array
   const sets: number[][] = [[], [], []]
   const web = new Set<number>()
@@ -620,53 +757,52 @@ export function mioFirstGrip(p: Colour) {
     const part = y < -0.54 ? 0 : signs === 3 ? 2 : signs === 0 ? 1 : 0
     sets[part].push(a, b, c)
   }
-  for (const i of web) {
-    const y = pos.getY(i)
-    if (y > -0.62) pos.setY(i, -0.62 + 0.094 * Math.tanh((y + 0.62) / 0.12))
-  }
-  // Relax the thumb saddle and transport its packet weights through
-  // the same neighbours. Keep the nail, distal pad and cuff fixed.
-  const blend = new Vector3(),
-    sum = new Vector3()
+  for (const i of web) if (pos.getY(i) > -0.515) pos.setY(i, -0.515)
+  for (const j of [1, 2]) for (const i of sets[j]) room[i] = j === 1 ? -1 : 1
   const previous = pos.clone(),
-    weights = room.slice()
-  for (let pass = 0; pass < 10; pass++) {
-    previous.copyArray(pos.array)
-    weights.set(room)
-    for (let i = 5 * span; i < points.length; i++) {
-      const t = smoothstep(-pos.getX(i), 0.13, 0.37) * smoothstep(-pos.getY(i), 0.18, 0.4)
-      if (!t || !neighbours[i].size) continue
-      sum.set(0, 0, 0)
-      let spread = 0
-      for (const j of neighbours[i]) {
-        sum.add(blend.fromBufferAttribute(previous, j))
-        spread += weights[j]
+    sum = new Vector3(),
+    v = new Vector3()
+  const weights = room.slice()
+  const shell = new Set(sets[0])
+  // Relax once at setup. Interpolate the depth weights on the same
+  // surface, with both contact faces fixed, so the web follows lifts.
+  function relax(passes: number) {
+    for (let pass = 0; pass < passes; pass++) {
+      previous.copyArray(pos.array)
+      weights.set(room)
+      for (let i = 5 * span; i < points.length; i++) {
+        const pt = points[i]
+        const a = -pt.rest.z * 10
+        const t = pt.id === 0 ? 1 - smoothstep(pt.at, 1.14, 1.7) : 1 - smoothstep(a, 0.37, 0.78)
+        if (!t || !neighbours[i].size) continue
+        sum.set(0, 0, 0)
+        let spread = 0
+        for (const j of neighbours[i]) {
+          sum.add(v.fromBufferAttribute(previous, j))
+          spread += weights[j]
+        }
+        const inv = 1 / neighbours[i].size
+        v.fromBufferAttribute(previous, i).lerp(sum.multiplyScalar(inv), 0.56 * t)
+        const side = room[i]
+        const z = Math.abs(side) === 1 ? side * Math.max(0.01, side * v.z) : v.z
+        pos.setXYZ(i, v.x, shell.has(i) ? Math.min(-0.506, v.y) : v.y, z)
+        if (Math.abs(side) < 1) room[i] = lerp(weights[i], spread * inv, 0.56 * t)
       }
-      const inv = 1 / neighbours[i].size
-      blend.fromBufferAttribute(previous, i).lerp(sum.multiplyScalar(inv), 0.56 * t)
-      const low = web.has(i) || previous.getY(i) < -0.54
-      pos.setXYZ(i, blend.x, low ? Math.min(-0.506, blend.y) : blend.y, blend.z)
-      room[i] = lerp(weights[i], spread * inv, 0.56 * t)
     }
   }
-  for (const [j, set] of sets.entries()) {
-    if (!j) continue
-    for (const i of set) {
-      room[i] = j === 1 ? -1 : 1
-      pos.setZ(i, room[i] * Math.max(0.01, room[i] * pos.getZ(i)))
-    }
+  relax(9)
+  // Restore volume around the thenar pad after bending the thumb.
+  // Feather the correction into the heel and leave the nail untouched.
+  for (let i = 5 * span; i < points.length; i++) {
+    const x = pos.getX(i),
+      y = pos.getY(i),
+      z = pos.getZ(i)
+    const blend = smoothstep(y, -0.732, -0.512) * (1 - smoothstep(y, -0.372, -0.208)) * smoothstep(z, -0.028, 0.116)
+    if (!blend) continue
+    const centre = -0.32 + 0.625 * (y + 0.45)
+    pos.setXYZ(i, x + blend * ((x - centre) * 1.04 - 0.015), y, z + blend * ((z - 0.154) * 0.71 - 0.053))
   }
-  // Spread the pinch into the heel without shifting either contact face.
-  const pads = new Set([...sets[1], ...sets[2]])
-  for (let pass = 0; pass < 8; pass++) {
-    weights.set(room)
-    for (let i = 5 * span; i < points.length; i++) {
-      if (pads.has(i) || !neighbours[i].size) continue
-      let spread = 0
-      for (const j of neighbours[i]) spread += weights[j]
-      room[i] = lerp(weights[i], spread / neighbours[i].size, 0.62)
-    }
-  }
+  relax(3)
   const base = pos.array.slice()
   const step = new Vector3()
   const parts = sets.map((set, j) => {
