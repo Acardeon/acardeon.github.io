@@ -27,8 +27,10 @@ export interface WristPose {
   grip?: number
   /** Local radius of the glass, bottle body or neck in metres. */
   gripRadius?: number
-  /** Height change along a tapered shot glass while clinking. */
-  rimDrop?: number
+  /** Distance the hand slides towards the narrower foot of the shot glass. */
+  gripDrop?: number
+  /** Wide axis of the knife handle in the wrist frame. */
+  handleAxis?: Vector3
   /** Weight on the legs during a handoff, including the window seat. */
   stand?: number
 }

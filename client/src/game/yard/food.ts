@@ -103,7 +103,10 @@ function grasp(seat: Seat, pose: Pose, at: number, reach: number, grip: number, 
   const rotation = cutting ? inv.multiply(cuttingGrip(pose))
     : inv.multiply(pose.rotation).multiply(new Quaternion().setFromAxisAngle(axis, roll(seat, pose, at)))
   const position = center.sub(gripCenter.clone().applyQuaternion(rotation))
-  return { position, rotation, reach, grip, stand, scale: 1, curl: 0, opening: 0, gesture: 'knife', gripRadius: 0.014 }
+  // The two hands see different faces of the same handle during a pass.
+  const handleAxis = right.clone().applyQuaternion(pose.rotation)
+    .applyQuaternion(seat.root.quaternion.clone().invert()).applyQuaternion(rotation.clone().invert())
+  return { position, rotation, reach, grip, stand, scale: 1, curl: 0, opening: 0, gesture: 'knife', gripRadius: 0.014, handleAxis }
 }
 
 function skewer(dish: Dish, piece: Piece, slide: number) {

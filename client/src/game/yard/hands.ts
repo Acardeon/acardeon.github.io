@@ -1,4 +1,3 @@
-import { mioPlayingHand, mioFirstGrip, mioOpponentGrip } from './mioHands.js'
 import {
   Box3,
   BufferAttribute,
@@ -21,10 +20,18 @@ import { palmSeam } from './skin.js'
 import { rad } from './mesh.js'
 import type { WristPose } from './throw.js'
 
-type Skin = { mio?: boolean; skin: number; tan: number; flush: number; shoulder: number }
+type Skin = { skin: number; tan: number; flush: number; shoulder: number; handBreadth?: number; handScale?: number }
 const tone = (a: number, b: number, n: number) => new Color(a).lerp(new Color(b), n).getHex()
 const nail = (p: Skin) => tone(tone(p.skin, 0xd68379, 0.29), 0xffe6d4, 0.45)
-const breadth = (p: Skin) => 1 + (p.shoulder - 0.219) * 2.2
+const breadth = (p: Skin) => p.handBreadth ?? 1 + (p.shoulder - 0.219) * 2.2
+// Both views use the same proportions. Mio's fingers taper a little
+// more than they shorten, without scaling the packet or the sleeve.
+function gripProportions(p: Skin) {
+  const length = p.handScale ?? 1
+  const girth = length * length
+  const flush = p.handScale ? tone(p.skin, p.flush, 0.32) : p.flush
+  return { length, girth, flush, width: breadth(p) * length, padWidth: breadth(p) * girth }
+}
 const forward = new Vector3(0, 0, -1)
 const axis = new Vector3(0, 0, 1)
 
@@ -105,7 +112,8 @@ function handSurface(parent: Group, p: Skin, lite: boolean) {
     }
   }
   const span = 10 * quarter
-  const width = breadth(p)
+  const { length: size, width, padWidth } = gripProportions(p)
+  const round = 0.009 * size
   const bands = lite ? palmBands.filter((_, i) => i !== 5 && i !== 7) : palmBands
   const palm = bands.map(([z, rx, ry, y]) =>
     Array.from({ length: span }, (_, j) => {
@@ -126,7 +134,10 @@ function handSurface(parent: Group, p: Skin, lite: boolean) {
       const center = y + ry * (1 - 0.41 * edge) * Math.cos(Math.PI * side)
       const v = center + (0.003 * knuckle + 0.0013 * tendon) * (1 - side) + (0.006 * hollow - 0.005 * mound) * side
       const color = 0.33 * knuckle + 0.18 * mound + 0.063 * tendon + 0.085 * side
-      return vertex(color, new Vector3((x - 0.0036 * mound) * width, Math.max(0, v), at))
+      return vertex(
+        p.handScale ? color * 0.32 : color,
+        new Vector3((x - 0.0036 * mound) * width, 0.0205 + (Math.max(0, v) - 0.0205) * size, at * size)
+      )
     })
   )
   for (let i = 1; i < palm.length; i++) bridge(palm[i - 1], palm[i], i > 4 && i <= 4 + quarter)
@@ -137,8 +148,8 @@ function handSurface(parent: Group, p: Skin, lite: boolean) {
       if (i === 4) return end[4 * quarter + 1 + j]
       const x = (i - 2) * 0.0205
       return vertex(
-        0.17,
-        new Vector3(x * width, 0.0205 + 0.012 * Math.cos((Math.PI * (j + 1)) / quarter), -0.056 + 0.002 * (i - 1))
+        p.handScale ? 0.054 : 0.17,
+        new Vector3(x * width, 0.0205 + 0.012 * size * Math.cos((Math.PI * (j + 1)) / quarter), (-0.056 + 0.002 * (i - 1)) * size)
       )
     })
   )
@@ -163,16 +174,21 @@ function handSurface(parent: Group, p: Skin, lite: boolean) {
         : [...row(end, index), ...webs[index + 1], ...row(end, 8 - index), ...webs[index].slice().reverse()]
     const rings = profile.map(([bone, at, rx, ry]) => {
       const t = !i && !bone ? 0.56 + 0.44 * at : at
-      const joint = bone < 2 ? bell((t - 1) * 9) : 0
-      const r = radius * width * (i === 0 && !bone ? 1.37 - 0.32 * t : 1)
+      // Shade both sides of each joint with one continuous gradient, even
+      // when the lower detail mesh skips the neighbouring rings.
+      const u = bone + t
+      const blush = p.handScale
+        ? 0.045 + 0.065 * (bell((u - 1) / 0.36) + bell((u - 2) / 0.36)) + 0.07 * MathUtils.smoothstep(u, 2, 2.8)
+        : bone === 2 ? 0.23 : 0.046 + 0.41 * bell((t - 1) * 9)
+      const r = radius * padWidth * (i === 0 && !bone ? 1.37 - 0.32 * t : 1)
       const points = ring.map((_, j) => {
         const a = (j / n - 0.125) * 2 * Math.PI
         const pad = Math.max(0, -Math.cos(a))
         const nailBed = bone === 2 ? 0.069 * pad * bell((t - 0.61) / 0.25) : 0
         return new Vector3(Math.sin(a) * rx * r, Math.cos(a) * (ry + nailBed) * r, 0)
       })
-      const shell = ring.map(() => vertex(0.41 * joint + (bone === 2 ? 0.23 : 0.046)))
-      if (!bone && at < 0.45) for (const id of shell) blends.add(id)
+      const shell = ring.map(() => vertex(blush))
+      if (!bone && at < (p.handScale && !lite ? 0.52 : 0.45)) for (const id of shell) blends.add(id)
       bridge(ring, shell)
       ring = shell
       return { bone, t, points }
@@ -187,7 +203,7 @@ function handSurface(parent: Group, p: Skin, lite: boolean) {
         const x = (u - 0.5) * (1.36 - 0.33 * Math.abs(2 * v - 1) ** 3)
         const z = 0.21 + v * 0.56 + x * x * (0.24 - 0.46 * v)
         const h = Math.sqrt((0.87 - 0.071 * z * z - 0.74 * Math.max(0, z - 0.53) ** 2) ** 2 - x * x) + 0.032
-        return [x * radius * width, h * radius * width, -z, nails(p, v)]
+        return [x * radius * padWidth, h * radius * padWidth, -z, nails(p, v)]
       },
       false
     )
@@ -196,7 +212,7 @@ function handSurface(parent: Group, p: Skin, lite: boolean) {
     const bones = [group('Knuckle ' + i, parent), group('Middle joint ' + i, parent), tip]
     return { rings, bones }
   })
-  // Two local relaxation passes round off the saddle and the four web
+  // Local relaxation passes round off the saddle and the four web
   // junctions. Only these rings move, keeping the fingertips at contact.
   const neighbors = new Map<number, Set<number>>()
   for (const id of blends) neighbors.set(id, new Set())
@@ -220,13 +236,24 @@ function handSurface(parent: Group, p: Skin, lite: boolean) {
   const v = new Vector3(),
     q = new Quaternion(),
     start = new Vector3()
+  const saddleFrame = new Quaternion(), twist = new Quaternion()
   function update(hand: Object3D) {
     let k = 0
     for (const point of fixed) {
       v.copy(point).applyQuaternion(hand.quaternion).add(hand.position)
       pos.setXYZ(k++, v.x, v.y, v.z)
     }
-    for (const { bones, rings } of fingers) {
+    // At the thumb opening the cross section runs from palm to back,
+    // then towards the wrist. Ease that frame into the metacarpal so
+    // turning the thumb doesn't twist the web at its attachment.
+    let twistAngle = 0
+    if (p.handScale) {
+      saddleFrame.set(0.5, 0.5, 0.5, 0.5).premultiply(hand.quaternion)
+      twist.copy(fingers[0].bones[0].quaternion).invert().multiply(saddleFrame)
+      twistAngle = 2 * Math.atan2(twist.z * Math.sign(twist.w), Math.abs(twist.w))
+    }
+    for (const digit of fingers) {
+      const { bones, rings } = digit
       for (const ring of rings) {
         const b = bones[ring.bone]
         start
@@ -240,13 +267,17 @@ function handSurface(parent: Group, p: Skin, lite: boolean) {
         const sign = ring.t < 0.5 ? -1 : 1
         const neighbor = bones[ring.bone + sign]
         const d = Math.min(ring.t, 1 - ring.t) * b.scale.z
-        if (neighbor && d < 0.009) {
-          const amount = 1 - d / 0.009
+        if (neighbor && d < round) {
+          const amount = 1 - d / round
           q.slerp(neighbor.quaternion, 0.5 * amount)
-          const arc = 0.00225 * amount * amount * sign
+          const arc = 0.25 * round * amount * amount * sign
           start
             .addScaledVector(v.copy(forward).applyQuaternion(neighbor.quaternion), arc)
             .addScaledVector(v.copy(forward).applyQuaternion(b.quaternion), -arc)
+        }
+        if (p.handScale && digit === fingers[0] && ring.bone < 2) {
+          const weight = 1 - MathUtils.smoothstep(ring.bone + ring.t, 0.8, 2)
+          q.multiply(twist.setFromAxisAngle(axis, twistAngle * weight * 0.82))
         }
         for (const point of ring.points) {
           v.copy(point).applyQuaternion(q).add(start)
@@ -254,7 +285,8 @@ function handSurface(parent: Group, p: Skin, lite: boolean) {
         }
       }
     }
-    for (let pass = 0; pass < 2; pass++) {
+    const passes = p.handScale ? (lite ? 4 : 7) : 2
+    for (let pass = 0; pass < passes; pass++) {
       for (const { ids, mean } of joins) {
         mean.set(0, 0, 0)
         for (const id of ids) mean.add(v.fromBufferAttribute(pos, id))
@@ -333,17 +365,11 @@ const thumbPose = {
     [-0.073, 0.033, -0.031],
   ],
 }
-function thumbBones(pose: keyof typeof thumbPose, radius?: number) {
+function thumbBones(pose: keyof typeof thumbPose, size: number, contact?: number[][]) {
   const turn = pose === 'rest' || pose === 'folded' ? 0 : -Math.PI / 2
-  const start = new Vector3(-0.027, 0.0205 - 0.022, -0.017).applyAxisAngle(axis, turn)
+  const start = new Vector3(-0.027 * size, 0.0205 - 0.022, -0.017 * size).applyAxisAngle(axis, turn)
   start.y += 0.022
-  const path = radius
-    ? [
-        [-0.024, 0.053, -0.013 + 0.25 * (radius - 0.029)],
-        [-0.044, 0.049, -0.048 + radius],
-        [-0.067 - 0.35 * (radius - 0.029), 0.035, -0.05 + radius],
-      ]
-    : thumbPose[pose]
+  const path = contact ?? thumbPose[pose].map(([x, y, z]) => [x * size, 0.022 + (y - 0.022) * size, z * size])
   return path.map((v) => {
     const d = new Vector3().fromArray(v).sub(start)
     start.fromArray(v)
@@ -354,12 +380,45 @@ function thumbBones(pose: keyof typeof thumbPose, radius?: number) {
 const roots = [-0.017, -0.056, -0.06, -0.056, -0.05]
 // Each phalanx spans a chord of the cylinder plus the thickness of the
 // finger pads. Solve at each joint instead of scaling a closed fist.
-function wrap(radius: number) {
+function wrap(radius: number, size = 1, padWidth = 1, drop = 0, handleAxis?: Vector3) {
+  const fitted = size !== 1
+  const beer = fitted && radius === 0.033
+  const shot = fitted && radius === 0.029
+  const knife = fitted && radius === 0.014
+  const neck = fitted && radius === 0.016
+  const depth = beer ? 0.053 : 0.059
+  const offset = depth * (1 - size)
+  // The glass tapers 5 mm over 74 mm. At a toast the palm slides down,
+  // and the little finger is already below the foot of the glass.
+  const taper = 5 / 74
+  const rim = 0.031 - (0.011 + drop) * taper
+  // The rounded handle is 30 × 24 mm with 9 mm corners. Project the
+  // two pad normals into its cross section as it turns in the hand.
+  let thumbSpan = 0.0152, indexSpan = 0.0152
+  if (handleAxis) {
+    const { x, z } = handleAxis
+    thumbSpan = 0.009 + 0.006 * Math.abs(-0.309 * x + 0.951 * z) + 0.003 * Math.abs(0.951 * x + 0.309 * z)
+    // The point of contact rolls from the tip towards the wider joint.
+    thumbSpan += 0.0004 - 0.0008 * x ** 4
+    // Only the flat face lets the index pad settle deeper.
+    indexSpan -= 0.0012 * (0.8660254 * x - 0.5 * z) ** 8
+  }
+  // Effective contact radii allow for the contour of each finger pad.
+  function fingerRadius(i: number) {
+    if (!fitted) return radius
+    if (shot) return Math.max(0.0257, rim - (i - 1) * 0.00115 - 0.001)
+    if (beer) return [0, 0.032, 0.0329, 0.0331, 0.034][i]
+    if (knife) return i === 1 ? indexSpan : 0.0152
+    if (neck) return 0.0149
+    return radius - 0.001
+  }
   const flex = lengths.map((bones, i) => {
-    let x = radius + 0.0205,
-      z = -roots[i] - 0.059
+    const surface = fingerRadius(i)
+    let x = radius + (beer ? 0.0195 : 0.0205),
+      z = (-roots[i] - depth) * size
     return bones.map((length, j) => {
-      const r = radius + radii[i] + [0.005, 0.0025, 0.0005][j]
+      length *= size
+      const r = surface + radii[i] * padWidth + [0.005, 0.0025, 0.0005][j]
       const d = Math.hypot(x, z)
       const theta = Math.atan2(z, x) + Math.acos((d * d + r * r - length * length) / (2 * d * r))
       const nextX = r * Math.cos(theta),
@@ -370,20 +429,40 @@ function wrap(radius: number) {
       return flexion
     })
   })
-  return { flex, thumb: thumbBones('bottle', radius) }
-}
-const holds = new Map<number, ReturnType<typeof wrap>>()
-function vesselGrip(radius: number) {
-  if (!holds.has(radius)) holds.set(radius, wrap(radius))
-  return holds.get(radius)!
+  function thumbRadius() {
+    if (shot) return rim - 0.0009
+    if (beer) return 0.0335
+    if (knife) return thumbSpan - 0.00275
+    if (neck) return 0.0126
+    return radius - 0.0004
+  }
+  const thumbZ = -depth + offset + thumbRadius()
+  const contact = fitted
+    ? [
+        [-0.021, 0.062, -0.016 + 0.25 * (radius - 0.029)],
+        [-0.042, 0.047, thumbZ + 0.009],
+        [-0.064 - 0.35 * (radius - 0.029), 0.034, thumbZ + 0.006],
+      ]
+    : [
+        [-0.024, 0.053, -0.013 + 0.25 * (radius - 0.029)],
+        [-0.044, 0.049, -0.048 + radius],
+        [-0.067 - 0.35 * (radius - 0.029), 0.035, -0.05 + radius],
+      ]
+  return { flex, thumb: thumbBones('bottle', size, contact), offset }
 }
 
 export function playingHand(p: Skin, lite: boolean) {
-  if (p.mio) return mioPlayingHand(p)
   const wrist = group('RightWrist')
   const fingers = group('Fingers', wrist)
   const hand = new Object3D()
-  const width = breadth(p)
+  const { length: size, width, padWidth } = gripProportions(p)
+  const holds = new Map<number, ReturnType<typeof wrap>>()
+  function vesselGrip(radius: number, drop = 0, handleAxis?: Vector3) {
+    // Keep only fixed grips in the cache. Glass depth and knife roll vary continuously.
+    if (p.handScale && (drop || handleAxis)) return wrap(radius, size, padWidth, drop, handleAxis)
+    if (!holds.has(radius)) holds.set(radius, wrap(radius, size, p.handScale ? padWidth : 1))
+    return holds.get(radius)!
+  }
   const { fingers: joints, update, fitSleeve } = handSurface(fingers, p, lite)
   const point = new Vector3()
   const delta = new Vector3()
@@ -394,18 +473,24 @@ export function playingHand(p: Skin, lite: boolean) {
   // Keep the pads astride the 9 mm shaft. Open at the base knuckles,
   // then let the fingertips converge slightly beyond the contact.
   const smoking = [
-    [-4.25 + (width - 1) * 35, -1.15, 3.8],
-    [5.39 + (width - 1) * 28, -3.2, -2.4],
+    [-4.25 + (breadth(p) - 1) * 35, -1.15, 3.8],
+    [5.39 + (breadth(p) - 1) * 28, -3.2, -2.4],
     [3, 3, 3],
     [5, 5, 5],
   ]
+  const teaIndex = p.handScale ? [43, 88, 119] : flexed.handle[1]
+  const teaSpread = [p.handScale ? (lite ? -5.27 : -5.95) : -7, 1, 1, 3]
   const thumb = {
-    rest: thumbBones('rest'),
-    up: thumbBones('up'),
-    folded: thumbBones('folded'),
-    handle: thumbBones('handle'),
-    smoke: thumbBones('smoke'),
-    bottle: thumbBones('bottle'),
+    rest: thumbBones('rest', size),
+    up: thumbBones('up', size),
+    folded: thumbBones('folded', size),
+    handle: thumbBones('handle', size, p.handScale ? [
+      [-0.022, 0.061, -0.022], [-0.045, 0.067, -0.041], [-0.068, lite ? 0.051 : 0.05175, -0.061],
+    ] : undefined),
+    smoke: thumbBones('smoke', size, p.handScale ? [
+      [-0.023, 0.064, -0.022], [-0.045, 0.045, -0.039], [-0.057, 0.023, -0.055],
+    ] : undefined),
+    bottle: thumbBones('bottle', size),
   }
   let restY = 0
 
@@ -414,20 +499,31 @@ export function playingHand(p: Skin, lite: boolean) {
     const curl = motion?.curl ?? 0
     const gap = motion?.opening ?? 0
     const kind = motion?.gesture
-    const hold = kind === 'beer' || kind === 'knife' ? vesselGrip(motion?.gripRadius ?? 0.033) : undefined
+    const hold = kind === 'beer' || kind === 'knife'
+      ? vesselGrip(motion?.gripRadius ?? 0.033, motion?.gripDrop, motion?.handleAxis)
+      : undefined
     const turn = kind === 'middle' ? 0 : grip
     hand.rotation.z = 0.78 * curl - (turn * Math.PI) / 2
     hand.position.set(0.022 * Math.sin(hand.rotation.z), 0.022 * (1 - Math.cos(hand.rotation.z)), 0)
+    // Shrink about the contact, keeping the props and the card packet in
+    // their own frame. Only the skin moves relative to the cuff.
+    const depth = kind === 'smoke' ? 0.114 : kind === 'tea' ? 0.069 : 0
+    hand.position.z -= (hold?.offset ?? depth * (1 - size)) * grip + 0.108 * (1 - size) * curl
+    if (kind === 'smoke') hand.position.y += 0.021 * (1 - size) * grip
     fingers.position.y = restY * (1 - grip - curl)
     for (let i = 0; i < 5; i++) {
       const { bones } = joints[i]
       const x = (i - 2.5) * 0.0205
+      // As the ulnar side of the palm cups, the two outside knuckles
+      // advance a few millimetres before the fingertips fold underneath.
+      const fold = p.handScale && (kind === 'middle' || kind === 'like') && i >= 3
+        ? (i === 3 ? 0.0065 : 0.0035) * grip : 0
       const root = point
-        .set(i ? x * width : -0.027, 0.0205, roots[i])
+        .set(i ? x * width : -0.027 * size, 0.0205, roots[i] * size - fold)
         .applyQuaternion(hand.quaternion)
         .add(hand.position)
       previous.copy(root)
-      const target = hold?.flex[i] ?? fingerTarget(kind, i)
+      const target = kind === 'tea' && i === 1 ? teaIndex : hold?.flex[i] ?? fingerTarget(kind, i)
       for (let j = 0; j < bones.length; j++) {
         const bone = bones[j]
         bone.position.copy(previous)
@@ -444,28 +540,40 @@ export function playingHand(p: Skin, lite: boolean) {
                   ? thumb.handle
                   : kind === 'smoke' ? thumb.smoke : (hold?.thumb ?? thumb.bottle)
           )[j]
-          q.slerpQuaternions(rest.q, goal.q, grip).multiply(roll.setFromAxisAngle(axis, 1.09 - 0.82 * turn))
+          // Close the index before the thumb crosses over it.
+          const opposition = p.handScale && kind === 'middle' ? grip * grip * grip : grip
+          q.slerpQuaternions(rest.q, goal.q, opposition).multiply(roll.setFromAxisAngle(axis, 1.09 - 0.82 * turn))
           point
             .copy(forward)
-            .multiplyScalar(rest.length + grip * (goal.length - rest.length))
+            .multiplyScalar(rest.length + opposition * (goal.length - rest.length))
             .applyQuaternion(q)
             .add(previous)
         } else {
           const splay =
             [-5, -1, 3, 8][i - 1] * (1 - grip) +
-            (kind === 'tea' ? [-7, 1, 1, 3][i - 1] : kind === 'smoke' ? smoking[i - 1][j] : 0) * grip
+            (kind === 'tea' ? teaSpread[i - 1] : kind === 'smoke' ? smoking[i - 1][j] : 0) * grip
           const flex = flexed.rest[j] + grip * (target[j] - flexed.rest[j])
           q.setFromAxisAngle(curlAxis, -flex * rad).multiply(roll.setFromAxisAngle(fanAxis, -splay * rad))
           q.premultiply(hand.quaternion)
-          point.copy(forward).multiplyScalar(lengths[i][j]).applyQuaternion(q).add(previous)
+          point.copy(forward).multiplyScalar(lengths[i][j] * size).applyQuaternion(q).add(previous)
         }
         if (curl > 0) {
           // The paper occupies x = -18 mm in the rotated pickup frame.
           // Keep the thumb and index pads parallel on opposite faces.
           if (i < 2) {
-            const edge = -0.018 + (i ? 1 : -1) * (gap + radii[i] * width * 1.02)
+            const edge = -0.018 + (i ? 1 : -1) * (gap + radii[i] * padWidth * 1.02)
             const z = i ? [-0.091, -0.114, -0.136][j] : [-0.056, -0.095, -0.133][j]
-            delta.set(!i && !j ? edge - 0.006 : edge, 0.022, z)
+            delta.set(!i && !j ? edge - 0.006 * size : edge, 0.022, (z + 0.108) * size - 0.108)
+            if (p.handScale && !j) {
+              delta.y = i ? 0.005 - Math.min(0.014, gap * 0.65) : -0.012
+            }
+          } else if (p.handScale) {
+            const k = i - 2
+            delta.set(
+              [0.012, 0.026, 0.024][j] + 0.015 * k,
+              [0.028, 0.012, -0.005][j] + 0.006 * k,
+              [-0.086, -0.088, -0.075][j] + 0.007 * k
+            )
           } else {
             const k = i - 2
             delta.set(
@@ -509,11 +617,11 @@ export function openHand(p: Skin, side: number, lite: boolean) {
 // Across the table the packet stays between z = ±6 mm. Each fingertip
 // hooks under the bottom edge before curving back towards a card back.
 export function opponentGrip(p: Skin, lite: boolean) {
-  if (p.mio) return mioOpponentGrip(p)
   const b = new Shape(lite)
   const n = lite ? 8 : 16,
     quarter = n / 4
   const spread = breadth(p)
+  const { length, girth, flush } = gripProportions(p)
   // Trace the dorsal skin from the cuff towards the low edge of the
   // packet. The knuckles fan out with the slope of the card corners.
   const path = [
@@ -540,7 +648,7 @@ export function opponentGrip(p: Skin, lite: boolean) {
       (x + a * rx * spread * (0.967 - 0.061 * a ** 4 + 0.142 * Math.sin(Math.PI * side))) * 0.001,
       (y - depth - 2.2 * tendons * (1 - side) + pad * 6 * side) * 0.001,
       z * 0.001,
-      tone(p.skin, p.flush, 0.19 * tendons + 0.18 * pad),
+      tone(p.skin, flush, 0.19 * tendons + 0.18 * pad),
     ]
   }
   b.surface(10 * quarter, path.length, (u, v) =>
@@ -610,7 +718,11 @@ export function opponentGrip(p: Skin, lite: boolean) {
     ]
     b.surface(n, joints.length + 1, (u, v) => {
       if (!v) return root[Math.round(u * n)]
-      const [cx, cy, cz, rx, a, blush] = joints[Math.round(v * joints.length) - 1]
+      const row = Math.round(v * joints.length) - 1
+      const [cx, cy, cz, rx, a, blush] = joints[row]
+      const tint = p.handScale && row && row + 1 < joints.length
+        ? (joints[row - 1][5] + 2 * blush + joints[row + 1][5]) / 4
+        : blush
       const theta = (u - 0.125) * Math.PI * 2
       const w = Math.sin(theta) * rx
       const z = rx * Math.cos(theta)
@@ -618,7 +730,7 @@ export function opponentGrip(p: Skin, lite: boolean) {
         0.001 * (cx + w),
         0.001 * (cy + z * Math.sin(a * rad) + 0.17 * w * v),
         0.001 * (cz + z * Math.cos(a * rad)),
-        tone(p.skin, p.flush, blush),
+        tone(p.skin, flush, tint),
       ]
     }).surface(
       lite ? 6 : 11,
@@ -646,9 +758,13 @@ export function opponentGrip(p: Skin, lite: boolean) {
   const pos = hand.geometry.attributes.position
   const ease = MathUtils.smoothstep
   for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i),
-      y = pos.getY(i),
-      z = pos.getZ(i)
+    // Scale along the palm behind the fold and across the fingers in
+    // front. Apply the paper clearance afterwards in unscaled metres.
+    const x = pos.getX(i) * girth + 0.016 * (1 - girth)
+    // Keep the low knuckles planted at table height as the palm shortens.
+    const y = pos.getY(i) * length - 0.084 * (1 - length)
+    const depth = pos.getZ(i)
+    const z = depth * (girth + (length - girth) * ease(-depth, 0.01, 0.065))
     const edge = 0.024 - 0.011 * ease(Math.abs(x), 0.009, 0.055)
     const support = ease(z, -0.066, -0.018) * ease(-y, 0.003, 0.055)
     const close = ease(y, -0.067, -0.026)
@@ -676,10 +792,10 @@ function weld(hand: Mesh) {
 // First-person hand geometry is in card widths. The bottom fold stretches
 // with packet thickness while both sides of the pinch stay rigid.
 export function firstGrip(p: Skin, lite: boolean) {
-  if (p.mio) return mioFirstGrip(p)
   const grip = group('Card grip')
   const rear = group('Behind the cards', grip)
   const front = group('Across the cards', grip)
+  const { length, girth, flush } = gripProportions(p)
   const span = lite ? 20 : 40
   const back = new Shape()
   back.loft(
@@ -747,13 +863,13 @@ export function firstGrip(p: Skin, lite: boolean) {
     const [x, y, z, rx, rz, a] = path[Math.round(v * (path.length - 1))]
     const theta = 2 * Math.PI * u
     const cross = Math.sin(theta) * rx
-    const crease = bell((x + 0.041) / 0.019)
+    const crease = bell((x + 0.041) / (p.handScale ? 0.046 : 0.019))
     const tint = 0.22 * bell((x - 0.15) / 0.086) + 0.36 * crease + 0.11 * bell((x + 0.187) / 0.037)
     return [
       x + cross * Math.sin(a * rad),
       y - cross * Math.cos(a * rad),
       z + Math.cos(theta) * rz,
-      tone(p.skin, p.flush, tint),
+      tone(p.skin, flush, tint),
     ]
   })
   thumbShape.surface(
@@ -813,6 +929,14 @@ export function firstGrip(p: Skin, lite: boolean) {
   }
   const bridge = heel.mesh('Heel of the hand')
   grip.add(bridge)
+  // Contract the three surfaces about the same wrist ring. Keep the
+  // packet and its lift in card widths, independent of the palm size.
+  if (p.handScale) {
+    for (const part of [palm, thumb, bridge]) {
+      part.scale.set(girth, length, girth)
+      part.position.set(-0.385 * (1 - girth), -0.675 * (1 - length), 0)
+    }
+  }
   weld(bridge)
   const fitSleeve = palmSeam(bridge, span)
   const shell = bridge.geometry.attributes
@@ -852,7 +976,7 @@ export function firstGrip(p: Skin, lite: boolean) {
     shell.position.array.set(restHeel.subarray(9 * span, 12 * span), 9 * span)
     for (let i = 4 * span; i < spread.length; i++) {
       const dz = (frontDepth - backDepth + spread[i] * (frontDepth + backDepth)) / 2
-      shell.position.setZ(i, restHeel[3 * i + 2] + dz)
+      shell.position.setZ(i, restHeel[3 * i + 2] + dz / girth)
     }
     shell.position.needsUpdate = true
     bridge.geometry.computeVertexNormals()

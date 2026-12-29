@@ -1,5 +1,4 @@
 import { mioHair } from './mioHair.js'
-import { mioHandShadow } from './mioHands.js'
 import { mioGreeting, mioMotion } from './mioMotion.js'
 import { bendLimb } from './bend.js'
 import { suit, armhole } from './skin.js'
@@ -8,7 +7,7 @@ import { face } from './faces.js'
 import { contactShadow, firstGrip, openHand, opponentGrip, playingHand } from './hands.js'
 import { lower, raisedWaist, sleeveMesh, torso } from './wardrobe.js'
 import { step, type WristPose } from './throw.js'
-import { Euler, Group, Matrix4, Mesh, Object3D, Quaternion, Vector3 } from 'three'
+import { Euler, FrontSide, Group, Matrix4, Mesh, Object3D, Quaternion, Vector3 } from 'three'
 import { MODELS, type ModelId } from '../../../../shared/game.js'
 import { clamp, rad } from './mesh.js'
 
@@ -82,7 +81,9 @@ const people = [
     height: 1.168,
   },
   {
-    mio: true,
+    // Keep Mio's palm proportions independent of her narrower shoulders.
+    handBreadth: 1 + (0.162 - 0.219) * 2.2,
+    handScale: 0.94,
     skin: 0xffe6db,
     tan: 0xe9a4a3,
     flush: 0xf6a0ad,
@@ -621,7 +622,7 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
       if (rest && style) {
         // Fold the hands inwards over the lap, lifting them slightly on a bow.
         hand.x = side * (0.103 - style.lap * 0.24)
-        hand.y = 0.610 + Math.max(0, style.lap) ** 2 * 21 + 0.024 * j - (restDepth ? 0.003 : 0)
+        hand.y = 0.610 + Math.max(0, style.lap) ** 2 * 21 + 0.026 * j - (restDepth ? 0.003 : 0)
         hand.z = 0.161 + 0.33 * style.lap
       }
       if (j) {
@@ -676,7 +677,7 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
             hand.z += 0.008 * tucked
           }
           const settleToTable = restDepth < 0.3 ? step(0, -0.5, pitch) * tucked : 0
-          hand.y = Math.max(0.833, hand.y) - 0.028 * settleToTable
+          hand.y = Math.max(0.833, hand.y) - 0.016 * settleToTable
         } else if (trainHand) {
           // On alternate diagonals the elbow is outside the edge. Rest
           // the cuff on the lip instead, then lift clear with the torso.
@@ -804,7 +805,6 @@ export function man(id: ModelId, lite = false, restDepth?: number) {
     head,
     eyes,
     fan,
-    pinchFan: 'pinchFan' in packet ? packet.pinchFan : undefined,
     pose,
     react,
     watchCard,
@@ -824,13 +824,20 @@ export function cardGrip(id: ModelId, lite = false) {
 }
 
 export function restingRightArm(id: ModelId, lite: boolean, distance = 0.9, restDepth?: number) {
-  const width = people[MODELS.indexOf(id)].shoulder
+  const person = people[MODELS.indexOf(id)]
+  const width = person.shoulder
   const mio = id === 'M07'
   const root = group('Right arm at table')
-  const { wrist, fingers, bend, fitSleeve } = playingHand(people[MODELS.indexOf(id)], lite)
+  const { wrist, fingers, bend, fitSleeve } = playingHand(person, lite)
   const sleeve = forearm(id, -1, lite)
   root.add(wrist, sleeve)
-  const shadow = mio ? mioHandShadow(fingers) : contactShadow(lite)
+  const shadow = contactShadow(lite)
+  if (person.handScale) {
+    shadow.scale.set(person.handScale * person.handBreadth, 1, person.handScale)
+    shadow.material.transparent = true
+    shadow.material.depthWrite = false
+    shadow.material.side = FrontSide
+  }
   root.add(shadow)
   const home = new Vector3(),
     elbow = new Vector3(),
@@ -861,7 +868,8 @@ export function restingRightArm(id: ModelId, lite: boolean, distance = 0.9, rest
       wrist.scale.setScalar(1 + (motion.scale - 1) * a)
     }
     bend(motion)
-    shadow.visible = a < 0.01
+    if (mio) shadow.material.opacity = 0.26 * (1 - step(0, 0.06, a))
+    shadow.visible = a < (mio ? 0.06 : 0.01)
     const style = mio ? { tuck: 1 - step(0, 0.78, a) } : undefined
     if (motion?.curl) cardWrist(wrist, shoulder, initial, motion.curl, style)
     const cuff = localCuff(mio, a)
@@ -884,7 +892,7 @@ export function restingRightArm(id: ModelId, lite: boolean, distance = 0.9, rest
     if (mio) home.set(0.246, 0.758, distance - mioPalmDepth(restDepth))
     else if (restDepth) home.set(0.335, 0.758, distance - restDepth)
     else home.set(clamp(aspect * 0.433, 0.293, 0.342), 0.758, 0.544)
-    shadow.position.copy(home).add(new Vector3(mio ? 0 : 0.004, 0.00055, 0))
+    shadow.position.copy(home).add(new Vector3(0.004, 0.00055, 0))
     shadow.quaternion.copy(relaxed)
     active = true
     pose()
